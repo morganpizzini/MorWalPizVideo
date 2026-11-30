@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Form, Table } from 'react-bootstrap';
-import { Link, useLoaderData, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import type { PublicAccountDirectoryItem } from '@morwalpizvideo/models';
+import { useResolvedLoaderData } from '@/router/asyncData';
 import type { PublicAccountsIndexData } from './loader';
 
 export default function PublicAccountsPage() {
-  const { page, error } = useLoaderData() as PublicAccountsIndexData;
+  const { page, error } = useResolvedLoaderData<PublicAccountsIndexData>();
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState(searchParams.get('search') ?? '');
 
