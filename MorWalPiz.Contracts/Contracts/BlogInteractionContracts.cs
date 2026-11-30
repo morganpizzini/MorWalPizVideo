@@ -36,7 +36,7 @@ public sealed record BlogAdminCommentContract(
     string Id, string AccountId, string DisplayName, string PostId, string Slug, string Body,
     BlogCommentStatus Status, long Revision, DateTime CreatedAt, string? ModeratedBy, DateTime? ModeratedAt);
 public sealed record PublicAccountDirectoryItemContract(
-    string Id, string Username, string DisplayName, bool IsActive, DateTime CreatedAt);
+    string Id, string Username, string DisplayName, bool IsActive, DateTime CreatedAt, string? Email = null);
 public sealed record PublicAccountDirectoryPageContract(
     IReadOnlyList<PublicAccountDirectoryItemContract> Items, int Page, int PageSize, long TotalCount);
 public sealed record PublicAccountAdminDetailContract(

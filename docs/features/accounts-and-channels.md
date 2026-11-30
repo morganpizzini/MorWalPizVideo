@@ -20,7 +20,9 @@ Recorded implemented; production governance/browser/Mongo proof remains open:
 - Account routes, canonical sharing, reactions with clearing, anonymous approved
   comments, safe global directory including zero-activity accounts, and selected-
   channel detail/access/moderation/article summaries were recorded delivered.
-  DTOs omit email/credentials; additive stores are blogComments, blogReactions,
+  The global BackOffice directory includes email for users with
+  `publicaccounts.view`; channel-scoped interaction detail omits email, and
+  both DTOs omit credentials. Additive stores are blogComments, blogReactions,
   and blogPortalAccess.
 - BackOffice attempts the complete shared-platform index manifest at startup.
   Index failures are logged but do not block either API's startup or traffic;

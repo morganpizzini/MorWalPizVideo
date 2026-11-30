@@ -108,6 +108,7 @@ export interface PublicAccountDirectoryItem {
   displayName: string;
   isActive: boolean;
   createdAt: string;
+  email?: string | null;
 }
 
 export interface PublicAccountDirectoryPage {
@@ -117,7 +118,7 @@ export interface PublicAccountDirectoryPage {
   totalCount: number;
 }
 
-export interface PublicAccountAdminDetail extends PublicAccountDirectoryItem {
+export interface PublicAccountAdminDetail extends Omit<PublicAccountDirectoryItem, "email"> {
   portalAccess: BlogPortalAccess;
   commentCount: number;
   likeCount: number;

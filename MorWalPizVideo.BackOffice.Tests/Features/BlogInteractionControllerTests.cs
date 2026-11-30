@@ -38,7 +38,10 @@ public sealed class BlogInteractionControllerTests
         Assert.Equal(HttpStatusCode.OK, directoryResponse.StatusCode);
         var directoryJson = await JsonDocument.ParseAsync(await directoryResponse.Content.ReadAsStreamAsync());
         Assert.Equal(1, directoryJson.RootElement.GetProperty("totalCount").GetInt32());
-        Assert.False(directoryJson.RootElement.GetProperty("items")[0].TryGetProperty("email", out _));
+        var directoryAccount = directoryJson.RootElement.GetProperty("items")[0];
+        Assert.Equal("channel-reader@example.test", directoryAccount.GetProperty("email").GetString());
+        Assert.False(directoryAccount.TryGetProperty("passwordHash", out _));
+        Assert.False(directoryAccount.TryGetProperty("salt", out _));
 
         using var interactionClient = factory.CreateClientWithPermissions(AuthorizationPermissionKeys.BlogInteractionsView);
         var detailResponse = await interactionClient.GetAsync($"/api/blog-interactions/accounts/{accountId}");

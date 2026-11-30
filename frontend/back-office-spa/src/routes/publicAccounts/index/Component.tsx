@@ -48,6 +48,7 @@ export default function PublicAccountsPage() {
               <tr>
                 <th>Username</th>
                 <th>Name</th>
+                <th>Email</th>
                 <th>Status</th>
                 <th>Registered</th>
                 <th />
@@ -58,6 +59,7 @@ export default function PublicAccountsPage() {
                 <tr key={account.id}>
                   <td>{account.username}</td>
                   <td>{account.displayName}</td>
+                  <td>{account.email || 'Unavailable'}</td>
                   <td>{account.isActive ? 'Active' : 'Inactive'}</td>
                   <td>{new Date(account.createdAt).toLocaleDateString()}</td>
                   <td className="text-end">

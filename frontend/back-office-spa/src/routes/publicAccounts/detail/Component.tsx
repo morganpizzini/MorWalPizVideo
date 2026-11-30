@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Alert, Button, Form, Table } from 'react-bootstrap';
-import { Link, useLoaderData, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import {
   getPublicAccountInteractions,
   updatePublicAccountPortalAccess,
 } from '@morwalpizvideo/services';
 import type { PublicAccountInteractionDetail } from '@morwalpizvideo/models';
+import { useResolvedLoaderData } from '@/router/asyncData';
 
 export default function PublicAccountDetailPage() {
   const { id = '' } = useParams();
-  const loadedDetail = useLoaderData() as PublicAccountInteractionDetail;
+  const loadedDetail = useResolvedLoaderData<PublicAccountInteractionDetail>();
   const [detail, setDetail] = useState<PublicAccountInteractionDetail | null>(loadedDetail);
   const [pageNumber, setPageNumber] = useState(1);
-  const [commentsBlocked, setCommentsBlocked] = useState(false);
-  const [portalAccessRevoked, setPortalAccessRevoked] = useState(false);
-  const [reason, setReason] = useState('');
+  const [commentsBlocked, setCommentsBlocked] = useState(loadedDetail.account.portalAccess.commentsBlocked);
+  const [portalAccessRevoked, setPortalAccessRevoked] = useState(loadedDetail.account.portalAccess.portalAccessRevoked);
+  const [reason, setReason] = useState(loadedDetail.account.portalAccess.reason);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');

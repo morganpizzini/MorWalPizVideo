@@ -31,6 +31,7 @@ describe('public accounts index', () => {
         id: `account-${page}`,
         username: `user${page}`,
         displayName: `User ${page}`,
+        email: page === 1 ? 'user1@example.test' : null,
         isActive: page === 1,
         createdAt: '2026-01-01T00:00:00Z',
       }],
@@ -42,6 +43,7 @@ describe('public accounts index', () => {
     const router = renderPage();
     try {
       expect(await screen.findByText('user1')).toBeInTheDocument();
+      expect(screen.getByText('user1@example.test')).toBeInTheDocument();
       expect(screen.getByText('2 accounts')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Interactions & access' })).toHaveAttribute(
         'href', '/public-accounts/account-1'
@@ -49,6 +51,7 @@ describe('public accounts index', () => {
       expect(screen.queryByText('No public accounts found.')).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Next' }));
       expect(await screen.findByText('user2')).toBeInTheDocument();
+      expect(screen.getByText('Unavailable')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
       expect(getPublicAccountDirectory).toHaveBeenLastCalledWith('', 2);
     } finally {

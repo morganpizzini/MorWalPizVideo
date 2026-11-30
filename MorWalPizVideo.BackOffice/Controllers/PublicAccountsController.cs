@@ -22,6 +22,6 @@ public sealed class PublicAccountsController(IPublicAccountRepository accounts) 
         var total = await accounts.CountAccountsAsync(search, cancellationToken);
         return Ok(new PublicAccountDirectoryPageContract(items.Select(account =>
             new PublicAccountDirectoryItemContract(account.Id, account.Username, account.DisplayName,
-                account.IsActive, account.CreationDateTime)).ToArray(), page, pageSize, total));
+                account.IsActive, account.CreationDateTime, account.Email)).ToArray(), page, pageSize, total));
     }
 }

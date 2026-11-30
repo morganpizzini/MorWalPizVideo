@@ -54,6 +54,10 @@ cache helper, including when compensation cannot remove the persisted append.
 
 ServerAPI public accounts are a separate Domain-owned boundary backed by `PublicAccount` and `PublicAccountSession` collections. The dedicated cookie scheme revalidates the hashed session token and account security version on each authenticated request. Controllers expose only Contracts DTOs; registration, login, profile mutation, and logout require CSRF validation, while existing anonymous content and push routes remain unchanged.
 
+The BackOffice global account directory includes email only for callers with
+`publicaccounts.view`. Channel-scoped interaction details do not expose email
+and neither response includes credentials.
+
 ServerAPI registration now creates a pending account without a session; new
 accounts require email confirmation before login or session validation. Legacy
 accounts retain access and receive confirmation prompts. Domain owns separate
