@@ -8,7 +8,7 @@ describe('back-office navigation catalog', () => {
     const items = adminMenuGroups.flatMap(group => group.items);
     const paths = [...items, dashboardMenuItem].map(item => item.path);
 
-    expect(paths).toHaveLength(35);
+    expect(paths).toHaveLength(36);
     expect(new Set(paths).size).toBe(paths.length);
     expect(new Set(adminMenuGroups.map(group => group.id)).size).toBe(adminMenuGroups.length);
     expect(adminMenuGroups.every(group => group.items.length <= 8)).toBe(true);
@@ -16,6 +16,8 @@ describe('back-office navigation catalog', () => {
       expect.arrayContaining([
         '/',
         '/email-history',
+        '/feedback',
+        '/travel-reports',
         '/videos',
         '/blogposts',
         '/editorialproductioncards',
@@ -57,6 +59,14 @@ describe('back-office navigation catalog', () => {
     expect(item?.permissions).toEqual([permissions.emailHistory.view]);
     expect(getRoutePermissions('email-history', false)).toEqual([permissions.emailHistory.view]);
     expect(protectedRoutes.some(route => route.path === 'email-history')).toBe(true);
+  });
+
+  it('uses the travel report read permissions for the menu and protected route', () => {
+    const item = adminMenuGroups
+      .find(group => group.id === 'platform')!
+      .items.find(entry => entry.path === '/travel-reports');
+    expect(item?.permissions).toEqual(getRoutePermissions('travel-reports', false));
+    expect(protectedRoutes.some(route => route.path === 'travel-reports')).toBe(true);
   });
 
   it('allows personal quick-action configuration with basic BackOffice access', () => {

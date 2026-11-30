@@ -141,6 +141,9 @@ export function getRoutePermissions(path: string, action: boolean): readonly str
   if (module === 'feedback') return action
     ? [permissions.feedback.manage]
     : [permissions.feedback.view, permissions.feedback.manage];
+  if (module === 'travel-reports') return action
+    ? [permissions.travelReports.manage]
+    : [permissions.travelReports.view, permissions.travelReports.manage];
   if (module === 'email-history') return [permissions.emailHistory.view];
   if (module === 'blog-interactions')
     return [permissions.blogInteractions.view, permissions.blogInteractions.moderate];

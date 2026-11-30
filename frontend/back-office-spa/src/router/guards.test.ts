@@ -146,6 +146,14 @@ describe('BackOffice route guards', () => {
     ]);
   });
 
+  it('requires travel report view or manage permission for reads and manage for actions', () => {
+    expect(getRoutePermissions('travel-reports', false)).toEqual([
+      permissions.travelReports.view,
+      permissions.travelReports.manage,
+    ]);
+    expect(getRoutePermissions('travel-reports', true)).toEqual([permissions.travelReports.manage]);
+  });
+
   it('fails closed when a protected route module has no permission mapping', () => {
     expect(() => getRoutePermissions('future-module', false)).toThrow(/no permission mapping/i);
   });
