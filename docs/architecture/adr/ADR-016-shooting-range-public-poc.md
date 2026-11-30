@@ -31,6 +31,21 @@ Production exposure is gated on explicit credentialed CORS, safe response DTOs, 
 
 ## Consequences
 
+### Entrance-card amendment — 2026-11-27
+
+Range-local punch cards extend the accepted administrator and member scope.
+Tenant-configured entrance counts, member requests, administrative issuance,
+an explicitly maintained paid/unpaid declaration, and reservation-linked usage
+remain in the Range API and SQL database. No monetary processing or payment
+integration is introduced. Unpaid cards remain usable; oldest available cards
+are used first. Booking rejection and cancellation do not refund an entrance.
+An administrator may return an entrance when marking a no-show, removing that
+booking's card association without connecting it to subsequent reservations.
+Card and booking writes use the existing global SQL mutation guard. The client
+adds member profile and admin card controls with existing authentication,
+tenant isolation and CSRF protection. See the [Range architecture](../../shooting-range-architecture.md#entrance-cards)
+for migration, mixed-writer and verification requirements.
+
 The implemented foundation protects login with pre-login CSRF and per-IP throttling (10 attempts per five minutes per process), refreshes CSRF after identity changes, and uses revocable eight-hour non-sliding sessions. Logout revokes the current session; password reset/change invalidates older sessions, while successful self-change renews the current session after the database transaction commits. Disabled accounts and demoted roles are enforced on each cookie request. Forced-change sessions permit only session inspection, password change, logout and technical CSRF acquisition. Production/Staging reject mock storage; Azure SQL readiness requires an applied schema and guard row, while an explicit migration command applies schema changes.
 
 The deny-by-default fallback authorization policy is implemented and public registration has been removed. Ordinary-user onboarding remains an operational/product decision; tenant provisioning does not create an administrator. Do not interpret local implementation or tests as approval for public exposure or as evidence that all response DTOs have been reduced to safe projections.

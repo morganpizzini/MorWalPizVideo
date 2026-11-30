@@ -49,6 +49,8 @@ export {
   loginPublicAccount,
   getPublicProfile,
   updatePublicProfile,
+  getPublicAccountContacts,
+  updatePublicAccountContacts,
   logoutPublicAccount,
   requestPublicPasswordReset,
   resetPublicPassword,
@@ -56,6 +58,7 @@ export {
   confirmPublicEmail,
   getPublicAccountMailErrorMessage,
 } from "./publicAccountService";
+export { travelService } from "./travelService";
 export {
   submitFeedback,
   getFeedbackPage,
@@ -421,3 +424,4 @@ export type {
   PushOptInOptions,
   PushOptInResult,
 } from "./pushNotifications";
+export { getEmailHistory, getEmailHistoryPage } from "./emailHistoryService";

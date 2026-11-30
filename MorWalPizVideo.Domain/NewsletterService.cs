@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+using MorWalPizVideo.Domain.EmailHistory;
 using MorWalPizVideo.Server.Models;
 using MorWalPizVideo.Server.Services.Interfaces;
 
@@ -23,7 +25,10 @@ public sealed class NewsletterService(
     INewsletterUserRepository userRepository,
     INewsletterEmailService emailService,
     INewsletterEventRepository eventRepository,
-    IConfiguration configuration) : INewsletterService
+    IConfiguration configuration,
+    EmailHistoryService history,
+    EmailHistoryHost host,
+    IOptions<NewsletterSmtpOptions> smtpOptions) : INewsletterService
 {
     private static readonly Regex EmailPattern = new("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
@@ -44,7 +49,12 @@ public sealed class NewsletterService(
         if (existing is null) await userRepository.AddItemAsync(user);
         else await userRepository.UpdateItemAsync(user);
         var confirmationLink = BuildPublicLink("confirm", channelId, token, configuration);
-        await emailService.SendAsync(normalizedEmail, "Confirm your newsletter subscription", $"<p>Confirm your subscription:</p><p><a href=\"{confirmationLink}\">Confirm subscription</a></p>", $"confirm:{channelId}:{user.Id}", cancellationToken);
+        const string subject = "Confirm your newsletter subscription";
+        static string Body(string link) => $"<p>Confirm your subscription:</p><p><a href=\"{link}\">Confirm subscription</a></p>";
+        await history.SendAsync(new(smtpOptions.Value.From, normalizedEmail, subject, Body(EmailHistoryService.RedactedLink),
+                "html", "NewsletterConfirmation", host.Name, true, channelId, user.Id),
+            () => emailService.SendAsync(normalizedEmail, subject, Body(confirmationLink), $"confirm:{channelId}:{user.Id}", cancellationToken),
+            result => result.ProviderMessageId);
         return token;
     }
 

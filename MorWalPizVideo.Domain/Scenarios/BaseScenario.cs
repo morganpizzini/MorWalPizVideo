@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using MongoDB.Bson;
+using MorWalPizVideo.Models.Constraints;
 using MorWalPizVideo.Models.Models;
+using MorWalPizVideo.Models.Models.Travel;
 using FeedbackModel = MorWalPizVideo.Models.Models.Feedback;
 using MorWalPizVideo.Server.Models;
 
@@ -32,6 +34,19 @@ public abstract class BaseScenario : IMockScenario
         Initialize();
         Set("auditEvents", Array.Empty<AuditEvent>());
         Set("feedback", Array.Empty<FeedbackModel>());
+        Set("emailHistory", Array.Empty<MorWalPizVideo.Models.Models.EmailHistory>());
+        Set("newsletters", Array.Empty<Newsletter>());
+        Set("newsletterTemplates", Array.Empty<NewsletterTemplate>());
+        Set("newsletterUsers", Array.Empty<NewsletterUser>());
+        Set("newsletterRecipients", Array.Empty<NewsletterRecipient>());
+        Set("newsletterEvents", Array.Empty<NewsletterEvent>());
+        Set(DbCollections.TravelRanges, Array.Empty<TravelRange>());
+        Set(DbCollections.TravelRangeTips, Array.Empty<TravelRangeTip>());
+        Set(DbCollections.TravelPlaces, Array.Empty<TravelPlace>());
+        Set(DbCollections.TravelPlaceReviews, Array.Empty<TravelPlaceReview>());
+        Set(DbCollections.TravelMatches, Array.Empty<TravelMatch>());
+        Set(DbCollections.TravelIntentions, Array.Empty<TravelIntention>());
+        Set(DbCollections.TravelReports, Array.Empty<TravelReport>());
         MockScenarioValidator.Validate(this);
     }
 

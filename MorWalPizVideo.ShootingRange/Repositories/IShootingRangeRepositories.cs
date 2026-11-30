@@ -1,4 +1,5 @@
 using MorWalPizVideo.ShootingRange.Models;
+using MorWalPizVideo.ShootingRange.Contracts;
 using MorWalPizVideo.ShootingRange.Security;
 using MorWalPizVideo.ShootingRange.Services;
 
@@ -34,6 +35,13 @@ public interface IShootingRangeFriendshipRepository : IShootingRangeRepository<S
     Task DeleteFriendshipAsync(string id, CancellationToken cancellationToken = default);
 }
 
+public interface IShootingRangeCardUsageRepository : IShootingRangeRepository<ShootingRangeCardUsage>
+{
+    Task DeleteUsageAsync(string id, CancellationToken cancellationToken = default);
+    Task<(IReadOnlyList<CardUsageDto> Items, int TotalCount)> GetUsagePageAsync(
+        string userId, string cardId, int offset, int pageSize, CancellationToken cancellationToken = default);
+}
+
 public interface IShootingRangeRepositorySet
 {
     TimeProvider Clock { get; }
@@ -49,6 +57,9 @@ public interface IShootingRangeRepositorySet
     IShootingRangeRepository<ShootingRangeThread> Threads { get; }
     IShootingRangeRepository<ShootingRangeLocalSession> LocalSessions { get; }
     IShootingRangeFriendshipRepository Friendships { get; }
+    IShootingRangeRepository<ShootingRangeCard> Cards { get; }
+    IShootingRangeRepository<ShootingRangeCardRequest> CardRequests { get; }
+    IShootingRangeCardUsageRepository CardUsages { get; }
 }
 
 internal static class ShootingRangeWriteValidation
@@ -79,6 +90,9 @@ internal static class ShootingRangeWriteValidation
             ShootingRangeLocalSession session => session with { TenantId = tenantId },
             ShootingRangeFriendship friendship => friendship with { TenantId = tenantId },
             ShootingRangeBooking booking => booking with { TenantId = tenantId },
+            ShootingRangeCard card => card with { TenantId = tenantId },
+            ShootingRangeCardRequest cardRequest => cardRequest with { TenantId = tenantId },
+            ShootingRangeCardUsage usage => usage with { TenantId = tenantId },
             ShootingRangeThread thread => thread with { TenantId = tenantId },
             _ => throw new InvalidOperationException($"Unsupported tenant-owned record type {typeof(T).Name}.")
         };
@@ -161,6 +175,29 @@ internal static class ShootingRangeWriteValidation
         if (item is ShootingRangeLocalSession session &&
             await repositories.Users.GetAsync(session.UserId, cancellationToken) is null)
             throw new ArgumentException("Session user must belong to this shooting range.");
+        if (item is ShootingRangeCard card)
+        {
+            if (card.Entrances < 1 || card.IssuedUtc.Kind != DateTimeKind.Utc ||
+                await repositories.Users.GetAsync(card.UserId, cancellationToken) is null)
+                throw new ArgumentException("Invalid card or card owner.");
+        }
+        if (item is ShootingRangeCardRequest cardRequest)
+        {
+            if (cardRequest.Entrances < 1 || !Enum.IsDefined(cardRequest.Status) ||
+                await repositories.Users.GetAsync(cardRequest.UserId, cancellationToken) is null)
+                throw new ArgumentException("Invalid card request or owner.");
+        }
+        if (item is ShootingRangeCardUsage usage)
+        {
+            var usageCard = await repositories.Cards.GetAsync(usage.CardId, cancellationToken);
+            var usageBooking = await repositories.Bookings.GetAsync(usage.BookingId, cancellationToken);
+            if (usageCard is null || usageBooking is null || usageCard.UserId != usage.UserId || usageBooking.UserId != usage.UserId)
+                throw new ArgumentException("Card and booking must belong to the same user.");
+            var usages = await repositories.CardUsages.GetAllAsync(cancellationToken);
+            if (usages.Any(existing => existing.Id != usage.Id && existing.BookingId == usage.BookingId) ||
+                usages.Count(existing => existing.Id != usage.Id && existing.CardId == usage.CardId) >= usageCard.Entrances)
+                throw new InvalidOperationException("Card capacity or booking usage conflict.");
+        }
         if (item is ShootingRangeFriendship friendship)
         {
             if (string.CompareOrdinal(friendship.UserAId, friendship.UserBId) >= 0)

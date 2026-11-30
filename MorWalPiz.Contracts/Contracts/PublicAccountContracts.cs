@@ -4,7 +4,7 @@ namespace MorWalPiz.Contracts.Contracts;
 
 public sealed record PublicAccountRegistrationRequest
 {
-    [RegularExpression("^(workshop|public-site)$")]
+    [RegularExpression("^(workshop|public-site|travel)$")]
     public string Site { get; init; } = string.Empty;
 
     [Required, StringLength(40, MinimumLength = 3)]
@@ -28,7 +28,7 @@ public sealed record PublicAccountRegistrationRequest
 
 public sealed record PublicAccountLoginRequest
 {
-    [RegularExpression("^(workshop|public-site)$")]
+    [RegularExpression("^(workshop|public-site|travel)$")]
     public string? Site { get; init; }
 
     [Required, StringLength(256)]
@@ -84,8 +84,31 @@ public sealed record PublicAccountMailRequest
     [Required, EmailAddress, StringLength(256)]
     public string Email { get; init; } = string.Empty;
 
-    [Required, RegularExpression("^(workshop|public-site)$")]
+    [Required, RegularExpression("^(workshop|public-site|travel)$")]
     public string Site { get; init; } = string.Empty;
+}
+
+public sealed record PublicAccountContactHandleContract
+{
+    [Required, RegularExpression("^(Facebook|Instagram|WhatsApp)$")]
+    public string Platform { get; init; } = string.Empty;
+
+    [Required, StringLength(64, MinimumLength = 2)]
+    public string Handle { get; init; } = string.Empty;
+}
+
+public sealed record PublicAccountContactsRequest
+{
+    [MaxLength(3)]
+    public PublicAccountContactHandleContract[] ContactHandles { get; init; } = [];
+
+    public bool ShareContactsWithAttendees { get; init; }
+}
+
+public sealed record PublicAccountContactsContract
+{
+    public PublicAccountContactHandleContract[] ContactHandles { get; init; } = [];
+    public bool ShareContactsWithAttendees { get; init; }
 }
 
 public record PublicAccountTokenRequest

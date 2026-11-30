@@ -3,6 +3,7 @@ import { Link, useFetcher } from "react-router";
 import { TabbedWorkspace, type TabbedWorkspaceTab } from "@morwalpiz/layout";
 import { Shell, type SessionViewProps } from "./App";
 import type { AdminUser, Bay, BookingPolicy, Closure, NoShowRule, RangeConfig } from "./api";
+import { AdminCardSettings } from "./Cards";
 import { RangeDeferred, RangeSkeleton, RouteSessionError } from "./Loading";
 import type {
   ActionResult,
@@ -927,6 +928,12 @@ export function Admin({
         >
           {(core) => {
             const tabs: TabbedWorkspaceTab[] = [
+              {
+                key: "cards",
+                label: "Tessere",
+                panel: <AdminCardSettings users={core.users} />,
+                disabled: busy,
+              },
               {
                 key: "config",
                 label: "Calendario",

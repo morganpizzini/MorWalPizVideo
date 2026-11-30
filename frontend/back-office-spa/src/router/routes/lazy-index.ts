@@ -55,6 +55,15 @@ const routeDefinitions: RouteConfig[] = [
   }),
   feature('profile', () => import('../../routes/profile'), { errorElement: createErrorElement() }),
   {
+    path: 'email-history',
+    Component: Outlet,
+    errorElement: createErrorElement(),
+    children: [
+      indexFeature('', () => import('../../routes/emailHistory/index')),
+      feature(':id', () => import('../../routes/emailHistory/detail')),
+    ],
+  },
+  {
     path: 'feedback',
     Component: Outlet,
     errorElement: createErrorElement(),
@@ -63,6 +72,7 @@ const routeDefinitions: RouteConfig[] = [
       feature(':id', () => import('../../routes/feedback/detail')),
     ],
   },
+  feature('travel-reports', () => import('../../routes/travelReports')),
   feature('dashboard-actions', () => import('../../routes/dashboardActions'), {
     errorElement: createErrorElement(),
   }),

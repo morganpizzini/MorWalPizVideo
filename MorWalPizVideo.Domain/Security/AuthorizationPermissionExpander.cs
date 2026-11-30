@@ -16,6 +16,10 @@ public static class AuthorizationPermissionExpander
         [
           AuthorizationPermissionKeys.FeedbackView
         ],
+        [AuthorizationPermissionKeys.TravelReportsManage] =
+        [
+          AuthorizationPermissionKeys.TravelReportsView
+        ],
         [AuthorizationPermissionKeys.UsersManage] =
         [
           AuthorizationPermissionKeys.UsersView,

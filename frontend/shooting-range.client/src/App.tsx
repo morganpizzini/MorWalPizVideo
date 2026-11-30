@@ -11,6 +11,7 @@ import {
   ApiError as RangeApiError,
   adminPendingBookingCount,
   getSession,
+  myCards,
   type Account,
   type Booking as StoredBooking,
   type FriendBooking,
@@ -46,6 +47,39 @@ export function Shell({
   const [pendingRequestCount, setPendingRequestCount] = useState<number | null>(null);
   const [notificationError, setNotificationError] = useState(false);
   const [notificationRetry, setNotificationRetry] = useState(0);
+  const [remainingEntrances, setRemainingEntrances] = useState<number | null>(null);
+  const [cardSummaryError, setCardSummaryError] = useState(false);
+
+  useEffect(() => {
+    setRemainingEntrances(null);
+    setCardSummaryError(false);
+    if (!account || account.forcePasswordChange) return;
+    let active = true;
+    let controller: AbortController | null = null;
+    const refresh = () => {
+      controller?.abort();
+      const current = new AbortController();
+      controller = current;
+      void myCards(current.signal).then((profile) => {
+        if (!active || current.signal.aborted) return;
+        setRemainingEntrances(profile.cards.reduce((total, card) => total + card.remaining, 0));
+        setCardSummaryError(false);
+      }).catch(() => {
+        if (active && !current.signal.aborted) setCardSummaryError(true);
+      });
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    window.addEventListener("range-card-changed", refresh);
+    window.addEventListener("range-admin-booking-changed", refresh);
+    return () => {
+      active = false;
+      controller?.abort();
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("range-card-changed", refresh);
+      window.removeEventListener("range-admin-booking-changed", refresh);
+    };
+  }, [account?.id, account?.forcePasswordChange]);
 
   useEffect(() => {
     if (!account?.isAdmin || account.forcePasswordChange) {
@@ -149,9 +183,18 @@ export function Shell({
         )}
         {account && (
           <div className="range-account">
-            <span className="range-account__name">
-              {account.firstName} {account.lastName}
-            </span>
+            {account.forcePasswordChange ? (
+              <span className="range-account__name">{account.firstName} {account.lastName}</span>
+            ) : (
+              <div className="range-account-menu">
+                <Link className="range-account__name" to="/profile" aria-describedby="range-card-summary">
+                  {account.firstName} {account.lastName}
+                </Link>
+                <span id="range-card-summary" className="range-account-menu__content">
+                  {cardSummaryError ? "Ingressi non disponibili" : remainingEntrances === null ? "Caricamento ingressi..." : `Ingressi disponibili: ${remainingEntrances}`}
+                </span>
+              </div>
+            )}
             {onLogout && (
               <button
                 type="button"

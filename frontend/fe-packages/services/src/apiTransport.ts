@@ -858,8 +858,13 @@ export function createApiClient({
     );
   }
 
-  function put(url: string, obj: any, overrideHeaderEnv: string = "") {
-    return call(url, "PUT", obj, overrideHeaderEnv);
+  function put(
+    url: string,
+    obj: any,
+    overrideHeaderEnv: string = "",
+    extraHeaders?: Record<string, string>,
+  ) {
+    return call(url, "PUT", obj, overrideHeaderEnv, undefined, false, false, undefined, extraHeaders);
   }
 
   function patch(url: string, obj: any, overrideHeaderEnv: string = "") {

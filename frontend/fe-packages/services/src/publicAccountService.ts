@@ -8,6 +8,7 @@ import type {
   PublicAccountMailRequest,
   PublicAccountTokenRequest,
   PublicAccountPasswordResetRequest,
+  PublicAccountContacts,
 } from "@morwalpizvideo/models";
 import frontendEndpoints from "./endpoints-frontend";
 import {
@@ -120,6 +121,22 @@ export const updatePublicProfile = async (
   );
   if (!response?.id) throw new Error("The profile request was not accepted");
   return response as PublicAccountSummary;
+};
+
+export const getPublicAccountContacts = (): Promise<PublicAccountContacts> =>
+  accountApiService.get(frontendEndpoints.PUBLIC_ACCOUNT_CONTACTS);
+
+export const updatePublicAccountContacts = async (
+  request: PublicAccountContacts,
+): Promise<PublicAccountContacts> => {
+  const csrfToken = await getCsrfToken();
+  const response = await accountApiService.put(
+    frontendEndpoints.PUBLIC_ACCOUNT_CONTACTS,
+    request,
+    "",
+    { "X-CSRF-TOKEN": csrfToken },
+  );
+  return response as PublicAccountContacts;
 };
 
 export const logoutPublicAccount = (): Promise<unknown> =>

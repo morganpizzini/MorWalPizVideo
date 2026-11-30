@@ -798,6 +798,74 @@ public sealed class ShootingRangeServiceTests
         await excessivePrecision.Should().ThrowAsync<ArgumentException>();
     }
 
+    [Fact]
+    public async Task Card_requests_issue_unpaid_cards_and_booking_cancellation_keeps_entrance()
+    {
+        var repositories = await CreateRepositoriesAsync();
+        await repositories.Users.ReplaceAsync((await repositories.Users.GetAsync("user-1"))! with { IsAdmin = true });
+        await repositories.Bays.InsertAsync(new() { Id = "bay", Code = "01" });
+        var service = new ShootingRangeService(repositories);
+        await service.SaveCardSizesAsync("user-1", [1], default);
+        await service.RequestCardAsync("user-2", 1, default);
+        var request = (await service.GetPendingCardRequestsAsync("user-1", default)).Single();
+        await service.DecideCardRequestAsync("user-1", request.Id, true, false, default);
+        var repeated = () => service.DecideCardRequestAsync("user-1", request.Id, true, false, default);
+        await repeated.Should().ThrowAsync<InvalidOperationException>();
+        var booking = await service.CreateBookingAsync("user-2", new("bay", new(2030, 1, 12), "morning", ""), default);
+        var profile = await service.GetCardProfileAsync("user-2", default);
+        profile.Cards.Should().ContainSingle().Which.Should().Match<CardDto>(card => !card.IsPaid && card.Remaining == 0);
+        await service.CancelBookingAsync("user-2", booking.Id, default);
+        (await service.GetCardProfileAsync("user-2", default)).Cards.Single().Remaining.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Oldest_card_is_consumed_first_and_rejection_does_not_restore_it()
+    {
+        var repositories = await CreateRepositoriesAsync();
+        await repositories.Users.ReplaceAsync((await repositories.Users.GetAsync("user-1"))! with { IsAdmin = true });
+        await repositories.Bays.InsertAsync(new() { Id = "bay", Code = "01" });
+        var clock = (FixedClock)repositories.Clock;
+        var service = new ShootingRangeService(repositories);
+        await service.SaveCardSizesAsync("user-1", [1], default);
+        await service.AssignCardAsync("user-1", "user-2", 1, false, default);
+        clock.SetUtcNow(new DateTimeOffset(2030, 1, 2, 0, 0, 0, TimeSpan.Zero));
+        await service.AssignCardAsync("user-1", "user-2", 1, true, default);
+        var booking = await service.CreateBookingAsync("user-2", new("bay", new(2030, 1, 12), "morning", ""), default);
+        await service.DecideBookingAsync("user-1", booking.Id, false, default);
+        var cards = (await service.GetCardProfileAsync("user-2", default)).Cards;
+        cards.Should().HaveCount(2);
+        cards[0].Remaining.Should().Be(0);
+        cards[1].Remaining.Should().Be(1);
+        await service.DecideBookingAsync("user-1", booking.Id, true, default);
+        (await service.GetCardProfileAsync("user-2", default)).Cards.Select(card => card.Remaining).Should().Equal(0, 1);
+    }
+
+    [Fact]
+    public async Task Returned_no_show_usage_disappears_and_later_booking_is_independent()
+    {
+        var repositories = await CreateRepositoriesAsync();
+        await repositories.Users.ReplaceAsync((await repositories.Users.GetAsync("user-1"))! with { IsAdmin = true });
+        await repositories.Bays.InsertAsync(new() { Id = "bay", Code = "01" });
+        var clock = (FixedClock)repositories.Clock;
+        var service = new ShootingRangeService(repositories);
+        await service.SaveCardSizesAsync("user-1", [1], default);
+        await service.AssignCardAsync("user-1", "user-2", 1, false, default);
+        var first = await service.CreateBookingAsync("user-2", new("bay", new(2030, 1, 12), "morning", ""), default);
+        await service.DecideBookingAsync("user-1", first.Id, true, default);
+        clock.SetUtcNow(new DateTimeOffset(2030, 1, 12, 12, 0, 0, TimeSpan.Zero));
+        var missing = () => service.SetBookingAttendanceAsync("user-1", first.Id, true, default);
+        await missing.Should().ThrowAsync<InvalidOperationException>();
+        await service.SetBookingAttendanceAsync("user-1", first.Id, true, default, false);
+        var card = (await service.GetCardProfileAsync("user-2", default)).Cards.Single();
+        card.Remaining.Should().Be(1);
+        (await service.GetCardUsageAsync("user-2", card.Id, 0, 25, default)).Items.Should().BeEmpty();
+        var second = await service.CreateBookingAsync("user-2", new("bay", new(2030, 1, 13), "morning", ""), default);
+        await service.SetBookingAttendanceAsync("user-1", first.Id, false, default);
+        var usages = await service.GetCardUsageAsync("user-2", card.Id, 0, 25, default);
+        usages.Items.Should().ContainSingle().Which.BookingId.Should().Be(second.Id);
+        (await service.GetCardProfileAsync("user-2", default)).Cards.Single().Remaining.Should().Be(0);
+    }
+
     private static async Task<MockShootingRangeRepositorySet> CreateRepositoriesAsync()
     {
         var repositories = new MockShootingRangeRepositorySet(new FixedClock());

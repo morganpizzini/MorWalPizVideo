@@ -4,7 +4,19 @@ export type {
   PublicAccountMailRequest,
   PublicAccountTokenRequest,
   PublicAccountPasswordResetRequest,
+  PublicAccountContactHandle,
+  PublicAccountContacts,
 } from "./publicAccount";
+export type {
+  TravelPlaceType,
+  TravelTipType,
+  TravelIntentionRole,
+  TravelRange,
+  TravelPlace,
+  TravelMatch,
+  TravelIntention,
+  TravelDashboard,
+} from "./travel";
 export type {
   QuickActionEntry,
   QuickActionDefinition,
@@ -446,3 +458,4 @@ export type {
   AnalyzeInsightCommentsRequest,
   AnalyzeInsightCommentsResponse,
 } from "./insights";
+export type { EmailHistorySummary, EmailHistoryPage, EmailHistoryDetail } from "./emailHistory";

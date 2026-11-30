@@ -77,6 +77,13 @@ Current desktop seed source and migration artifacts use non-secret placeholders.
 
 ## Administrative Authentication
 
+Platform email history contains recipients and potentially sensitive form
+responses. Only `emails.history.view` and `backoffice.manageall` authorize
+reads; access is logged without message content or filter values. Credential
+URLs are replaced before storage, responses are no-store, and content expires
+after 90 days. Database encryption, restricted access and backup/deletion
+policy require operational verification. See [ADR-032](adr/ADR-032-platform-email-history.md).
+
 BackOffice uses JWT bearer and can read a secure cookie. Implemented browser posture:
 
 - HttpOnly, Secure, `SameSite=None` `auth_token` cookie for the separate HTTPS SPA/API origins.

@@ -12,7 +12,7 @@ public sealed class NewsletterStateTests
     public async Task Schedule_requires_utc_half_hour_and_can_reschedule_before_sending()
     {
         var newsletterRepository = new TestNewsletterRepository(new Newsletter("channel-a", "Test", "IT", "EN", "template", 1, []));
-        var service = new NewsletterService(newsletterRepository, new TestNewsletterUserRepository(), new TestNewsletterEmailService(), new TestNewsletterEventRepository(), new ConfigurationBuilder().Build());
+        var service = new NewsletterService(newsletterRepository, new TestNewsletterUserRepository(), new TestNewsletterEmailService(), new TestNewsletterEventRepository(), new ConfigurationBuilder().Build(), EmailHistoryTestFixture.Create(), EmailHistoryTestFixture.Host, EmailHistoryTestFixture.Options);
         var validTime = DateTime.UtcNow.AddHours(2).Date.AddHours(DateTime.UtcNow.Hour + 2).AddMinutes(30);
 
         (await service.ScheduleAsync("channel-a", newsletterRepository.Item.Id, validTime)).Should().NotBeNull();
@@ -31,7 +31,7 @@ public sealed class NewsletterStateTests
         {
             ["Newsletter:EncryptionKey"] = "test-only-newsletter-key"
         }).Build();
-        var service = new NewsletterService(newsletterRepository, userRepository, new TestNewsletterEmailService(), new TestNewsletterEventRepository(), configuration);
+        var service = new NewsletterService(newsletterRepository, userRepository, new TestNewsletterEmailService(), new TestNewsletterEventRepository(), configuration, EmailHistoryTestFixture.Create(), EmailHistoryTestFixture.Host, EmailHistoryTestFixture.Options);
 
         var result = await service.TransitionAsync("channel-a", newsletterRepository.Item.Id, NewsletterState.Sent);
 

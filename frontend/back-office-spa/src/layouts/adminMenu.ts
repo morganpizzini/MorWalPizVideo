@@ -4,6 +4,7 @@ import {
   FileImage,
   FileText,
   Menu,
+  Mail,
   Folder,
   KeyRound,
   Link,
@@ -51,10 +52,22 @@ export const adminMenuGroups: AdminMenuGroup[] = [
     label: 'Platform',
     items: [
       {
+        label: 'Email history',
+        path: '/email-history',
+        permissions: [permissions.emailHistory.view],
+        icon: Mail,
+      },
+      {
         label: 'Feedback',
         path: '/feedback',
         permissions: [permissions.feedback.view, permissions.feedback.manage],
         icon: MessageSquareWarning,
+      },
+      {
+        label: 'Shooter Booking reports',
+        path: '/travel-reports',
+        permissions: [permissions.travelReports.view, permissions.travelReports.manage],
+        icon: ShieldCheck,
       },
     ],
   },

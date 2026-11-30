@@ -68,6 +68,60 @@ public sealed class ShootingRangeController(ShootingRangeService service, IShoot
     [HttpGet("config"), Authorize]
     public Task<ShootingRangeConfig> Config(CancellationToken cancellationToken) => service.GetConfigAsync(cancellationToken);
 
+    [HttpGet("cards/mine"), Authorize]
+    public Task<CardProfileDto> MyCards(CancellationToken cancellationToken) => service.GetCardProfileAsync(UserId(), cancellationToken);
+
+    [HttpGet("cards/{id}/usage"), Authorize]
+    public Task<CardUsagePageDto> CardUsage(string id, [FromQuery] int page = 0, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default) =>
+        service.GetCardUsageAsync(UserId(), id, page, pageSize, cancellationToken);
+
+    [HttpPost("card-requests"), Authorize, ValidateAntiForgeryToken]
+    public async Task<IActionResult> RequestCard(CardRequestCreate request, CancellationToken cancellationToken)
+    {
+        await service.RequestCardAsync(UserId(), request.Entrances, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpGet("admin/card-sizes"), Authorize(Roles = "admin")]
+    public async Task<IReadOnlyList<int>> CardSizes(CancellationToken cancellationToken)
+    {
+        await service.RequireAdminAsync(UserId(), cancellationToken);
+        return await service.GetCardSizesAsync(cancellationToken);
+    }
+
+    [HttpPut("admin/card-sizes"), Authorize(Roles = "admin"), ValidateAntiForgeryToken]
+    public Task<IReadOnlyList<int>> SaveCardSizes(CardSizesRequest request, CancellationToken cancellationToken) =>
+        service.SaveCardSizesAsync(UserId(), request.Sizes, cancellationToken);
+
+    [HttpGet("admin/users/{id}/cards"), Authorize(Roles = "admin")]
+    public Task<CardProfileDto> UserCards(string id, CancellationToken cancellationToken) =>
+        service.GetAdminCardProfileAsync(UserId(), id, cancellationToken);
+
+    [HttpGet("admin/card-requests"), Authorize(Roles = "admin")]
+    public Task<IReadOnlyList<CardRequestDto>> PendingCardRequests(CancellationToken cancellationToken) =>
+        service.GetPendingCardRequestsAsync(UserId(), cancellationToken);
+
+    [HttpPost("admin/card-requests/{id}/decision"), Authorize(Roles = "admin"), ValidateAntiForgeryToken]
+    public async Task<IActionResult> DecideCardRequest(string id, CardRequestDecision request, CancellationToken cancellationToken)
+    {
+        await service.DecideCardRequestAsync(UserId(), id, request.Approved, request.IsPaid, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPost("admin/cards"), Authorize(Roles = "admin"), ValidateAntiForgeryToken]
+    public async Task<IActionResult> AssignCard(CardAssignRequest request, CancellationToken cancellationToken)
+    {
+        await service.AssignCardAsync(UserId(), request.UserId, request.Entrances, request.IsPaid, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPost("admin/cards/{id}/paid"), Authorize(Roles = "admin"), ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetCardPaid(string id, CardPaidRequest request, CancellationToken cancellationToken)
+    {
+        await service.SetCardPaidAsync(UserId(), id, request.IsPaid, cancellationToken);
+        return NoContent();
+    }
+
     [HttpGet("sessions"), Authorize]
     public Task<SessionsDto> Sessions([FromQuery] DateOnly date, CancellationToken cancellationToken) => service.GetSessionsAsync(date, cancellationToken);
 
@@ -212,7 +266,8 @@ public sealed class ShootingRangeController(ShootingRangeService service, IShoot
             Id = existing?.Id ?? ShootingRangeIds.NewId(),
             MinimumCancellationDays = existing?.MinimumCancellationDays ?? 0,
             PolicyRevision = existing?.PolicyRevision ?? 0,
-            NoShowRules = existing?.NoShowRules ?? []
+            NoShowRules = existing?.NoShowRules ?? [],
+            CardSizes = existing?.CardSizes ?? []
         }, cancellationToken);
         return Ok(saved);
     }, cancellationToken);
@@ -313,7 +368,7 @@ public sealed class ShootingRangeController(ShootingRangeService service, IShoot
     {
         try
         {
-            await service.SetBookingAttendanceAsync(UserId(), id, request.IsNoShow, cancellationToken);
+            await service.SetBookingAttendanceAsync(UserId(), id, request.IsNoShow, cancellationToken, request.CountCardEntrance);
             return NoContent();
         }
         catch (KeyNotFoundException)

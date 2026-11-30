@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+
+if ! printf '%s\n' "${VITE_API_BASE_URL:-}" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?/?$'; then
+    echo >&2 "VITE_API_BASE_URL must be an HTTP(S) origin without an API path."
+    exit 1
+fi
+
+export VITE_API_BASE_URL="${VITE_API_BASE_URL%/}"

@@ -8,13 +8,14 @@ describe('back-office navigation catalog', () => {
     const items = adminMenuGroups.flatMap(group => group.items);
     const paths = [...items, dashboardMenuItem].map(item => item.path);
 
-    expect(paths).toHaveLength(34);
+    expect(paths).toHaveLength(35);
     expect(new Set(paths).size).toBe(paths.length);
     expect(new Set(adminMenuGroups.map(group => group.id)).size).toBe(adminMenuGroups.length);
     expect(adminMenuGroups.every(group => group.items.length <= 8)).toBe(true);
     expect(paths).toEqual(
       expect.arrayContaining([
         '/',
+        '/email-history',
         '/videos',
         '/blogposts',
         '/editorialproductioncards',
@@ -49,6 +50,13 @@ describe('back-office navigation catalog', () => {
         '/dashboard-actions',
       ])
     );
+  });
+
+  it('requires the dedicated permission for email history', () => {
+    const item = adminMenuGroups.find(group => group.id === 'platform')!.items.find(entry => entry.path === '/email-history');
+    expect(item?.permissions).toEqual([permissions.emailHistory.view]);
+    expect(getRoutePermissions('email-history', false)).toEqual([permissions.emailHistory.view]);
+    expect(protectedRoutes.some(route => route.path === 'email-history')).toBe(true);
   });
 
   it('allows personal quick-action configuration with basic BackOffice access', () => {

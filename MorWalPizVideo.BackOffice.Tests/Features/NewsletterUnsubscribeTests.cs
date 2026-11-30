@@ -48,7 +48,8 @@ public sealed class NewsletterUnsubscribeTests
 
     private static NewsletterService CreateService(UserRepository users, EventRepository events) =>
         new(new EmptyNewsletterRepository(), users, new SmtpMockService(), events,
-            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build());
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build(),
+            EmailHistoryTestFixture.Create(), EmailHistoryTestFixture.Host, EmailHistoryTestFixture.Options);
 
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 

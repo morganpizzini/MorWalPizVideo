@@ -1,6 +1,8 @@
 using System.Net.Mail;
 using Hangfire;
 using MorWalPizVideo.Domain;
+using MorWalPizVideo.Domain.EmailHistory;
+using Microsoft.Extensions.Options;
 using MorWalPizVideo.Server.Models;
 using MorWalPizVideo.Server.Services.Interfaces;
 
@@ -24,6 +26,8 @@ public sealed class NewsletterDispatchService(
     INewsletterRecipientDispatchRepository dispatchRepository,
     INewsletterEventRepository eventRepository,
     INewsletterEmailService emailService,
+    EmailHistoryService history,
+    IOptions<NewsletterSmtpOptions> smtpOptions,
     IServiceProvider serviceProvider,
     IConfiguration configuration,
     ILogger<NewsletterDispatchService> logger) : INewsletterDispatchService
@@ -107,21 +111,26 @@ public sealed class NewsletterDispatchService(
                 var email = NewsletterCrypto.Decrypt(user.EmailCiphertext, configuration["Newsletter:EncryptionKey"] ?? string.Empty);
                 var subject = recipient.Language == "IT" ? newsletter.SubjectIt : newsletter.SubjectEng;
                 var unsubscribeLink = user.UnsubscribeTokenCiphertext is null ? null : $"{configuration["Newsletter:PublicBaseUrl"]?.TrimEnd('/')}/newsletter?channelId={Uri.EscapeDataString(channelId)}&action=unsubscribe&token={Uri.EscapeDataString(NewsletterCrypto.Decrypt(user.UnsubscribeTokenCiphertext, configuration["Newsletter:EncryptionKey"] ?? string.Empty))}";
-                var sendResult = await emailService.SendAsync(email, subject, RenderHtml(newsletter, unsubscribeLink), recipient.IdempotencyKey, cancellationToken);
+                var sendResult = await history.SendAsync(
+                    new(smtpOptions.Value.From, email, subject,
+                        RenderHtml(newsletter, unsubscribeLink is null ? null : EmailHistoryService.RedactedLink),
+                        "html", "NewsletterCampaign", "BackOffice", unsubscribeLink is not null, channelId, newsletterId),
+                    () => emailService.SendAsync(email, subject, RenderHtml(newsletter, unsubscribeLink), recipient.IdempotencyKey, cancellationToken),
+                    result => result.ProviderMessageId);
                 await dispatchRepository.MarkSentAsync(recipient.Id, sendResult.ProviderMessageId, DateTime.UtcNow, cancellationToken);
                 if (await eventRepository.GetItemAsync(recipient.IdempotencyKey) is null)
                     await eventRepository.AddItemAsync(new NewsletterEvent(channelId, newsletterId, NewsletterEventType.Send, DateTime.UtcNow, ProviderMessageId: sendResult.ProviderMessageId) { Id = recipient.IdempotencyKey });
             }
             catch (Exception exception) when (IsPermanent(exception))
             {
-                await dispatchRepository.MarkSuppressedAsync(recipient.Id, exception.Message, DateTime.UtcNow, cancellationToken);
+                await dispatchRepository.MarkSuppressedAsync(recipient.Id, exception.GetType().Name, DateTime.UtcNow, cancellationToken);
                 await userRepository.UpdateItemAsync(user with { Status = NewsletterUserStatus.Suppressed });
             }
             catch (Exception exception)
             {
-                await dispatchRepository.MarkFailedAsync(recipient.Id, exception.Message, true, DateTime.UtcNow, cancellationToken);
+                await dispatchRepository.MarkFailedAsync(recipient.Id, exception.GetType().Name, true, DateTime.UtcNow, cancellationToken);
                 hasTransientFailure = true;
-                logger.LogWarning(exception, "Transient newsletter delivery failure for recipient {RecipientId}", recipient.Id);
+                logger.LogWarning("Transient newsletter delivery failure for recipient {RecipientId} with {FailureType}", recipient.Id, exception.GetType().Name);
             }
         }
 

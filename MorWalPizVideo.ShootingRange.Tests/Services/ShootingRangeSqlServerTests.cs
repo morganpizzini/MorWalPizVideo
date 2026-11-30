@@ -1,6 +1,9 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Data.SqlClient;
+using MorWalPizVideo.ShootingRange.Contracts;
 using MorWalPizVideo.ShootingRange.Models;
 using MorWalPizVideo.ShootingRange.Repositories;
 using MorWalPizVideo.ShootingRange.Security;
@@ -11,6 +14,147 @@ namespace MorWalPizVideo.ShootingRange.Tests.Services;
 [Trait("Category", "TestGroup:ShootingRange")]
 public sealed class ShootingRangeSqlServerTests
 {
+    [SqlServerFact]
+    public async Task Concurrent_bookings_only_consume_the_final_card_entrance_once()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var user = (await fixture.First.Users.GetAsync(fixture.UserId))!;
+        await fixture.First.Users.ReplaceAsync(user with { IsAdmin = true });
+        var service = new ShootingRangeService(fixture.First);
+        await service.SaveCardSizesAsync(fixture.UserId, [1], default);
+        await service.AssignCardAsync(fixture.UserId, fixture.UserId, 1, false, default);
+        await Task.WhenAll(
+            Task.Run(() => new ShootingRangeService(fixture.First).CreateBookingAsync(
+                fixture.UserId, new(fixture.BayId, fixture.Date, "morning", ""), default)),
+            Task.Run(() => new ShootingRangeService(fixture.Second).CreateBookingAsync(
+                fixture.UserId, new(fixture.BayId, fixture.Date, "afternoon", ""), default)));
+
+        var profile = await service.GetCardProfileAsync(fixture.UserId, default);
+        profile.Cards.Single().Remaining.Should().Be(0);
+        (await fixture.First.CardUsages.GetAllAsync()).Should().ContainSingle();
+        var bookings = await service.GetAdminBookingsAsync(fixture.UserId, default);
+        bookings.Should().ContainSingle(booking => booking.CardCoverage == "card-unpaid");
+        bookings.Should().ContainSingle(booking => booking.CardCoverage == "uncovered");
+    }
+
+    [SqlServerFact]
+    public async Task Concurrent_card_request_approvals_issue_only_one_card()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var user = (await fixture.First.Users.GetAsync(fixture.UserId))!;
+        await fixture.First.Users.ReplaceAsync(user with { IsAdmin = true });
+        var service = new ShootingRangeService(fixture.First);
+        await service.SaveCardSizesAsync(fixture.UserId, [5], default);
+        await service.RequestCardAsync(fixture.SecondUserId, 5, default);
+        var request = (await service.GetPendingCardRequestsAsync(fixture.UserId, default)).Single();
+
+        async Task<bool> TryApprove(SqlServerShootingRangeRepositorySet repositories)
+        {
+            try
+            {
+                await new ShootingRangeService(repositories).DecideCardRequestAsync(
+                    fixture.UserId, request.Id, true, false, default);
+                return true;
+            }
+            catch (InvalidOperationException error) when (error.Message == "This card request has already been decided.")
+            {
+                return false;
+            }
+        }
+
+        var results = await Task.WhenAll(
+            Task.Run(() => TryApprove(fixture.First)),
+            Task.Run(() => TryApprove(fixture.Second)));
+        results.Count(success => success).Should().Be(1);
+        var cards = await fixture.Second.Cards.GetAllAsync();
+        cards.Should().ContainSingle().Which.RequestId.Should().Be(request.Id);
+        (await fixture.Second.CardRequests.GetAsync(request.Id))!.Status.Should().Be(ShootingRangeCardRequestStatus.Approved);
+    }
+
+    [SqlServerFact]
+    public async Task Failed_guarded_booking_rolls_back_booking_and_card_usage()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var user = (await fixture.First.Users.GetAsync(fixture.UserId))!;
+        await fixture.First.Users.ReplaceAsync(user with { IsAdmin = true });
+        var service = new ShootingRangeService(fixture.First);
+        await service.SaveCardSizesAsync(fixture.UserId, [1], default);
+        await service.AssignCardAsync(fixture.UserId, fixture.UserId, 1, false, default);
+
+        var action = () => fixture.First.ExecuteGuardedAsync<bool>(async () =>
+        {
+            await service.CreateBookingAsync(fixture.UserId,
+                new(fixture.BayId, fixture.Date, "morning", ""), default);
+            (await fixture.First.CardUsages.GetAllAsync()).Should().ContainSingle();
+            throw new ArgumentException("card rollback probe");
+        });
+
+        await action.Should().ThrowAsync<ArgumentException>().WithMessage("card rollback probe");
+        (await fixture.Second.Bookings.GetAllAsync()).Should().BeEmpty();
+        (await fixture.Second.CardUsages.GetAllAsync()).Should().BeEmpty();
+        (await new ShootingRangeService(fixture.Second).GetCardProfileAsync(fixture.UserId, default))
+            .Cards.Single().Remaining.Should().Be(1);
+    }
+
+    [SqlServerFact]
+    public async Task No_show_cancellation_returns_card_entrance_atomically()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var user = (await fixture.First.Users.GetAsync(fixture.UserId))!;
+        await fixture.First.Users.ReplaceAsync(user with { IsAdmin = true });
+        var service = new ShootingRangeService(fixture.First);
+        await service.SaveCardSizesAsync(fixture.UserId, [1], default);
+        await service.AssignCardAsync(fixture.UserId, fixture.UserId, 1, false, default);
+        var policy = await service.GetBookingPolicyAsync(fixture.UserId, default);
+        policy = await service.SaveBookingPolicyAsync(fixture.UserId, new(policy.Revision, 1, []), default);
+        var booking = await service.CreateBookingAsync(fixture.UserId,
+            new(fixture.BayId, fixture.Date, "morning", ""), default);
+        await service.DecideBookingAsync(fixture.UserId, booking.Id, true, default);
+        var cancellation = new AdminBookingCancellationRequest(policy.Revision, true, false, false, null, false);
+
+        var missingChoice = () => service.CancelBookingAsAdminAsync(
+            fixture.UserId, booking.Id, cancellation with { CountCardEntrance = null }, default);
+        await missingChoice.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Choose whether to count the card entrance.");
+
+        var failing = () => fixture.First.ExecuteGuardedAsync<bool>(async () =>
+        {
+            await service.CancelBookingAsAdminAsync(fixture.UserId, booking.Id, cancellation, default);
+            (await fixture.First.CardUsages.GetAllAsync()).Should().BeEmpty();
+            throw new ArgumentException("return rollback probe");
+        });
+        await failing.Should().ThrowAsync<ArgumentException>().WithMessage("return rollback probe");
+        (await fixture.Second.CardUsages.GetAllAsync()).Should().ContainSingle();
+        (await fixture.Second.Bookings.GetAsync(booking.Id))!.Status.Should().Be(ShootingRangeBookingStatus.Approved);
+
+        await service.CancelBookingAsAdminAsync(fixture.UserId, booking.Id, cancellation, default);
+        (await fixture.Second.CardUsages.GetAllAsync()).Should().BeEmpty();
+        var persisted = (await fixture.Second.Bookings.GetAsync(booking.Id))!;
+        persisted.Status.Should().Be(ShootingRangeBookingStatus.Cancelled);
+        persisted.IsNoShow.Should().BeTrue();
+        persisted.CardEntranceReturned.Should().BeTrue();
+        (await new ShootingRangeService(fixture.Second).GetCardProfileAsync(fixture.UserId, default))
+            .Cards.Single().Remaining.Should().Be(1);
+        var repeat = () => service.CancelBookingAsAdminAsync(fixture.UserId, booking.Id, cancellation, default);
+        await repeat.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [SqlServerFact]
+    public async Task Punch_card_schema_can_be_downgraded_before_card_writes_and_reapplied()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        const string previousMigration = "20261123110721_AddShootingRangeAttendanceAndPolicy";
+        const string cardMigration = "20261127230213_AddShootingRangePunchCards";
+        var migrator = fixture.FirstContext.GetService<IMigrator>();
+
+        await migrator.MigrateAsync(previousMigration);
+        (await fixture.FirstContext.Database.GetAppliedMigrationsAsync()).Should().NotContain(cardMigration);
+        await migrator.MigrateAsync();
+        (await fixture.FirstContext.Database.GetAppliedMigrationsAsync()).Should().Contain(cardMigration);
+        (await fixture.Second.Cards.GetAllAsync()).Should().BeEmpty();
+        (await fixture.Second.Users.GetAsync(fixture.UserId)).Should().NotBeNull();
+    }
+
     [SqlServerFact]
     public async Task Database_unique_username_constraint_rejects_duplicate_values()
     {

@@ -25,6 +25,51 @@ public sealed class ShootingRangeApiTests
     private const string Password = "test-password-only-123";
 
     [Fact]
+    public async Task Card_requests_require_member_authentication_csrf_and_admin_decision()
+    {
+        await using var factory = new Factory();
+        using var member = await LoginAsync(factory, false, username: "card-member");
+        using var admin = await LoginAsync(factory, true, username: "card-admin");
+        using var otherMember = await LoginAsync(factory, false, username: "other-card-member");
+        using var forbidden = await member.GetAsync("/api/shooting-range/admin/card-requests");
+        forbidden.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var noCsrf = await member.PostAsJsonAsync("/api/shooting-range/card-requests", new CardRequestCreate(5));
+        noCsrf.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await SetCsrfAsync(admin);
+        using var sizes = await admin.PutAsJsonAsync("/api/shooting-range/admin/card-sizes", new CardSizesRequest([5]));
+        sizes.StatusCode.Should().Be(HttpStatusCode.OK);
+        await SetCsrfAsync(member);
+        using var requested = await member.PostAsJsonAsync("/api/shooting-range/card-requests", new CardRequestCreate(5));
+        requested.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var requests = await admin.GetFromJsonAsync<CardRequestDto[]>("/api/shooting-range/admin/card-requests");
+        requests.Should().ContainSingle();
+        using var missingPaid = await admin.PostAsJsonAsync(
+            $"/api/shooting-range/admin/card-requests/{requests![0].Id}/decision", new CardRequestDecision(true, null));
+        missingPaid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var approved = await admin.PostAsJsonAsync(
+            $"/api/shooting-range/admin/card-requests/{requests[0].Id}/decision", new CardRequestDecision(true, false));
+        approved.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var profile = await member.GetFromJsonAsync<CardProfileDto>("/api/shooting-range/cards/mine");
+        profile!.Cards.Should().ContainSingle().Which.Should().Match<CardDto>(card => !card.IsPaid && card.Remaining == 5);
+        using var otherUsage = await otherMember.GetAsync($"/api/shooting-range/cards/{profile.Cards.Single().Id}/usage");
+        otherUsage.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var repositories = scope.ServiceProvider.GetRequiredService<IShootingRangeRepositorySet>();
+            await repositories.Bays.InsertAsync(new() { Id = "card-test-bay", Code = "C1" });
+        }
+        using var booked = await member.PostAsJsonAsync("/api/shooting-range/bookings",
+            new BookingRequest("card-test-bay", new(2030, 1, 12), "morning", ""));
+        booked.StatusCode.Should().Be(HttpStatusCode.Created);
+        var afterBooking = await member.GetFromJsonAsync<CardProfileDto>("/api/shooting-range/cards/mine");
+        afterBooking!.Cards.Single().Remaining.Should().Be(4);
+        var history = await member.GetFromJsonAsync<CardUsagePageDto>($"/api/shooting-range/cards/{profile.Cards.Single().Id}/usage");
+        history!.Items.Should().ContainSingle().Which.BayCode.Should().Be("C1");
+        var adminBookings = await admin.GetFromJsonAsync<AdminBookingDto[]>("/api/shooting-range/admin/bookings");
+        adminBookings.Should().ContainSingle(booking => booking.UserId == "card-member" && booking.CardCoverage == "card-unpaid");
+    }
+
+    [Fact]
     public async Task In_memory_database_flag_uses_the_ef_provider_and_isolates_factories()
     {
         await using var factory = new Factory(seedInMemoryAdmin: true);
@@ -271,6 +316,13 @@ public sealed class ShootingRangeApiTests
                 Status = ShootingRangeAccountStatus.Approved
             });
             await repositories.Bays.InsertAsync(new() { Id = "second-bay", Code = "Second" });
+            await repositories.Cards.InsertAsync(new()
+            {
+                Id = "second-card",
+                UserId = "second-account",
+                Entrances = 5,
+                IssuedUtc = DateTime.UtcNow
+            });
             await repositories.Threads.InsertAsync(new()
             {
                 Id = "second-thread",
@@ -305,6 +357,9 @@ public sealed class ShootingRangeApiTests
             "/api/shooting-range/admin/bays/second-bay",
             new ShootingRangeBay { Id = "second-bay", Code = "Overwritten" });
         crossTenantUpdate.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var crossTenantCard = await firstTenantClient.PostAsJsonAsync(
+            "/api/shooting-range/admin/cards/second-card/paid", new CardPaidRequest(true));
+        crossTenantCard.StatusCode.Should().Be(HttpStatusCode.NotFound);
         using var crossTenantFriend = await firstTenantClient.PostAsJsonAsync(
             "/api/shooting-range/friends", new CreateFriendRequest("second-only"));
         crossTenantFriend.StatusCode.Should().Be(HttpStatusCode.Gone);

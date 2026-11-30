@@ -27,6 +27,14 @@ builder.AddJavaScriptApp("shooter-workshop", "../frontend", "dev:shooter-worksho
     .WithHttpEndpoint(port: 5179, env: "PORT")
     .InGroup(frontendGroup);
 
+builder.AddJavaScriptApp("shooter-booking", "../frontend", "dev:shooter-booking-client")
+    .WithReference(frontoffice)
+    .WaitFor(frontoffice)
+    .WithEnvironment("ASPNETCORE_URLS", frontoffice.GetEndpoint("https"))
+    .WithEnvironment("BROWSER", "none")
+    .WithHttpEndpoint(port: 5181, env: "PORT")
+    .InGroup(frontendGroup);
+
 builder.AddJavaScriptApp("ask", "../frontend", "dev:ask-client")
     .WithReference(frontoffice)
     .WaitFor(frontoffice)

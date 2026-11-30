@@ -73,6 +73,21 @@ public sealed record PublicAccount : BaseEntity
 
     [BsonElement("workshopCapabilityGuideSeenVersion")]
     public int WorkshopCapabilityGuideSeenVersion { get; init; } = 1;
+
+    [BsonElement("contactHandles")]
+    public IReadOnlyList<PublicAccountContactHandle> ContactHandles { get; init; } = Array.Empty<PublicAccountContactHandle>();
+
+    [BsonElement("shareContactsWithAttendees")]
+    public bool ShareContactsWithAttendees { get; init; }
+}
+
+public sealed record PublicAccountContactHandle
+{
+    [BsonElement("platform")]
+    public string Platform { get; init; } = string.Empty;
+
+    [BsonElement("handle")]
+    public string Handle { get; init; } = string.Empty;
 }
 
 public enum PublicAccountMailPurpose { PasswordReset, EmailConfirmation }

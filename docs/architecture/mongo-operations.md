@@ -16,6 +16,12 @@ Source-owned index operations now exist:
   rollout prerequisite for VideoImporter synchronization. Follow the
   [VideoImporter channel settings rollout](operations/video-importer-channel-settings-rollout.md);
   no production index application is implied by this source definition.
+- Email history adds `emailhistory.expiresat.ttl`,
+  `emailhistory.attemptedat.id`, and
+  `emailhistory.status.purpose.attemptedat` to the executable manifest. Audit
+  all three before rollout. The 90-day expiration is enforced on reads even
+  before asynchronous TTL deletion; backups and database access need separate
+  privacy review. See [ADR-032](adr/ADR-032-platform-email-history.md).
 
 Operational evidence is now recorded for the Phase 4 verification baseline under `docs/architecture/operations/mongo-index-audits/`:
 

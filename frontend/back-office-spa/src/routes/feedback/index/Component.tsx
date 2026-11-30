@@ -1,11 +1,12 @@
 import { Alert, Form, Table } from 'react-bootstrap';
-import { Link, useLoaderData, useLocation, useNavigate, useNavigation, useRevalidator } from 'react-router';
+import { Link, useLocation, useNavigate, useNavigation, useRevalidator } from 'react-router';
+import { useResolvedLoaderData } from '@/router/asyncData';
 import type { FeedbackPage, FeedbackStatus } from '@morwalpizvideo/models';
 
 const statuses: FeedbackStatus[] = ['New', 'Reviewing', 'Resolved', 'Dismissed'];
 
 export default function FeedbackPageView() {
-  const page = useLoaderData() as FeedbackPage;
+  const page = useResolvedLoaderData<FeedbackPage>();
   const items = page.items ?? [];
   const location = useLocation();
   const navigate = useNavigate();

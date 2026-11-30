@@ -27,6 +27,9 @@ public sealed class ShootingRangeDbContext(
     public DbSet<ShootingRangeLocalSession> LocalSessions => Set<ShootingRangeLocalSession>();
     public DbSet<ShootingRangeFriendship> Friendships => Set<ShootingRangeFriendship>();
     public DbSet<ShootingRangeBooking> Bookings => Set<ShootingRangeBooking>();
+    public DbSet<ShootingRangeCard> Cards => Set<ShootingRangeCard>();
+    public DbSet<ShootingRangeCardRequest> CardRequests => Set<ShootingRangeCardRequest>();
+    public DbSet<ShootingRangeCardUsage> CardUsages => Set<ShootingRangeCardUsage>();
     public DbSet<ShootingRangeThread> Threads => Set<ShootingRangeThread>();
     public DbSet<ShootingRangeMutationGuard> MutationGuards => Set<ShootingRangeMutationGuard>();
     internal ShootingRangeTenantContext TenantContext => _tenantContext;
@@ -55,6 +58,9 @@ public sealed class ShootingRangeDbContext(
         ConfigureBase<ShootingRangeLocalSession>(modelBuilder, "shooting_range_local_sessions");
         ConfigureBase<ShootingRangeFriendship>(modelBuilder, "shooting_range_friendships");
         ConfigureBase<ShootingRangeBooking>(modelBuilder, "shooting_range_bookings");
+        ConfigureBase<ShootingRangeCard>(modelBuilder, "shooting_range_cards");
+        ConfigureBase<ShootingRangeCardRequest>(modelBuilder, "shooting_range_card_requests");
+        ConfigureBase<ShootingRangeCardUsage>(modelBuilder, "shooting_range_card_usages");
         ConfigureBase<ShootingRangeThread>(modelBuilder, "shooting_range_threads");
 
         ConfigureTenantOwned<ShootingRangeConfig>(modelBuilder);
@@ -65,6 +71,9 @@ public sealed class ShootingRangeDbContext(
         ConfigureTenantOwned<ShootingRangeLocalSession>(modelBuilder);
         ConfigureTenantOwned<ShootingRangeFriendship>(modelBuilder);
         ConfigureTenantOwned<ShootingRangeBooking>(modelBuilder);
+        ConfigureTenantOwned<ShootingRangeCard>(modelBuilder);
+        ConfigureTenantOwned<ShootingRangeCardRequest>(modelBuilder);
+        ConfigureTenantOwned<ShootingRangeCardUsage>(modelBuilder);
         ConfigureTenantOwned<ShootingRangeThread>(modelBuilder);
 
         modelBuilder.Entity<ShootingRangeConfig>(entity =>
@@ -84,6 +93,8 @@ public sealed class ShootingRangeDbContext(
             entity.Property(x => x.PolicyRevision).HasDefaultValue(0);
             ConfigureJson(entity.Property(x => x.NoShowRules));
             entity.Property(x => x.NoShowRules).HasDefaultValueSql("N'[]'");
+            ConfigureJson(entity.Property(x => x.CardSizes));
+            entity.Property(x => x.CardSizes).HasDefaultValueSql("N'[]'");
         });
 
         modelBuilder.Entity<ShootingRangeBay>(entity =>
@@ -188,6 +199,8 @@ public sealed class ShootingRangeDbContext(
             entity.Property(x => x.Status).HasConversion<int>();
             entity.Property(x => x.IsNoShow).HasDefaultValue(false);
             entity.Property(x => x.NoShowDate).HasColumnType("date");
+            entity.Property(x => x.CardEntranceReturned).HasDefaultValue(false);
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id, x.UserId });
             entity.HasIndex(x => new { x.TenantId, x.BayId, x.StartUtc, x.EndUtc, x.Status }).HasDatabaseName("ix_shooting_range_bookings_interval");
             entity.HasIndex(x => new { x.TenantId, x.UserId, x.StartUtc }).HasDatabaseName("ix_shooting_range_bookings_user_start");
             entity.HasIndex(x => new { x.TenantId, x.UserId, x.IsNoShow, x.LocalDate, x.StartUtc })
@@ -200,6 +213,51 @@ public sealed class ShootingRangeDbContext(
                 .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<ShootingRangeBay>().WithMany().HasForeignKey(x => new { x.TenantId, x.BayId })
                 .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ShootingRangeCardRequest>(entity =>
+        {
+            entity.ToTable("shooting_range_card_requests", table =>
+            {
+                table.HasCheckConstraint("ck_range_card_request_entrances", "[entrances] > 0");
+                table.HasCheckConstraint("ck_range_card_request_status", "[status] IN (0, 1, 2)");
+            });
+            entity.Property(x => x.UserId).HasMaxLength(128).IsRequired();
+            entity.Property(x => x.Status).HasConversion<int>();
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id, x.UserId });
+            entity.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique()
+                .HasFilter("[status] = 0").HasDatabaseName("ux_range_card_request_pending");
+            entity.HasOne<ShootingRangeUser>().WithMany().HasForeignKey(x => new { x.TenantId, x.UserId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ShootingRangeCard>(entity =>
+        {
+            entity.ToTable("shooting_range_cards", table =>
+                table.HasCheckConstraint("ck_range_card_entrances", "[entrances] > 0"));
+            entity.Property(x => x.UserId).HasMaxLength(128).IsRequired();
+            entity.Property(x => x.RequestId).HasMaxLength(128);
+            entity.Property(x => x.IssuedUtc).HasColumnType("datetime2").HasConversion(UtcDateTimeConverter);
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id, x.UserId });
+            entity.HasIndex(x => new { x.TenantId, x.UserId, x.IssuedUtc });
+            entity.HasIndex(x => new { x.TenantId, x.RequestId }).IsUnique().HasFilter("[request_id] IS NOT NULL");
+            entity.HasOne<ShootingRangeUser>().WithMany().HasForeignKey(x => new { x.TenantId, x.UserId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ShootingRangeCardRequest>().WithMany().HasForeignKey(x => new { x.TenantId, x.RequestId, x.UserId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id, x.UserId }).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ShootingRangeCardUsage>(entity =>
+        {
+            entity.Property(x => x.UserId).HasMaxLength(128).IsRequired();
+            entity.Property(x => x.CardId).HasMaxLength(128).IsRequired();
+            entity.Property(x => x.BookingId).HasMaxLength(128).IsRequired();
+            entity.HasIndex(x => new { x.TenantId, x.BookingId }).IsUnique();
+            entity.HasIndex(x => new { x.TenantId, x.CardId });
+            entity.HasOne<ShootingRangeCard>().WithMany().HasForeignKey(x => new { x.TenantId, x.CardId, x.UserId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id, x.UserId }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ShootingRangeBooking>().WithMany().HasForeignKey(x => new { x.TenantId, x.BookingId, x.UserId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id, x.UserId }).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ShootingRangeThread>(entity =>

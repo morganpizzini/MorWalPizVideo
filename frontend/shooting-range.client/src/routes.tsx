@@ -5,6 +5,7 @@ import { Admin } from "./Admin";
 import { AdminBookings } from "./AdminBookings";
 import { AdminReport } from "./AdminReport";
 import { Friends } from "./Friends";
+import { Profile } from "./Cards";
 import { RangeDeferred, RangeSkeleton, RouteSessionError } from "./Loading";
 import {
   adminAction,
@@ -316,8 +317,13 @@ function FriendsRoute() {
   return <SessionGate>{(props) => <Friends {...props} />}</SessionGate>;
 }
 
+function ProfileRoute() {
+  return <SessionGate>{(props) => <Profile {...props} />}</SessionGate>;
+}
+
 export const routes: RouteObject[] = [
   { path: "/", Component: App, loader: bookingLoader, action: bookingAction },
+  { path: "/profile", Component: ProfileRoute },
   {
     path: "/friends",
     Component: FriendsRoute,

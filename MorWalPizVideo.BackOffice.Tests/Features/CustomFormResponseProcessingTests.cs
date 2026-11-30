@@ -140,11 +140,16 @@ public sealed class CustomFormResponseProcessingTests
             [new EmailAnswer("email", "not-an-email")]);
         await formRepository.AddItemAsync(invalidForm.AddResponse(invalidResponse));
 
+        var historyRepository = new MorWalPizVideo.Domain.EmailHistory.EmailHistoryMockRepository(new MorWalPizVideo.Domain.Scenarios.PrimaryScenario());
+        var history = new MorWalPizVideo.Domain.EmailHistory.EmailHistoryService(() => historyRepository,
+            TimeProvider.System, NullLogger<MorWalPizVideo.Domain.EmailHistory.EmailHistoryService>.Instance);
         var job = new CustomFormResponseEmailJob(
             responseRepository,
             formRepository,
             formsService,
             emailService,
+            history,
+            EmailHistoryTestFixture.Options,
             NullLogger<CustomFormResponseEmailJob>.Instance);
 
         await job.ExecuteAsync();
@@ -156,6 +161,9 @@ public sealed class CustomFormResponseProcessingTests
         Assert.Equal(ResponseProcessingStatus.Skipped, skipped.ProcessingStatus);
         Assert.Single(emailService.Messages);
         Assert.Equal("person@example.com", emailService.Messages[0].Recipient);
+        var archived = Assert.Single(await historyRepository.ListAsync(new(null, null, null, null), 1, 20, DateTime.UtcNow, CancellationToken.None));
+        Assert.Equal("FormResponse", archived.Purpose);
+        Assert.Equal(emailService.Messages[0].HtmlBody, archived.Body);
 
         await job.ExecuteAsync();
 

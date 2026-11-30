@@ -88,7 +88,33 @@ export type Booking = Session & {
   isNoShow?: boolean;
   noShowDate?: string | null;
   bayCode?: string;
+  cardCoverage?: "card-paid" | "card-unpaid" | "uncovered" | "no-show-not-counted" | "unknown";
 };
+export type PunchCard = {
+  id: string;
+  userId: string;
+  entrances: number;
+  remaining: number;
+  isPaid: boolean;
+  issuedUtc: string;
+};
+export type CardRequest = {
+  id: string;
+  userId: string;
+  entrances: number;
+  status: 0 | 1 | 2;
+  creationDateTime: string;
+};
+export type CardProfile = { sizes: number[]; cards: PunchCard[]; requests: CardRequest[]; timeZone: string };
+export type CardUsage = {
+  bookingId: string;
+  localDate: string;
+  startUtc: string;
+  endUtc: string;
+  bayCode: string;
+  status: number;
+};
+export type CardUsagePage = { items: CardUsage[]; page: number; pageSize: number; totalCount: number };
 export type NoShowRule = {
   id: string;
   occurrenceThreshold: number;
@@ -271,6 +297,26 @@ export const removeFriend = (userId: string) =>
   });
 export const myBookings = (signal?: AbortSignal) =>
   request<Booking[]>(`${prefix}/bookings/mine`, { signal });
+export const myCards = (signal?: AbortSignal) => request<CardProfile>(`${prefix}/cards/mine`, { signal });
+export const cardUsage = (id: string, page: number, signal?: AbortSignal) =>
+  request<CardUsagePage>(`${prefix}/cards/${encodeURIComponent(id)}/usage?page=${page}&pageSize=25`, { signal });
+export const requestCard = (entrances: number) =>
+  request<void>(`${prefix}/card-requests`, { method: "POST", body: JSON.stringify({ entrances }) });
+export const adminCardSizes = (signal?: AbortSignal) => request<number[]>(`${prefix}/admin/card-sizes`, { signal });
+export const saveCardSizes = (sizes: number[]) =>
+  request<number[]>(`${prefix}/admin/card-sizes`, { method: "PUT", body: JSON.stringify({ sizes }) });
+export const adminUserCards = (id: string, signal?: AbortSignal) =>
+  request<CardProfile>(`${prefix}/admin/users/${encodeURIComponent(id)}/cards`, { signal });
+export const adminCardRequests = (signal?: AbortSignal) =>
+  request<CardRequest[]>(`${prefix}/admin/card-requests`, { signal });
+export const decideCardRequest = (id: string, approved: boolean, isPaid: boolean | null) =>
+  request<void>(`${prefix}/admin/card-requests/${encodeURIComponent(id)}/decision`, {
+    method: "POST", body: JSON.stringify({ approved, isPaid }),
+  });
+export const assignCard = (userId: string, entrances: number, isPaid: boolean) =>
+  request<void>(`${prefix}/admin/cards`, { method: "POST", body: JSON.stringify({ userId, entrances, isPaid }) });
+export const setCardPaid = (id: string, isPaid: boolean) =>
+  request<void>(`${prefix}/admin/cards/${encodeURIComponent(id)}/paid`, { method: "POST", body: JSON.stringify({ isPaid }) });
 export const cancelBooking = (id: string) =>
   request<void>(`${prefix}/bookings/${encodeURIComponent(id)}/cancel`, {
     method: "POST",
@@ -283,16 +329,17 @@ export const adminCancelBooking = (
     confirmExistingNoShowRemoval: boolean;
     expectedIsNoShow: boolean;
     expectedNoShowDate: string | null;
+    countCardEntrance?: boolean | null;
   },
 ) =>
   request<void>(`${prefix}/admin/bookings/${encodeURIComponent(id)}/cancel`, {
     method: "POST",
     body: JSON.stringify(body),
   });
-export const setBookingAttendance = (id: string, isNoShow: boolean) =>
+export const setBookingAttendance = (id: string, isNoShow: boolean, countCardEntrance?: boolean | null) =>
   request<void>(`${prefix}/admin/bookings/${encodeURIComponent(id)}/attendance`, {
     method: "POST",
-    body: JSON.stringify({ isNoShow }),
+    body: JSON.stringify({ isNoShow, countCardEntrance }),
   });
 export const messages = (signal?: AbortSignal) =>
   request<MessageThread[]>(`${prefix}/messages`, { signal });

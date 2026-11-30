@@ -1,0 +1,131 @@
+name: Deploy Shooter Booking Client
+
+on:
+  # push:
+  #   branches:
+  #     - main
+  #   paths:
+  #     - 'frontend/shooter-booking.client/**'
+  #     - 'frontend/fe-packages/**'
+  #     - 'frontend/package.json'
+  #     - 'frontend/yarn.lock'
+  #     - 'frontend/.dockerignore'
+  #     - '.github/actions/build-container-image/**'
+  #     - '.github/workflows/deploy-shooter-booking-client.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-shooter-booking-client
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: shooter-booking-client
+  NODE_VERSION: '26.x'
+
+jobs:
+  validate:
+    name: Validate Shooter Booking Client
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: yarn install --frozen-lockfile
+
+      - name: Build shared packages
+        working-directory: frontend
+        run: yarn build:shared
+
+      - name: Test Shooter Booking client
+        working-directory: frontend
+        run: yarn workspace shooter-booking.client test --passWithNoTests=false
+
+      - name: Build Shooter Booking client
+        working-directory: frontend
+        run: yarn workspace shooter-booking.client build
+
+  build-and-push-image:
+    name: Build and Deploy Booking Image
+    runs-on: ubuntu-latest
+    environment: production
+    needs: validate
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate deployment settings
+        env:
+          REGISTRY: ${{ vars.AZURE_CONTAINER_REGISTRY_LOGIN_SERVER }}
+          APP_NAME: ${{ vars.TRAVEL_CLIENT_APP_NAME }}
+          API_ORIGIN: ${{ vars.TRAVEL_API_BASE_URL }}
+        run: |
+          test -n "$REGISTRY" || { echo "::error::Set AZURE_CONTAINER_REGISTRY_LOGIN_SERVER."; exit 1; }
+          test -n "$APP_NAME" || { echo "::error::Set TRAVEL_CLIENT_APP_NAME."; exit 1; }
+          printf '%s\n' "$API_ORIGIN" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$' || {
+            echo "::error::TRAVEL_API_BASE_URL must be an HTTPS origin without an API path.";
+            exit 1;
+          }
+
+      - name: Login to Azure Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.AZURE_CONTAINER_REGISTRY_LOGIN_SERVER }}
+          username: ${{ secrets.AZURE_CLIENT_ID }}
+          password: ${{ secrets.AZURE_CLIENT_SECRET }}
+
+      - name: Build and push Docker image
+        uses: ./.github/actions/build-container-image
+        with:
+          context: ./frontend
+          file: ./frontend/shooter-booking.client/Dockerfile
+          push: true
+          buildArgs: |
+            VITE_API_BASE_URL=${{ vars.TRAVEL_API_BASE_URL }}
+          tags: |
+            ${{ vars.AZURE_CONTAINER_REGISTRY_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+            ${{ vars.AZURE_CONTAINER_REGISTRY_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:latest
+          cacheFrom: type=registry,ref=${{ vars.AZURE_CONTAINER_REGISTRY_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:buildcache
+          cacheTo: type=registry,ref=${{ vars.AZURE_CONTAINER_REGISTRY_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:buildcache,mode=max
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Configure Booking runtime proxy
+        env:
+          APP_NAME: ${{ vars.TRAVEL_CLIENT_APP_NAME }}
+          API_ORIGIN: ${{ vars.TRAVEL_API_BASE_URL }}
+        run: |
+          resource_group=$(az resource list --name "$APP_NAME" --resource-type Microsoft.Web/sites \
+            --query '[0].resourceGroup' --output tsv)
+          test -n "$resource_group" || { echo "::error::Booking Web App resource group was not found."; exit 1; }
+          az webapp config appsettings set --name "$APP_NAME" --resource-group "$resource_group" \
+            --settings "VITE_API_BASE_URL=$API_ORIGIN" --output none
+
+      - name: Deploy to Azure Web App
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.TRAVEL_CLIENT_APP_NAME }}
+          images: ${{ vars.AZURE_CONTAINER_REGISTRY_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+      - name: Azure logout
+        if: always()
+        run: az logout

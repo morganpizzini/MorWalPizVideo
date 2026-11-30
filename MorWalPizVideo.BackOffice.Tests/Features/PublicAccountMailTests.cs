@@ -237,8 +237,12 @@ public sealed class PublicAccountMailStateTests
         var repository = new PublicAccountMockRepository(new PrimaryScenario());
         var accounts = new PublicAccountService(repository);
         var account = (await accounts.RegisterPendingAsync(new("workeruser", "private-mailbox@example.test", "original-password", "", true, true)))!;
+        var historyRepository = new MorWalPizVideo.Domain.EmailHistory.EmailHistoryMockRepository(new PrimaryScenario());
+        var history = new MorWalPizVideo.Domain.EmailHistory.EmailHistoryService(() => historyRepository,
+            TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<MorWalPizVideo.Domain.EmailHistory.EmailHistoryService>.Instance);
         using var services = new ServiceCollection().AddSingleton<IPublicAccountRepository>(repository)
-            .AddSingleton<TimeProvider>(new Clock()).AddScoped<PublicAccountMailService>().BuildServiceProvider();
+            .AddSingleton<TimeProvider>(new Clock()).AddScoped<PublicAccountMailService>()
+            .AddSingleton(history).BuildServiceProvider();
         var sender = new FailingOnceSender();
         var queue = new AccountMailQueue(sender);
         var logger = new MailLogger();
@@ -256,6 +260,15 @@ public sealed class PublicAccountMailStateTests
             Assert.DoesNotContain("credential-sentinel", logs);
         }
         finally { await worker.StopAsync(CancellationToken.None); }
+        var archived = await historyRepository.ListAsync(new(null, null, null, null), 1, 20, DateTime.UtcNow, CancellationToken.None);
+        Assert.Equal(2, archived.Count);
+        Assert.Contains(archived, item => item.Purpose == "AccountConfirmation" && item.Status == "Unknown");
+        Assert.Contains(archived, item => item.Purpose == "AccountPasswordReset" && item.Status == "AcceptedByProvider");
+        Assert.All(archived, item =>
+        {
+            Assert.Contains(MorWalPizVideo.Domain.EmailHistory.EmailHistoryService.RedactedLink, item.Body);
+            Assert.DoesNotContain("token=", item.Body);
+        });
     }
 
     [Fact]

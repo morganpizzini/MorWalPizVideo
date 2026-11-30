@@ -69,7 +69,12 @@ builder.Services.AddCors(options =>
     }
 
     options.AddPolicy("public-account",
-        policy => policy.WithOrigins("https://morwalpiz.com", "https://www.morwalpiz.com", "https://workshop.morwalpiz.com")
+        policy => policy.WithOrigins(
+                "https://morwalpiz.com",
+                "https://www.morwalpiz.com",
+                "https://workshop.morwalpiz.com",
+                "https://booking.morwalpiz.com",
+                "http://localhost:5181")
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials());
@@ -251,7 +256,12 @@ builder.Services.AddScoped<INewsletterService, NewsletterService>();
 builder.Services.AddScoped<IPushSubscriptionService, PushSubscriptionService>();
 builder.Services.AddScoped<IPublicAccountService, PublicAccountService>();
 builder.Services.AddScoped<FeedbackService>();
+builder.Services.AddScoped<MorWalPizVideo.Domain.EmailHistory.EmailHistoryService>();
+builder.Services.AddScoped<Func<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository>>(provider =>
+    () => provider.GetRequiredService<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository>());
+builder.Services.AddSingleton(new MorWalPizVideo.Domain.EmailHistory.EmailHistoryHost("ServerAPI"));
 builder.Services.AddScoped<WorkshopService>();
+builder.Services.AddScoped<MorWalPizVideo.Domain.Travel.TravelService>();
 builder.Services.AddScoped<WorkshopReconciliationService>();
 builder.Services.AddScoped<BlogInteractionService>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -291,6 +301,7 @@ if (enableMock)
     builder.Services.AddScoped<ICustomFormResponseRepository, CustomFormResponseMockRepository>();
     builder.Services.AddScoped<ISurveyRepository, SurveyMockRepository>();
     builder.Services.AddScoped<IWorkshopRepository, WorkshopMockRepository>();
+    builder.Services.AddScoped<MorWalPizVideo.Domain.Travel.ITravelRepository, MorWalPizVideo.Domain.Travel.TravelMockRepository>();
     builder.Services.AddScoped<IAskCampaignRepository, AskCampaignMockRepository>();
     builder.Services.AddScoped<IAskSubmissionRepository, AskSubmissionMockRepository>();
     builder.Services.AddScoped<IAskReactionRepository, AskReactionMockRepository>();
@@ -306,6 +317,7 @@ if (enableMock)
     builder.Services.AddScoped<IPushSubscriptionRepository, PushSubscriptionMockRepository>();
     builder.Services.AddScoped<IPublicAccountRepository, PublicAccountMockRepository>();
     builder.Services.AddScoped<IFeedbackRepository, FeedbackMockRepository>();
+    builder.Services.AddScoped<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository, MorWalPizVideo.Domain.EmailHistory.EmailHistoryMockRepository>();
     builder.Services.AddScoped<IBlogInteractionRepository, BlogInteractionMockRepository>();
     builder.Services.AddScoped<INewsletterRepository, NewsletterMockRepository>();
     builder.Services.AddScoped<INewsletterTemplateRepository, NewsletterTemplateMockRepository>();
@@ -363,6 +375,7 @@ else
     builder.Services.AddScoped<IPushSubscriptionRepository, PushSubscriptionRepository>();
     builder.Services.AddScoped<IPublicAccountRepository, PublicAccountRepository>();
     builder.Services.AddScoped<IFeedbackRepository, FeedbackRepository>();
+    builder.Services.AddScoped<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository, MorWalPizVideo.Domain.EmailHistory.EmailHistoryRepository>();
     builder.Services.AddScoped<IBlogInteractionRepository, BlogInteractionRepository>();
     builder.Services.AddScoped<INewsletterRepository, NewsletterRepository>();
     builder.Services.AddScoped<INewsletterTemplateRepository, NewsletterTemplateRepository>();
@@ -372,6 +385,7 @@ else
     builder.Services.AddScoped<INewsletterEmailService, SmtpNewsletterEmailService>();
     builder.Services.AddScoped<ISurveyRepository, SurveyRepository>();
     builder.Services.AddScoped<IWorkshopRepository, WorkshopRepository>();
+    builder.Services.AddScoped<MorWalPizVideo.Domain.Travel.ITravelRepository, MorWalPizVideo.Domain.Travel.TravelRepository>();
     // Shop repositories (Production)
     builder.Services.AddScoped<IDigitalProductRepository, DigitalProductRepository>();
     builder.Services.AddScoped<IDigitalProductCategoryRepository, DigitalProductCategoryRepository>();

@@ -7,7 +7,7 @@ using MorWalPizVideo.ShootingRange.Security;
 
 namespace MorWalPizVideo.ShootingRange.Services;
 
-public sealed class ShootingRangeService(IShootingRangeRepositorySet repositories)
+public sealed partial class ShootingRangeService(IShootingRangeRepositorySet repositories)
 {
     public async Task<ShootingRangeUser?> AuthenticateAsync(string username, string password)
     {
@@ -149,7 +149,7 @@ public sealed class ShootingRangeService(IShootingRangeRepositorySet repositorie
         }, cancellationToken);
 
     public Task<ShootingRangeBooking> SetBookingAttendanceAsync(
-        string actorId, string id, bool isNoShow, CancellationToken cancellationToken) =>
+        string actorId, string id, bool isNoShow, CancellationToken cancellationToken, bool? countCardEntrance = null) =>
         AdminMutationAsync(actorId, async () =>
         {
             var booking = await repositories.Bookings.GetAsync(id, cancellationToken)
@@ -160,10 +160,12 @@ public sealed class ShootingRangeService(IShootingRangeRepositorySet repositorie
                 var today = GetFieldLocalToday(config);
                 if (booking.Status != ShootingRangeBookingStatus.Approved || booking.LocalDate > today)
                     throw new InvalidOperationException("Only an approved reservation dated today or earlier can be marked as no-show.");
+                var returned = await ApplyNoShowCardChoiceAsync(booking, countCardEntrance, cancellationToken);
                 return await repositories.Bookings.ReplaceAsync(booking with
                 {
                     IsNoShow = true,
-                    NoShowDate = booking.LocalDate
+                    NoShowDate = booking.LocalDate,
+                    CardEntranceReturned = returned
                 }, cancellationToken);
             }
 
@@ -173,7 +175,8 @@ public sealed class ShootingRangeService(IShootingRangeRepositorySet repositorie
             return await repositories.Bookings.ReplaceAsync(booking with
             {
                 IsNoShow = false,
-                NoShowDate = null
+                NoShowDate = null,
+                CardEntranceReturned = false
             }, cancellationToken);
         }, cancellationToken);
 
@@ -213,11 +216,15 @@ public sealed class ShootingRangeService(IShootingRangeRepositorySet repositorie
             DateOnly? noShowDate = recordNoShow
                 ? GetFieldLocalToday(config)
                 : null;
+            var returned = recordNoShow
+                ? await ApplyNoShowCardChoiceAsync(booking, request.CountCardEntrance, cancellationToken)
+                : false;
             return await repositories.Bookings.ReplaceAsync(booking with
             {
                 Status = ShootingRangeBookingStatus.Cancelled,
                 IsNoShow = recordNoShow,
-                NoShowDate = noShowDate
+                NoShowDate = noShowDate,
+                CardEntranceReturned = returned
             }, cancellationToken);
         }, cancellationToken);
 
@@ -393,6 +400,8 @@ public sealed class ShootingRangeService(IShootingRangeRepositorySet repositorie
     {
         var bays = await repositories.Bays.GetAllAsync(cancellationToken);
         var bayCodes = bays.ToDictionary(bay => bay.Id, bay => bay.Code, StringComparer.Ordinal);
+        var usages = (await repositories.CardUsages.GetAllAsync(cancellationToken)).ToDictionary(usage => usage.BookingId);
+        var cards = (await repositories.Cards.GetAllAsync(cancellationToken)).ToDictionary(card => card.Id);
         return bookings.Select(booking => new AdminBookingDto(
             booking.Id,
             booking.CreationDateTime,
@@ -406,7 +415,11 @@ public sealed class ShootingRangeService(IShootingRangeRepositorySet repositorie
             booking.Request,
             booking.Status,
             booking.IsNoShow,
-            booking.NoShowDate)).ToArray();
+            booking.NoShowDate,
+            usages.TryGetValue(booking.Id, out var usage) && cards.TryGetValue(usage.CardId, out var card)
+                ? card.IsPaid ? "card-paid" : "card-unpaid"
+                : booking.CardEntranceReturned && booking.IsNoShow ? "no-show-not-counted"
+                : booking.CardCoverageKnown == true ? "uncovered" : "unknown")).ToArray();
     }
 
     private static MemberBookingDto ToMemberBooking(
@@ -575,7 +588,7 @@ public sealed class ShootingRangeService(IShootingRangeRepositorySet repositorie
             if (request.ExpectedStartUtc.Kind != DateTimeKind.Utc || request.ExpectedEndUtc.Kind != DateTimeKind.Utc ||
                 request.ExpectedStartUtc != start || request.ExpectedEndUtc != end)
                 throw new InvalidOperationException("The schedule changed. Refresh sessions before booking.");
-            await repositories.Bookings.InsertIfAvailableAsync(new ShootingRangeBooking
+            var booking = await repositories.Bookings.InsertIfAvailableAsync(new ShootingRangeBooking
             {
                 Id = ShootingRangeIds.NewId(),
                 UserId = request.UserId,
@@ -585,8 +598,10 @@ public sealed class ShootingRangeService(IShootingRangeRepositorySet repositorie
                 StartUtc = start,
                 EndUtc = end,
                 Request = request.Request?.Trim() ?? string.Empty,
-                Status = ShootingRangeBookingStatus.Approved
+                Status = ShootingRangeBookingStatus.Approved,
+                CardCoverageKnown = true
             }, cancellationToken);
+            await ApplyCardToBookingAsync(booking, cancellationToken);
             return true;
         }, cancellationToken);
 
@@ -684,8 +699,10 @@ public sealed class ShootingRangeService(IShootingRangeRepositorySet repositorie
                 request.ExpectedEndUtc!.Value.Kind != DateTimeKind.Utc ||
                 request.ExpectedStartUtc != start || request.ExpectedEndUtc != end))
             throw new InvalidOperationException("The schedule changed. Refresh sessions before booking.");
-        var booking = new ShootingRangeBooking { Id = ShootingRangeIds.NewId(), UserId = userId, BayId = request.BayId, LocalDate = request.LocalDate, PeriodKey = request.PeriodKey, StartUtc = start, EndUtc = end, Request = request.Request?.Trim() ?? string.Empty };
-        return await repositories.Bookings.InsertIfAvailableAsync(booking, cancellationToken);
+        var booking = new ShootingRangeBooking { Id = ShootingRangeIds.NewId(), UserId = userId, BayId = request.BayId, LocalDate = request.LocalDate, PeriodKey = request.PeriodKey, StartUtc = start, EndUtc = end, Request = request.Request?.Trim() ?? string.Empty, CardCoverageKnown = true };
+        var saved = await repositories.Bookings.InsertIfAvailableAsync(booking, cancellationToken);
+        await ApplyCardToBookingAsync(saved, cancellationToken);
+        return saved;
     }, cancellationToken);
 
     internal static async Task ValidateAdmissionAsync(IShootingRangeRepositorySet repositories, ShootingRangeBooking booking, CancellationToken cancellationToken)

@@ -219,6 +219,10 @@ else
 builder.Services.AddScoped<IPushSubscriptionService, PushSubscriptionService>();
 builder.Services.AddScoped<IPublicAccountService, PublicAccountService>();
 builder.Services.AddScoped<FeedbackService>();
+builder.Services.AddScoped<MorWalPizVideo.Domain.EmailHistory.EmailHistoryService>();
+builder.Services.AddScoped<Func<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository>>(provider =>
+    () => provider.GetRequiredService<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository>());
+builder.Services.AddSingleton(new MorWalPizVideo.Domain.EmailHistory.EmailHistoryHost("BackOffice"));
 builder.Services.AddScoped<BlogInteractionService>();
 builder.Services.AddScoped<VideoImporterChannelSettingsService>();
 builder.Services.AddScoped<DashboardQuickActionsService>();
@@ -505,6 +509,7 @@ if (enableMock)
     builder.Services.AddScoped<IPushSubscriptionRepository, PushSubscriptionMockRepository>();
     builder.Services.AddScoped<IPublicAccountRepository, PublicAccountMockRepository>();
     builder.Services.AddScoped<IFeedbackRepository, FeedbackMockRepository>();
+    builder.Services.AddScoped<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository, MorWalPizVideo.Domain.EmailHistory.EmailHistoryMockRepository>();
     builder.Services.AddScoped<IBlogInteractionRepository, BlogInteractionMockRepository>();
     builder.Services.AddScoped<IPushAudienceRepository, PushAudienceMockRepository>();
     builder.Services.AddScoped<IPushNotificationTemplateRepository, PushNotificationTemplateMockRepository>();
@@ -559,6 +564,7 @@ else
     builder.Services.AddScoped<IYouTubeContentRepository, YouTubeContentRepository>();
     builder.Services.AddScoped<IPublicAccountRepository, PublicAccountRepository>();
     builder.Services.AddScoped<IFeedbackRepository, FeedbackRepository>();
+    builder.Services.AddScoped<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository, MorWalPizVideo.Domain.EmailHistory.EmailHistoryRepository>();
     builder.Services.AddScoped<IBlogInteractionRepository, BlogInteractionRepository>();
     builder.Services.AddScoped<IProductRepository, ProductRepository>();
     builder.Services.AddScoped<ISponsorRepository, SponsorRepository>();

@@ -74,6 +74,11 @@ Current authentication is secure HttpOnly cookie based with CSRF protection; the
 
 Administrative capabilities, including API-key and digital-artifact management, belong only here.
 
+Platform email history uses only the BackOffice admin transport, with a
+dedicated global permission. List/detail views disclose the best-effort
+recording, redaction and truncation, and render archived content as inert text.
+See [ADR-032](adr/ADR-032-platform-email-history.md).
+
 Channel creation and global/self-service editing expose optional `publicBaseUrl`
 configuration. QuickLinks detail generates an external `/quick-links/:url`
 destination only when the selected accessible channel owns the record and has

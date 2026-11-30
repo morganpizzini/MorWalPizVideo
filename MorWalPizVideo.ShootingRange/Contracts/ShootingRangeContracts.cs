@@ -9,13 +9,14 @@ public sealed record PasswordChangeRequest([Required] string CurrentPassword, [R
 public sealed record AdminPasswordResetRequest([Required, StringLength(100, MinimumLength = 7)] string NewPassword);
 public sealed record BookingRequest([Required] string BayId, [Required] DateOnly LocalDate, [Required] string PeriodKey, [StringLength(1000)] string Request, DateTime? ExpectedStartUtc = null, DateTime? ExpectedEndUtc = null);
 public sealed record BookingDecisionRequest(bool Approved);
-public sealed record BookingAttendanceRequest(bool IsNoShow);
+public sealed record BookingAttendanceRequest(bool IsNoShow, bool? CountCardEntrance = null);
 public sealed record AdminBookingCancellationRequest(
     int PolicyRevision,
     bool? RecordNoShow,
     bool ConfirmExistingNoShowRemoval,
     bool? ExpectedIsNoShow,
-    DateOnly? ExpectedNoShowDate);
+    DateOnly? ExpectedNoShowDate,
+    bool? CountCardEntrance = null);
 public sealed record BookingPolicyRequest(
     int Revision,
     int MinimumCancellationDays,
@@ -54,7 +55,18 @@ public sealed record AdminBookingDto(
     string Request,
     ShootingRangeBookingStatus Status,
     bool IsNoShow,
-    DateOnly? NoShowDate);
+    DateOnly? NoShowDate,
+    string CardCoverage = "unknown");
+public sealed record CardSizesRequest(IReadOnlyList<int> Sizes);
+public sealed record CardRequestCreate(int Entrances);
+public sealed record CardRequestDecision(bool? Approved, bool? IsPaid);
+public sealed record CardAssignRequest([Required] string UserId, int Entrances, bool? IsPaid);
+public sealed record CardPaidRequest(bool? IsPaid);
+public sealed record CardUsageDto(string BookingId, DateOnly LocalDate, DateTime StartUtc, DateTime EndUtc, string BayCode, ShootingRangeBookingStatus Status);
+public sealed record CardDto(string Id, string UserId, int Entrances, int Remaining, bool IsPaid, DateTime IssuedUtc);
+public sealed record CardRequestDto(string Id, string UserId, int Entrances, ShootingRangeCardRequestStatus Status, DateTime CreationDateTime);
+public sealed record CardProfileDto(IReadOnlyList<int> Sizes, IReadOnlyList<CardDto> Cards, IReadOnlyList<CardRequestDto> Requests, string TimeZone);
+public sealed record CardUsagePageDto(IReadOnlyList<CardUsageDto> Items, int Page, int PageSize, int TotalCount);
 public sealed record AdminBookingPageDto(
     IReadOnlyList<AdminBookingDto> Items,
     int Page,

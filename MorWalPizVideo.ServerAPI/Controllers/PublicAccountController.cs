@@ -51,7 +51,7 @@ public sealed class PublicAccountController(
     {
         if (!PublicAccountSecurity.HasValidCsrf(Request))
             return CsrfFailure();
-        if (request.Site is not ("workshop" or "public-site"))
+        if (request.Site is not ("workshop" or "public-site" or "travel"))
             return ValidationProblem(new ValidationProblemDetails(new Dictionary<string, string[]> { ["Site"] = ["Select a supported account site."] }));
         if (!mailQueue.IsAvailable)
             return StatusCode(503, new ProblemDetails { Title = "Account mail is unavailable. Please try again later." });
@@ -206,6 +206,57 @@ public sealed class PublicProfileController(IPublicAccountService accountService
             return Conflict(new ProblemDetails { Title = "The profile could not be updated." });
         }
     }
+
+    [HttpGet("contacts")]
+    [OutputCache(NoStore = true)]
+    public async Task<ActionResult<PublicAccountContactsContract>> GetContacts(CancellationToken cancellationToken)
+    {
+        var accountId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var account = accountId is null ? null : await accountService.GetAccountAsync(accountId, cancellationToken);
+        return account is null
+            ? Unauthorized()
+            : Ok(ToContactsContract(account));
+    }
+
+    [HttpPut("contacts")]
+    public async Task<ActionResult<PublicAccountContactsContract>> UpdateContacts(
+        PublicAccountContactsRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!PublicAccountSecurity.HasValidCsrf(Request))
+            return StatusCode(StatusCodes.Status403Forbidden);
+        var accountId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (accountId is null)
+            return Unauthorized();
+
+        try
+        {
+            var handles = request.ContactHandles.Select(x =>
+                new MorWalPizVideo.Models.Models.PublicAccountContactHandle
+                {
+                    Platform = x.Platform,
+                    Handle = x.Handle
+                }).ToArray();
+            var account = await accountService.UpdateContactsAsync(
+                accountId, handles, request.ShareContactsWithAttendees, cancellationToken);
+            return account is null ? NotFound() : Ok(ToContactsContract(account));
+        }
+        catch (PublicAccountValidationException)
+        {
+            return ValidationProblem("A contact handle is invalid or uses a phone number.");
+        }
+    }
+
+    private static PublicAccountContactsContract ToContactsContract(MorWalPizVideo.Models.Models.PublicAccount account) =>
+        new()
+        {
+            ShareContactsWithAttendees = account.ShareContactsWithAttendees,
+            ContactHandles = account.ContactHandles.Select(x => new PublicAccountContactHandleContract
+            {
+                Platform = x.Platform,
+                Handle = x.Handle
+            }).ToArray()
+        };
 
     private static PublicAccountSummaryContract ToContract(MorWalPizVideo.Models.Models.PublicAccount account) =>
         new()

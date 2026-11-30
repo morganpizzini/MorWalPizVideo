@@ -68,6 +68,14 @@ fixed trusted origins; no caller-supplied redirect URL is accepted. Freezer's
 separate registration/session path is preserved. See [ADR-031](adr/ADR-031-public-account-mail-confirmation.md)
 and the [delivery record](../feature-handoffs/workshop-password-recovery-handoff.md).
 
+## Platform email history
+
+ServerAPI and BackOffice record safe email outcomes in the Domain-owned
+`emailHistory` collection after provider calls. BackOffice owns the read-only
+management API; no public history endpoint exists. History writes are
+best-effort and never cause SMTP retries. Records may be missing, and provider
+acceptance is not delivery. See [ADR-032](adr/ADR-032-platform-email-history.md).
+
 ## Shooter Workshop boundary
 
 The Workshop is an additive ServerAPI/Domain feature under `/api/v1/workshop`. It

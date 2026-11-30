@@ -6,6 +6,7 @@ public enum ShootingRangeSessionMode { Periods = 0, Hourly = 1, HourlyContinuous
 public enum ShootingRangeBayStatus { Available, Maintenance, Disabled }
 public enum ShootingRangeThreadStatus { Pending, InProgress, Completed, Refused }
 public enum ShootingRangeFriendshipStatus { Pending, Accepted }
+public enum ShootingRangeCardRequestStatus { Pending, Approved, Rejected }
 
 public sealed record Mechanism(string Type, int Quantity);
 
@@ -40,6 +41,7 @@ public sealed record ShootingRangeConfig : BaseEntity
     [System.Text.Json.Serialization.JsonIgnore] public int MinimumCancellationDays { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public int PolicyRevision { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public List<ShootingRangeNoShowRule> NoShowRules { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore] public List<int> CardSizes { get; init; } = [];
 }
 
 public sealed record ShootingRangeNoShowRule(string Id, int OccurrenceThreshold, int WindowDays, string Label);
@@ -109,6 +111,31 @@ public sealed record ShootingRangeBooking : BaseEntity
     public ShootingRangeBookingStatus Status { get; init; } = ShootingRangeBookingStatus.Pending;
     [System.Text.Json.Serialization.JsonIgnore] public bool IsNoShow { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public DateOnly? NoShowDate { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public bool? CardCoverageKnown { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public bool CardEntranceReturned { get; init; }
+}
+
+public sealed record ShootingRangeCard : BaseEntity
+{
+    public string UserId { get; init; } = string.Empty;
+    public int Entrances { get; init; }
+    public bool IsPaid { get; init; }
+    public DateTime IssuedUtc { get; init; }
+    public string? RequestId { get; init; }
+}
+
+public sealed record ShootingRangeCardRequest : BaseEntity
+{
+    public string UserId { get; init; } = string.Empty;
+    public int Entrances { get; init; }
+    public ShootingRangeCardRequestStatus Status { get; init; }
+}
+
+public sealed record ShootingRangeCardUsage : BaseEntity
+{
+    public string UserId { get; init; } = string.Empty;
+    public string CardId { get; init; } = string.Empty;
+    public string BookingId { get; init; } = string.Empty;
 }
 
 public sealed record ShootingRangeThread : BaseEntity

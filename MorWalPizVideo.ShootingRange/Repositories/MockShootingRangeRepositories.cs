@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using MorWalPizVideo.ShootingRange.Models;
+using MorWalPizVideo.ShootingRange.Contracts;
 using MorWalPizVideo.ShootingRange.Security;
 
 namespace MorWalPizVideo.ShootingRange.Repositories;
@@ -7,6 +8,7 @@ namespace MorWalPizVideo.ShootingRange.Repositories;
 public class MockShootingRangeRepository<T>(MockShootingRangeRepositorySet owner) : IShootingRangeRepository<T> where T : BaseEntity
 {
     protected readonly ConcurrentDictionary<string, T> Items = new();
+    protected MockShootingRangeRepositorySet Owner => owner;
     internal Action CaptureRollback()
     {
         var snapshot = Items.ToArray();
@@ -48,6 +50,27 @@ public sealed class MockShootingRangeFriendshipRepository(MockShootingRangeRepos
 {
     public Task DeleteFriendshipAsync(string id, CancellationToken cancellationToken = default) =>
         DeleteRecordAsync(id, cancellationToken);
+}
+
+public sealed class MockShootingRangeCardUsageRepository(MockShootingRangeRepositorySet owner)
+    : MockShootingRangeRepository<ShootingRangeCardUsage>(owner), IShootingRangeCardUsageRepository
+{
+    public Task DeleteUsageAsync(string id, CancellationToken cancellationToken = default) =>
+        DeleteRecordAsync(id, cancellationToken);
+
+    public async Task<(IReadOnlyList<CardUsageDto> Items, int TotalCount)> GetUsagePageAsync(
+        string userId, string cardId, int offset, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var bookingIds = (await GetAllAsync(cancellationToken))
+            .Where(item => item.UserId == userId && item.CardId == cardId)
+            .Select(item => item.BookingId).ToHashSet(StringComparer.Ordinal);
+        var bookings = (await Owner.Bookings.GetAllAsync(cancellationToken))
+            .Where(item => bookingIds.Contains(item.Id)).OrderByDescending(item => item.StartUtc)
+            .ThenBy(item => item.Id, StringComparer.Ordinal).ToArray();
+        var bays = (await Owner.Bays.GetAllAsync(cancellationToken)).ToDictionary(item => item.Id, item => item.Code);
+        return (bookings.Skip(offset).Take(pageSize).Select(item => new CardUsageDto(item.Id, item.LocalDate,
+            item.StartUtc, item.EndUtc, bays.GetValueOrDefault(item.BayId, item.BayId), item.Status)).ToArray(), bookings.Length);
+    }
 }
 
 public sealed class MockShootingRangeUserRepository(MockShootingRangeRepositorySet owner) : MockShootingRangeRepository<ShootingRangeUser>(owner), IShootingRangeUserRepository
@@ -120,6 +143,11 @@ public sealed class MockShootingRangeRepositorySet : IShootingRangeRepositorySet
         var friendships = new MockShootingRangeFriendshipRepository(this);
         Register(friendships);
         Friendships = friendships;
+        Cards = Register(new MockShootingRangeRepository<ShootingRangeCard>(this));
+        CardRequests = Register(new MockShootingRangeRepository<ShootingRangeCardRequest>(this));
+        var cardUsages = new MockShootingRangeCardUsageRepository(this);
+        Register(cardUsages);
+        CardUsages = cardUsages;
         ((MockShootingRangeRepository<ShootingRangeTenant>)Tenants).InsertAsync(new ShootingRangeTenant
         {
             Id = TenantContext.TenantId ?? "test-tenant",
@@ -153,4 +181,7 @@ public sealed class MockShootingRangeRepositorySet : IShootingRangeRepositorySet
     public IShootingRangeRepository<ShootingRangeThread> Threads { get; }
     public IShootingRangeRepository<ShootingRangeLocalSession> LocalSessions { get; }
     public IShootingRangeFriendshipRepository Friendships { get; }
+    public IShootingRangeRepository<ShootingRangeCard> Cards { get; }
+    public IShootingRangeRepository<ShootingRangeCardRequest> CardRequests { get; }
+    public IShootingRangeCardUsageRepository CardUsages { get; }
 }

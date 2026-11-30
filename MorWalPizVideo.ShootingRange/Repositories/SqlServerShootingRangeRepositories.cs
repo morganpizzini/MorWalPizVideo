@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using MorWalPizVideo.ShootingRange.Models;
+using MorWalPizVideo.ShootingRange.Contracts;
 using MorWalPizVideo.ShootingRange.Security;
 
 namespace MorWalPizVideo.ShootingRange.Repositories;
@@ -33,6 +34,9 @@ public sealed class SqlServerShootingRangeRepositorySet : IShootingRangeReposito
         Threads = new SqlServerShootingRangeRepository<ShootingRangeThread>(this, context);
         LocalSessions = new SqlServerShootingRangeRepository<ShootingRangeLocalSession>(this, context);
         Friendships = new SqlServerShootingRangeFriendshipRepository(this, context);
+        Cards = new SqlServerShootingRangeRepository<ShootingRangeCard>(this, context);
+        CardRequests = new SqlServerShootingRangeRepository<ShootingRangeCardRequest>(this, context);
+        CardUsages = new SqlServerShootingRangeCardUsageRepository(this, context);
     }
 
     internal bool IsGuarded => guarded.Value;
@@ -50,6 +54,9 @@ public sealed class SqlServerShootingRangeRepositorySet : IShootingRangeReposito
     public IShootingRangeRepository<ShootingRangeThread> Threads { get; }
     public IShootingRangeRepository<ShootingRangeLocalSession> LocalSessions { get; }
     public IShootingRangeFriendshipRepository Friendships { get; }
+    public IShootingRangeRepository<ShootingRangeCard> Cards { get; }
+    public IShootingRangeRepository<ShootingRangeCardRequest> CardRequests { get; }
+    public IShootingRangeCardUsageRepository CardUsages { get; }
 
     public async Task<T> ExecuteGuardedAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken = default)
     {
@@ -116,6 +123,8 @@ public class SqlServerShootingRangeRepository<T>(SqlServerShootingRangeRepositor
     where T : BaseEntity
 {
     private DbSet<T> Set => context.Set<T>();
+    protected SqlServerShootingRangeRepositorySet Owner => owner;
+    protected ShootingRangeDbContext Context => context;
 
     public async Task<T?> GetAsync(string id, CancellationToken cancellationToken = default)
     {
@@ -205,6 +214,31 @@ public sealed class SqlServerShootingRangeFriendshipRepository(
 {
     public Task DeleteFriendshipAsync(string id, CancellationToken cancellationToken = default) =>
         DeleteRecordAsync(id, cancellationToken);
+}
+
+public sealed class SqlServerShootingRangeCardUsageRepository(
+    SqlServerShootingRangeRepositorySet owner, ShootingRangeDbContext context)
+    : SqlServerShootingRangeRepository<ShootingRangeCardUsage>(owner, context), IShootingRangeCardUsageRepository
+{
+    public Task DeleteUsageAsync(string id, CancellationToken cancellationToken = default) =>
+        DeleteRecordAsync(id, cancellationToken);
+
+    public async Task<(IReadOnlyList<CardUsageDto> Items, int TotalCount)> GetUsagePageAsync(
+        string userId, string cardId, int offset, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var token = Owner.OperationToken(cancellationToken);
+        var query = from usage in Context.CardUsages.AsNoTracking()
+                    join booking in Context.Bookings.AsNoTracking() on usage.BookingId equals booking.Id
+                    join bay in Context.Bays.AsNoTracking() on booking.BayId equals bay.Id
+                    where usage.UserId == userId && usage.CardId == cardId
+                    select new { booking, bay.Code };
+        var total = await query.CountAsync(token);
+        var items = await query.OrderByDescending(item => item.booking.StartUtc).ThenBy(item => item.booking.Id)
+            .Skip(offset).Take(pageSize)
+            .Select(item => new CardUsageDto(item.booking.Id, item.booking.LocalDate, item.booking.StartUtc,
+                item.booking.EndUtc, item.Code, item.booking.Status)).ToArrayAsync(token);
+        return (items, total);
+    }
 }
 
 public sealed class SqlServerShootingRangeBookingRepository(SqlServerShootingRangeRepositorySet owner, ShootingRangeDbContext context)

@@ -2,6 +2,8 @@ using System.Net.Mail;
 using System.Text;
 using System.Text.Encodings.Web;
 using MorWalPizVideo.Domain;
+using MorWalPizVideo.Domain.EmailHistory;
+using Microsoft.Extensions.Options;
 using MorWalPizVideo.Server.Services;
 using MorWalPizVideo.Server.Services.Interfaces;
 using MorWalPizVideo.Server.Models;
@@ -13,6 +15,8 @@ public sealed class CustomFormResponseEmailJob(
     ICustomFormRepository formRepository,
     IFormsService formsService,
     INewsletterEmailService emailService,
+    EmailHistoryService history,
+    IOptions<NewsletterSmtpOptions> smtpOptions,
     ILogger<CustomFormResponseEmailJob> logger)
 {
     public const string JobId = "custom-form-response-email-job";
@@ -62,7 +66,10 @@ public sealed class CustomFormResponseEmailJob(
             var subject = $"We received your response to {form.Title}";
             var body = BuildAcknowledgementBody(form, response);
             var providerKey = $"custom-form-response:{response.FormId}:{response.ResponseId}";
-            await emailService.SendAsync(recipient, subject, body, providerKey, cancellationToken);
+            await history.SendAsync(new(smtpOptions.Value.From, recipient, subject, body, "html", "FormResponse",
+                    "BackOffice", false, form.ChannelId, response.ResponseId),
+                () => emailService.SendAsync(recipient, subject, body, providerKey, cancellationToken),
+                result => result.ProviderMessageId);
             await responseRepository.MarkProcessedAsync(response.FormId, response.ResponseId, workerId);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -71,9 +78,8 @@ public sealed class CustomFormResponseEmailJob(
         }
         catch (Exception exception)
         {
-            var error = exception.Message.Length > 500 ? exception.Message[..500] : exception.Message;
-            await responseRepository.MarkFailedAsync(response.FormId, response.ResponseId, workerId, error);
-            logger.LogError(exception, "Custom form response email failed for form {FormId} and response {ResponseId}", response.FormId, response.ResponseId);
+            await responseRepository.MarkFailedAsync(response.FormId, response.ResponseId, workerId, exception.GetType().Name);
+            logger.LogError("Custom form response email failed for form {FormId} and response {ResponseId} with {FailureType}", response.FormId, response.ResponseId, exception.GetType().Name);
         }
     }
 

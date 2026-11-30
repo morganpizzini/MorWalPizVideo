@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Form } from 'react-bootstrap';
-import { Link, useFetcher, useLoaderData, useNavigate } from 'react-router';
+import { Link, useFetcher, useNavigate } from 'react-router';
+import { useResolvedLoaderData } from '@/router/asyncData';
 import type { FeedbackItem, FeedbackStatus } from '@morwalpizvideo/models';
 
 const statuses: FeedbackStatus[] = ['New', 'Reviewing', 'Resolved', 'Dismissed'];
@@ -13,7 +14,7 @@ type ActionData = {
 };
 
 export default function FeedbackDetailPage() {
-  const loadedItem = useLoaderData() as FeedbackItem;
+  const loadedItem = useResolvedLoaderData<FeedbackItem>();
   const fetcher = useFetcher<ActionData>();
   const navigate = useNavigate();
   const [item, setItem] = useState(loadedItem);

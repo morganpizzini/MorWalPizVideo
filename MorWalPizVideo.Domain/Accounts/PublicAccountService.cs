@@ -39,6 +39,8 @@ public interface IPublicAccountService
     Task RevokeSessionAsync(string sessionToken, CancellationToken cancellationToken = default);
     Task<PublicAccount?> UpdateProfileAsync(string accountId, PublicAccountProfileUpdateCommand request, CancellationToken cancellationToken = default);
     Task<int?> MarkWorkshopCapabilityGuideSeenAsync(string accountId, int version, CancellationToken cancellationToken = default);
+    Task<PublicAccount?> UpdateContactsAsync(string accountId, IReadOnlyList<PublicAccountContactHandle> handles,
+        bool shareContacts, CancellationToken cancellationToken = default);
     Task<PublicAccount?> GetAccountAsync(string accountId, CancellationToken cancellationToken = default);
 }
 
@@ -180,6 +182,51 @@ public sealed class PublicAccountService(IPublicAccountRepository repository) : 
         return await GetAccountAsync(accountId, cancellationToken);
     }
 
+    public async Task<PublicAccount?> UpdateContactsAsync(
+        string accountId,
+        IReadOnlyList<PublicAccountContactHandle> handles,
+        bool shareContacts,
+        CancellationToken cancellationToken = default)
+    {
+        var account = await GetAccountAsync(accountId, cancellationToken);
+        if (account is null || !account.IsActive)
+            return null;
+
+        var normalized = new Dictionary<string, PublicAccountContactHandle>(StringComparer.OrdinalIgnoreCase);
+        foreach (var handle in handles)
+        {
+            var platform = handle.Platform.Trim();
+            var value = handle.Handle.Trim();
+            if (platform is not ("Facebook" or "Instagram" or "WhatsApp"))
+                throw new PublicAccountValidationException();
+            if (normalized.ContainsKey(platform) || value.Length is < 2 or > 64)
+                throw new PublicAccountValidationException();
+            if (LooksLikePhoneNumber(value))
+                throw new PublicAccountValidationException();
+            normalized[platform] = new PublicAccountContactHandle { Platform = platform, Handle = value };
+        }
+
+        var updated = account with
+        {
+            ContactHandles = normalized.Values.ToArray(),
+            ShareContactsWithAttendees = shareContacts
+        };
+        await repository.UpdateAccountAsync(updated, cancellationToken);
+        return updated;
+    }
+
+    private static bool LooksLikePhoneNumber(string value)
+    {
+        var trimmed = value.Trim();
+        if (trimmed.StartsWith("+", StringComparison.Ordinal) ||
+            trimmed.StartsWith("wa.me/", StringComparison.OrdinalIgnoreCase) ||
+            (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
+             uri.Host.Equals("wa.me", StringComparison.OrdinalIgnoreCase)))
+            return true;
+        return trimmed.Any(char.IsDigit) &&
+            trimmed.All(ch => char.IsDigit(ch) || char.IsWhiteSpace(ch) || ch is '-' or '.' or '(' or ')');
+    }
+
     public async Task<int?> MarkWorkshopCapabilityGuideSeenAsync(
         string accountId,
         int version,
@@ -233,3 +280,4 @@ public sealed class PublicAccountService(IPublicAccountRepository repository) : 
 }
 
 public sealed class PublicAccountConflictException : Exception { }
+public sealed class PublicAccountValidationException : Exception { }

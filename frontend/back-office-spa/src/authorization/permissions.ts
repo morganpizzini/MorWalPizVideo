@@ -10,6 +10,8 @@ export const permissions = {
   },
   publicAccounts: { view: 'publicaccounts.view' },
   feedback: { view: 'feedback.view', manage: 'feedback.manage' },
+  travelReports: { view: 'travelreports.view', manage: 'travelreports.manage' },
+  emailHistory: { view: 'emails.history.view' },
   blogInteractions: {
     view: 'blog.interactions.view',
     moderate: 'blog.comments.moderate',
@@ -139,6 +141,7 @@ export function getRoutePermissions(path: string, action: boolean): readonly str
   if (module === 'feedback') return action
     ? [permissions.feedback.manage]
     : [permissions.feedback.view, permissions.feedback.manage];
+  if (module === 'email-history') return [permissions.emailHistory.view];
   if (module === 'blog-interactions')
     return [permissions.blogInteractions.view, permissions.blogInteractions.moderate];
   if (module === 'my-channel') return [permissions.backoffice.access];

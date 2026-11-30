@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workspace: [back-office-spa, ask.client, morwalpizvideo.client, shooting-ita-frontend, shooting-range.client, shooter-workshop.client, shoot-recorder, freezer-analysis.spa, '@morwalpizvideo/services']
+        workspace: [back-office-spa, ask.client, morwalpizvideo.client, shooting-ita-frontend, shooting-range.client, shooter-workshop.client, shooter-booking.client, shoot-recorder, freezer-analysis.spa, '@morwalpizvideo/services']
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -168,6 +168,12 @@ jobs:
             context: ./frontend
             file: ./frontend/shooter-workshop.client/Dockerfile
             noCache: true
+          - name: Shooter Booking SPA
+            context: ./frontend
+            file: ./frontend/shooter-booking.client/Dockerfile
+            noCache: true
+            buildArgs: |
+              VITE_API_BASE_URL=https://api.example.test
           - name: FreezerAnalysis SPA
             context: ./frontend
             file: ./frontend/FreezerAnalysis.spa/Dockerfile
@@ -193,7 +199,7 @@ jobs:
     
     strategy:
       matrix:
-        app: [back-office-spa, ask.client, morwalpizvideo.client, shooting-ita-frontend, shooting-range.client, shooter-workshop.client, shoot-recorder, freezer-analysis.spa]
+        app: [back-office-spa, ask.client, morwalpizvideo.client, shooting-ita-frontend, shooting-range.client, shooter-workshop.client, shooter-booking.client, shoot-recorder, freezer-analysis.spa]
     
     steps:
       - name: Checkout code
@@ -216,7 +222,7 @@ jobs:
 
       - name: Build ${{ matrix.app }}
         working-directory: frontend
-        run: if [ "${{ matrix.app }}" = "back-office-spa" ] || [ "${{ matrix.app }}" = "shooter-workshop.client" ] || [ "${{ matrix.app }}" = "shoot-recorder" ] || [ "${{ matrix.app }}" = "freezer-analysis.spa" ]; then yarn workspace ${{ matrix.app }} build; else yarn workspace ${{ matrix.app }} build:all; fi
+        run: if [ "${{ matrix.app }}" = "back-office-spa" ] || [ "${{ matrix.app }}" = "shooter-workshop.client" ] || [ "${{ matrix.app }}" = "shooter-booking.client" ] || [ "${{ matrix.app }}" = "shoot-recorder" ] || [ "${{ matrix.app }}" = "freezer-analysis.spa" ]; then yarn workspace ${{ matrix.app }} build; else yarn workspace ${{ matrix.app }} build:all; fi
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

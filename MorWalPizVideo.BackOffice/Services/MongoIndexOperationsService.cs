@@ -2,6 +2,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using MorWalPizVideo.Domain.BlogInteractions;
 using MorWalPizVideo.Domain.Workshop;
+using MorWalPizVideo.Domain.Travel;
 using MorWalPizVideo.Domain.ContentIndexes;
 using MorWalPizVideo.Models.Constraints;
 
@@ -58,6 +59,22 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
 {
     internal static readonly IReadOnlyList<MongoIndexManifestEntry> Manifest =
     [
+        new(
+            Key: "emailhistory.expiresat.ttl",
+            Collection: DbCollections.EmailHistory,
+            Name: "ix_emailhistory_expiresat_ttl",
+            Keys: new BsonDocument("expiresAtUtc", 1),
+            ExpireAfter: TimeSpan.Zero),
+        new(
+            Key: "emailhistory.attemptedat.id",
+            Collection: DbCollections.EmailHistory,
+            Name: "ix_emailhistory_attemptedat_id",
+            Keys: new BsonDocument { { "attemptedAtUtc", -1 }, { "_id", -1 } }),
+        new(
+            Key: "emailhistory.status.purpose.attemptedat",
+            Collection: DbCollections.EmailHistory,
+            Name: "ix_emailhistory_status_purpose_attemptedat",
+            Keys: new BsonDocument { { "status", 1 }, { "purpose", 1 }, { "attemptedAtUtc", -1 }, { "_id", -1 } }),
         new(
             Key: "shortlinks.code.unique",
             Collection: DbCollections.ShortLinks,
@@ -311,7 +328,14 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             index.Collection,
             index.Name,
             index.Keys,
-            index.Unique))
+            index.Unique)),
+        .. TravelMongoIndexes.Manifest.Select(index => new MongoIndexManifestEntry(
+            index.Key,
+            index.Collection,
+            index.Name,
+            index.Keys,
+            index.Unique,
+            ExpireAfter: index.ExpireAfter))
     ];
 
     internal static readonly IReadOnlyList<MongoIndexRemovalEntry> RemovalManifest =

@@ -673,6 +673,26 @@ describe("Range route data security and mutations", () => {
     expect(decideBooking).toHaveBeenCalledWith("booking-1", true);
   });
 
+  it("passes the explicit no-show card choice through attendance and cancellation actions", async () => {
+    vi.stubGlobal("window", {});
+    vi.mocked(getSession).mockResolvedValue({ ...account, isAdmin: true });
+    vi.mocked(setBookingAttendance).mockResolvedValue(undefined);
+    vi.mocked(adminCancelBooking).mockResolvedValue(undefined);
+    const attendance = await adminAction(actionArgs("/admin/bookings", {
+      intent: "decide-booking-attendance",
+      payload: JSON.stringify({ id: "booking", isNoShow: true, countCardEntrance: false }),
+    }));
+    const cancellation = await adminAction(actionArgs("/admin/bookings", {
+      intent: "cancel-admin-booking",
+      payload: JSON.stringify({ id: "booking", policyRevision: 1, recordNoShow: true,
+        confirmExistingNoShowRemoval: false, expectedIsNoShow: false, expectedNoShowDate: null, countCardEntrance: true }),
+    }));
+    expect(attendance.success).toBe(true);
+    expect(cancellation.success).toBe(true);
+    expect(setBookingAttendance).toHaveBeenCalledWith("booking", true, false);
+    expect(adminCancelBooking).toHaveBeenCalledWith("booking", expect.objectContaining({ countCardEntrance: true }));
+  });
+
   it("accepts Mixed settings with 60- or 120-minute increments", async () => {
     vi.stubGlobal("window", {});
     vi.mocked(getSession).mockResolvedValue({ ...account, isAdmin: true });

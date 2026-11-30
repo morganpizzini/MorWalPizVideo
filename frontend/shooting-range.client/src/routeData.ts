@@ -779,7 +779,10 @@ export async function adminAction({ request }: ActionFunctionArgs): Promise<Acti
         if (typeof payload?.id !== "string" || typeof payload.isNoShow !== "boolean") {
           return { intent, success: false, message: "Indicazione di presenza non valida." };
         }
-        await setBookingAttendance(payload.id, payload.isNoShow);
+        if (payload.countCardEntrance !== undefined && payload.countCardEntrance !== null && typeof payload.countCardEntrance !== "boolean") {
+          return { intent, success: false, message: "Scelta tessera non valida." };
+        }
+        await setBookingAttendance(payload.id, payload.isNoShow, payload.countCardEntrance as boolean | null | undefined);
         return {
           intent,
           success: true,
@@ -795,6 +798,7 @@ export async function adminAction({ request }: ActionFunctionArgs): Promise<Acti
           typeof payload.expectedIsNoShow !== "boolean" ||
           payload.expectedNoShowDate !== null && typeof payload.expectedNoShowDate !== "string" ||
           payload.recordNoShow !== null && typeof payload.recordNoShow !== "boolean"
+          || payload.countCardEntrance !== undefined && payload.countCardEntrance !== null && typeof payload.countCardEntrance !== "boolean"
         ) {
           return { intent, success: false, message: "Conferma di cancellazione non valida." };
         }
@@ -804,6 +808,7 @@ export async function adminAction({ request }: ActionFunctionArgs): Promise<Acti
           confirmExistingNoShowRemoval: payload.confirmExistingNoShowRemoval,
           expectedIsNoShow: payload.expectedIsNoShow,
           expectedNoShowDate: payload.expectedNoShowDate as string | null,
+          countCardEntrance: payload.countCardEntrance as boolean | null | undefined,
         });
         return { intent, success: true, message: "Prenotazione annullata." };
       }

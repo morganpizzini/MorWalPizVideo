@@ -40,9 +40,18 @@ There is no source-backed production reverse proxy from `morwalpiz.com` to Serve
   Production uses the image's same-origin `/api/` proxy to ServerAPI; direct
   credentialed CORS remains a controlled rollback/diagnostic path and admits exactly
   this origin when enabled.
+- Shooter Booking's host is environment-managed. Its dedicated workflow deploys
+  a commit-SHA image to `TRAVEL_CLIENT_APP_NAME`; the browser uses same-origin
+  `/api/`, proxied to the root origin in runtime `VITE_API_BASE_URL`.
 - Shooting Range client and API hosts are environment-managed Azure App Services; the client receives the API origin through runtime `API_BASE_URL`.
 
 The browser session between the admin SPA and BackOffice API is the Secure, HttpOnly `auth_token` cookie with `SameSite=None`; unsafe cookie requests carry the CSRF token from `/api/auth/csrf`. The SPA does not read `localStorage.authToken` or send a browser Bearer header. API-key headers remain supported for VideoImporter, InsightScanner, and other explicitly machine-authenticated callers.
+
+Before enabling platform email history, verify that both sending hosts use the
+same intended Mongo database, audit its history indexes and access controls,
+and deploy the BackOffice reader before the SPA. Mixed host versions and
+history-write failures leave gaps. Real SMTP, privacy/backup policy and deployed
+database/index verification remain rollout gates; see [ADR-032](adr/ADR-032-platform-email-history.md).
 
 Shooting Range is not publicly exposed yet but is expected to be soon. Its API and client workflows remain bound to the GitHub `production` environment. Before public exposure, the release must satisfy the authorization, CORS, CSRF, account-state, response-contract, SQL Server readiness, and booking-integrity gates in [Shooting Range Booking](../shooting-range-architecture.md).
 
@@ -54,7 +63,59 @@ Other Azure application names and custom bindings are environment-managed and mu
 
 Deployment workflows run validation first, then build and push a commit-SHA image and a mutable `latest` tag to the configured Azure Container Registry. Buildx imports and exports a per-image `buildcache` registry reference. BackOffice API, ServerAPI, and ShortLinks also retain their existing ZIP-package deployments to Azure Web Apps in separate jobs. Their test gates are prerequisites for both jobs. ServerAPI runs its anonymous account bootstrap smoke test after the package deployment. The Azure image-deployment step remains explicitly skipped in these workflows.
 
-Shooting Range is an active exception: its workflow deploys the commit-SHA image after the mock and disposable SQL Server gates pass. FreezerAnalysis image deployment remains skipped while image-only staging is prepared. Resuming any disabled deployment path requires verifying runtime configuration, health/readiness, and rollback. No image cleanup is performed by these workflows. The shop workflow follows image-only staging, but this does not lift its product or runtime hold.
+Shooting Range is an active exception: its workflow deploys the commit-SHA image after the mock and disposable SQL Server gates pass. Shooter Workshop's image deployment is also enabled in source, despite its workflow's stale image-only comment. Shooter Booking follows that active deployment pattern after nonempty client tests and a checked build. FreezerAnalysis image deployment remains skipped while image-only staging is prepared. Resuming any disabled deployment path requires verifying runtime configuration, health/readiness, and rollback. No image cleanup is performed by these workflows. The shop workflow follows image-only staging, but this does not lift its product or runtime hold.
+
+### Shooter Booking delivery
+
+[Booking's workflow](../../.github/workflows/deploy-shooter-booking-client.yml)
+runs on relevant `main` pushes or manual dispatch. It validates locked workspace
+dependencies, dependency-ordered shared builds, nonempty Booking tests and the
+checked client build before registry authentication. Publishing/deployment use
+the GitHub `production` environment, per-image registry caching and the immutable
+commit-SHA tag. Configure environment approvals before merging: the workflow is
+active automation, not a declaration that the Travel feature is release-ready.
+
+Required variables are `AZURE_CONTAINER_REGISTRY_LOGIN_SERVER`,
+`TRAVEL_CLIENT_APP_NAME` and `TRAVEL_API_BASE_URL`. The API value must be an HTTPS
+root origin, optionally ending in `/`, without `/api`, credentials or query.
+Existing Azure identity secrets are `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`,
+`AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`; federated Azure login and registry
+access must be configured for the production identity. The workflow discovers the
+Web App resource group and changes only the `VITE_API_BASE_URL` app setting.
+
+The Docker build requires a nonempty API build argument, but deliberately builds
+the browser with an empty API base. The build argument does **not** configure
+nginx at runtime. The image sources its origin-validation script before nginx
+template substitution; this removes an optional trailing slash so `/api/...`
+and query strings reach ServerAPI unchanged. Missing or malformed runtime
+configuration fails startup explicitly. Central CI supplies a non-secret test
+origin for Booking's clean image build.
+
+Booking reuses the shared account-mail page and services for confirmation and
+password recovery, with `site: "travel"`. Token fragments are captured and
+scrubbed before router initialization; confirmation requires a user action.
+Token routes receive `no-store` and `no-referrer` headers. Configure
+`PublicAccount:Mail:TravelOrigin` on the backend, the corresponding account/mail
+feature settings and DNS/TLS independently. This client workflow does not deploy
+ServerAPI or BackOffice and does not require or introduce Mongo transactions.
+
+Local evidence: the clean Node 26/Yarn builder passed 17 Booking tests and the
+checked shared/client builds; the final nginx image built successfully. Isolated
+container smoke checks passed for both slash variants, API path/query
+preservation, all four account routes, token-route headers and invalid-origin
+startup failures. Workflow YAML was checked structurally, not with actionlint or
+a hosted run. The shared host's stale nested Vitest mocker still prevents its
+local account test suite; the clean container proves those tests pass with the
+locked dependency graph. Browser captures could not run because Chromium is
+unavailable.
+
+No image was pushed and no cloud deployment was performed. Hosted authentication,
+secure-cookie/CSRF behavior, mail delivery, DNS/TLS and independent Workshop
+sessions remain release checks. The unfinished Travel proximity, dedupe, AI and
+non-transactional moderation/recovery work remains a separate feature blocker.
+The requester owns real Mongo index verification. Roll back the client using a
+known prior SHA; do not roll backend readers back to versions that ignore hidden
+content.
 
 ## Local Orchestration
 
@@ -105,7 +166,8 @@ Required improvements for active surfaces:
 | YouTubeUtilities | Existing xUnit suite | Both publishing APIs retain tests and dependency path filters | PASS: 6 passed, 0 failed, 0 skipped |
 | AppHost | .NET 11 Release build | Local orchestration, not a production deployable | PASS: local Release build on SDK 11.0.100; hosted/local orchestration remains unverified |
 | Shared models/services/layout | `yarn --cwd frontend build:shared` in dependency order | Required before active frontend checks | PASS |
-| Shooter Workshop | `shooter-workshop.client` CI test/build matrix entry; staged SPA image and dedicated workflow | Image-only staging after nonempty client tests/build; deployment remains disabled pending complete acceptance, exact-origin browser proof, and host configuration | Implementation and delivery wiring present; production/release evidence remains open |
+| Shooter Workshop | `shooter-workshop.client` CI test/build matrix entry; SPA image and dedicated workflow | SHA image deployment is enabled after nonempty client tests/build; complete acceptance, browser proof and host configuration remain release gates | Implementation and delivery wiring present; production/release evidence remains open |
+| Shooter Booking | `shooter-booking.client` CI test/build matrix entry; clean SPA image build | SHA image deployment after nonempty client tests, checked build and production environment gate | 17 tests, clean checked image build and local nginx smoke checks pass; unfinished feature and hosted release checks remain open |
 | Shared services | `yarn --cwd frontend workspace @morwalpizvideo/services test --passWithNoTests=false` | Admin/Ask/public-video workflows also execute this suite | PASS: 2 files, 18 tests; config collects `src/**/*.test.ts`, including transport tests |
 | BackOffice SPA | `yarn --cwd frontend workspace back-office-spa test --passWithNoTests=false`; checked `build` | Test job and checked build required via `needs: test` before image/publish | Tests PASS: 63 files, 290 tests; full typecheck remains a failed gate, not replaced by `build-uncheck` |
 | Ask | `yarn --cwd frontend workspace ask.client test --passWithNoTests=false`; `build:all` | Tests/shared transport/checked client+SSR build before Azure login | FAIL: 1 file, 2 passed/2 failed; existing SSR error-propagation failures |

@@ -1,6 +1,14 @@
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using MorWalPizVideo.Domain;
+using MorWalPizVideo.Domain.EmailHistory;
+using MorWalPizVideo.Domain.Scenarios;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
+using MorWalPizVideo.BackOffice.Services;
+using MorWalPizVideo.Domain.Interfaces;
+using System.Security.Cryptography;
+using System.Text;
 using MorWalPizVideo.Server.Models;
 using MorWalPizVideo.Server.Services.Interfaces;
 
@@ -14,7 +22,9 @@ public sealed class NewsletterDeliveryTests
     {
         var users = new TestUserRepository();
         var email = new SmtpMockService();
-        var service = new NewsletterService(new EmptyNewsletterRepository(), users, email, new EmptyEventRepository(), Configuration());
+        var repository = new EmailHistoryMockRepository(new PrimaryScenario());
+        var history = new EmailHistoryService(() => repository, TimeProvider.System, NullLogger<EmailHistoryService>.Instance);
+        var service = new NewsletterService(new EmptyNewsletterRepository(), users, email, new EmptyEventRepository(), Configuration(), history, EmailHistoryTestFixture.Host, EmailHistoryTestFixture.Options);
 
         var token = await service.SubscribeAsync("channel-a", "Person@example.com", "IT");
 
@@ -22,6 +32,10 @@ public sealed class NewsletterDeliveryTests
         email.Messages.Should().ContainSingle();
         email.Messages[0].HtmlBody.Should().Contain("action=confirm");
         users.Item!.ConfirmationTokenHash.Should().NotBe(token);
+        var archived = (await repository.ListAsync(new(null, null, null, null), 1, 20, DateTime.UtcNow, CancellationToken.None)).Single();
+        archived.Body.Should().NotContain(token);
+        archived.Body.Should().NotContain("action=confirm");
+        archived.Body.Should().Contain(EmailHistoryService.RedactedLink);
     }
 
     [Fact]
@@ -32,6 +46,46 @@ public sealed class NewsletterDeliveryTests
         await email.SendAsync("person@example.com", "Subject", "<p>body</p>", "channel:newsletter:user");
 
         email.Messages.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Campaign_records_safe_copy_without_unsubscribe_credentials()
+    {
+        var scenario = new PrimaryScenario();
+        var newsletters = new NewsletterMockRepository(scenario);
+        var users = new NewsletterUserMockRepository(scenario);
+        var recipients = new NewsletterRecipientMockRepository(scenario);
+        var events = new NewsletterEventMockRepository(scenario);
+        var email = new SmtpMockService();
+        var historyRepository = new EmailHistoryMockRepository(scenario);
+        var history = new EmailHistoryService(() => historyRepository, TimeProvider.System, NullLogger<EmailHistoryService>.Instance);
+        var newsletter = await newsletters.AddItemAsync(new Newsletter("channel-a", "Test", "Oggetto", "Subject",
+            "template", 1, [new NewsletterSection("text", null, "Hello", null, null)], NewsletterState.Sending));
+        var user = await users.AddItemAsync(new NewsletterUser("channel-a", "hash", Encrypt("person@example.com"),
+            "ENG", NewsletterUserStatus.Subscribed) { UnsubscribeTokenCiphertext = Encrypt("private-token") });
+        await recipients.EnsurePendingAsync(new NewsletterRecipient("channel-a", newsletter.Id, user.Id, "ENG")
+            { IdempotencyKey = "campaign-key" });
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var dispatch = new NewsletterDispatchService(newsletters, users, recipients, recipients, events, email,
+            history, EmailHistoryTestFixture.Options, services, Configuration(), NullLogger<NewsletterDispatchService>.Instance);
+
+        await dispatch.ProcessBatchAsync("channel-a", newsletter.Id);
+
+        email.Messages.Should().ContainSingle();
+        email.Messages[0].HtmlBody.Should().Contain("private-token").And.Contain("&amp;");
+        var archived = (await historyRepository.ListAsync(new(null, null, null, null), 1, 20, DateTime.UtcNow, CancellationToken.None)).Single();
+        archived.Purpose.Should().Be("NewsletterCampaign");
+        archived.Body.Should().NotContain("private-token").And.NotContain("action=unsubscribe").And.Contain(EmailHistoryService.RedactedLink);
+    }
+
+    private static string Encrypt(string value)
+    {
+        using var aes = Aes.Create();
+        aes.Key = SHA256.HashData(Encoding.UTF8.GetBytes("test-only-newsletter-key"));
+        aes.GenerateIV();
+        using var encryptor = aes.CreateEncryptor();
+        var bytes = Encoding.UTF8.GetBytes(value);
+        return Convert.ToBase64String([.. aes.IV, .. encryptor.TransformFinalBlock(bytes, 0, bytes.Length)]);
     }
 
     private static IConfiguration Configuration() => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

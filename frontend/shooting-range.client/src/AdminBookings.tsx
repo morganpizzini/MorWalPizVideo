@@ -10,6 +10,7 @@ import type {
   SessionErrorData,
 } from "./routeData";
 import { bookingStatus, sessionLabel } from "./schedule";
+import { PendingCardRequests } from "./Cards";
 
 type IntervalGroup = {
   bayId: string;
@@ -18,6 +19,20 @@ type IntervalGroup = {
   bookings: Booking[];
 };
 type DateGroup = { localDate: string; intervals: IntervalGroup[] };
+
+function coverageLabel(booking: Booking): string {
+  switch (booking.cardCoverage) {
+    case "card-paid": return "Coperta da tessera · tessera segnata come pagata";
+    case "card-unpaid": return "Coperta da tessera · tessera da pagare";
+    case "uncovered": return "Senza tessera · pagamento da concordare";
+    case "no-show-not-counted": return "Mancata presenza · ingresso non conteggiato";
+    default: return "Copertura storica non disponibile";
+  }
+}
+
+function hasCard(booking: Booking): boolean {
+  return booking.cardCoverage === "card-paid" || booking.cardCoverage === "card-unpaid";
+}
 
 function fieldLocalToday(timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -77,6 +92,8 @@ export function AdminBookings({
   const [notice, setNotice] = useState("");
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
   const [recordNoShow, setRecordNoShow] = useState<boolean | null>(null);
+  const [attendanceTarget, setAttendanceTarget] = useState<Booking | null>(null);
+  const [countCardEntrance, setCountCardEntrance] = useState<boolean | null>(null);
   const [confirmExistingNoShowRemoval, setConfirmExistingNoShowRemoval] = useState(false);
   const [alerts, setAlerts] = useState<NoShowAlert[]>([]);
   const [alertsError, setAlertsError] = useState("");
@@ -176,6 +193,7 @@ export function AdminBookings({
         setRequestText("");
       }
       if (result.intent === "cancel-admin-booking") setCancelTarget(null);
+      if (result.intent === "decide-booking-attendance") setAttendanceTarget(null);
       loadBookings(date, period, historyDate, routeData?.history.page ?? 0);
       window.dispatchEvent(new Event("range-admin-booking-changed"));
     } else if (result.status === 409 &&
@@ -201,11 +219,16 @@ export function AdminBookings({
     actionFetcher.submit(formData, { method: "post", action: "/admin/bookings" });
   }
 
-  function decideAttendance(booking: Booking, isNoShow: boolean) {
+  function decideAttendance(booking: Booking, isNoShow: boolean, countEntrance: boolean | null = null) {
     if (busy) return;
+    if (isNoShow && hasCard(booking) && countEntrance === null) {
+      setCountCardEntrance(null);
+      setAttendanceTarget(booking);
+      return;
+    }
     const formData = new FormData();
     formData.set("intent", "decide-booking-attendance");
-    formData.set("payload", JSON.stringify({ id: booking.id, isNoShow }));
+    formData.set("payload", JSON.stringify({ id: booking.id, isNoShow, countCardEntrance: countEntrance }));
     setError("");
     setNotice("");
     actionFetcher.submit(formData, { method: "post", action: "/admin/bookings" });
@@ -214,6 +237,7 @@ export function AdminBookings({
   function beginCancellation(booking: Booking) {
     setCancelTarget(booking);
     setRecordNoShow(null);
+    setCountCardEntrance(null);
     setConfirmExistingNoShowRemoval(false);
   }
 
@@ -222,6 +246,7 @@ export function AdminBookings({
     const requiresNoShowChoice =
       routeData.bookingPolicy.minimumCancellationDays > 0 && cancelTarget.status === 1;
     if (requiresNoShowChoice && recordNoShow === null) return;
+    if (recordNoShow === true && hasCard(cancelTarget) && countCardEntrance === null) return;
     if (cancelTarget.isNoShow && recordNoShow !== true && !confirmExistingNoShowRemoval) return;
     const formData = new FormData();
     formData.set("intent", "cancel-admin-booking");
@@ -232,6 +257,7 @@ export function AdminBookings({
       confirmExistingNoShowRemoval,
       expectedIsNoShow: cancelTarget.isNoShow === true,
       expectedNoShowDate: cancelTarget.noShowDate ?? null,
+      countCardEntrance: recordNoShow === true && hasCard(cancelTarget) ? countCardEntrance : null,
     }));
     setError("");
     setNotice("");
@@ -421,6 +447,7 @@ export function AdminBookings({
               <p role="status" className="range-empty">Nessun intervallo prenotabile per questa data.</p>
             )}
           </section>
+          <PendingCardRequests users={routeData.users} onChange={() => loadBookings(date, period, historyDate, routeData.history.page)} />
           <section className="range-panel" aria-labelledby="booking-list-heading">
             <h2 id="booking-list-heading">Occupazione e richieste</h2>
             {            routeData.bookings.length ? (
@@ -467,6 +494,7 @@ export function AdminBookings({
                                   <div>
                                     <strong>{user ? `${user.firstName} ${user.lastName} (@${user.username})` : booking.userId}</strong>
                                     <p>Stato: {bookingStatus(booking.status)}</p>
+                                    <p>{coverageLabel(booking)}</p>
                                     {booking.request && <p>Nota: {booking.request}</p>}
                                     <p>
                                       {booking.isNoShow
@@ -597,6 +625,7 @@ export function AdminBookings({
                             })}
                           </p>
                           <p>Stato: {bookingStatus(booking.status)}</p>
+                          <p>{coverageLabel(booking)}</p>
                           <p>
                             {booking.isNoShow
                               ? `Mancata presenza · ${booking.noShowDate ?? "data non disponibile"}`
@@ -649,6 +678,28 @@ export function AdminBookings({
         </>
       )}
       <Dialog
+        open={attendanceTarget !== null}
+        title="Mancata presenza"
+        description="Scegli se conteggiare l'ingresso sulla tessera."
+        onClose={() => { if (!busy) setAttendanceTarget(null); }}
+        closeLabel="Torna alle prenotazioni"
+        closeOnEscape={!busy}
+        closeOnBackdrop={!busy}
+      >
+        {attendanceTarget && <div>
+          <fieldset>
+            <legend>Conteggiare l'ingresso?</legend>
+            <label className="check-label"><input type="radio" name="attendance-card" checked={countCardEntrance === true} onChange={() => setCountCardEntrance(true)} /> Sì, mantieni l'ingresso sulla tessera</label>
+            <label className="check-label"><input type="radio" name="attendance-card" checked={countCardEntrance === false} onChange={() => setCountCardEntrance(false)} /> No, restituisci l'ingresso</label>
+          </fieldset>
+          {error && <p role="alert" className="range-error">{error}</p>}
+          <button type="button" className="button button-primary" disabled={busy || countCardEntrance === null}
+            onClick={() => decideAttendance(attendanceTarget, true, countCardEntrance)}>
+            Conferma
+          </button>
+        </div>}
+      </Dialog>
+      <Dialog
         open={cancelTarget !== null}
         title="Annulla prenotazione"
         description="La prenotazione resterà nello storico con lo stato Annullata."
@@ -696,6 +747,11 @@ export function AdminBookings({
                 La prenotazione è in attesa: non è possibile registrare una mancata presenza.
               </p>
             ) : null}
+            {recordNoShow === true && hasCard(cancelTarget) && <fieldset>
+              <legend>Conteggiare l'ingresso sulla tessera?</legend>
+              <label className="check-label"><input type="radio" name="cancel-card" checked={countCardEntrance === true} onChange={() => setCountCardEntrance(true)} /> Sì, mantieni l'ingresso</label>
+              <label className="check-label"><input type="radio" name="cancel-card" checked={countCardEntrance === false} onChange={() => setCountCardEntrance(false)} /> No, restituisci l'ingresso</label>
+            </fieldset>}
             {cancelTarget.isNoShow && (
               <div>
                 <p role="status">
@@ -731,6 +787,7 @@ export function AdminBookings({
                 disabled={busy ||
                   routeData.bookingPolicy.minimumCancellationDays > 0 &&
                     cancelTarget.status === 1 && recordNoShow === null ||
+                  recordNoShow === true && hasCard(cancelTarget) && countCardEntrance === null ||
                   cancelTarget.isNoShow && recordNoShow !== true && !confirmExistingNoShowRemoval}
                 onClick={confirmCancellation}
               >

@@ -205,6 +205,28 @@ summary:focus-visible {
   white-space: nowrap;
 }
 
+.range-account-menu {
+  position: relative;
+}
+
+.range-account-menu__content {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 20;
+  min-width: max-content;
+  padding: 0.6rem 0.8rem;
+  background: var(--range-surface);
+  color: var(--range-text);
+  border: 1px solid var(--range-border);
+  visibility: hidden;
+}
+
+.range-account-menu:hover .range-account-menu__content,
+.range-account-menu:focus-within .range-account-menu__content {
+  visibility: visible;
+}
+
 .range-main {
   width: min(100% - 2rem, 1440px);
   min-height: calc(100vh - 5.4rem);
@@ -1175,6 +1197,11 @@ output {
 
   .range-account__name {
     display: none;
+  }
+
+  .range-account-menu .range-account__name {
+    display: block;
+    max-width: 12ch;
   }
 
   .range-navigation {

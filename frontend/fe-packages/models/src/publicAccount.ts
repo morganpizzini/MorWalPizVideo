@@ -1,4 +1,4 @@
-export type PublicAccountSite = "workshop" | "public-site";
+export type PublicAccountSite = "workshop" | "public-site" | "travel";
 export interface PublicAccountMailRequest {
   email: string;
   site: PublicAccountSite;
@@ -48,6 +48,16 @@ export interface PublicAccountSession {
   emailConfirmationRequired?: boolean;
   confirmationEmailStatus?: "requested" | "unavailable";
   account?: PublicAccountSummary;
+}
+
+export type PublicAccountContactPlatform = "Facebook" | "Instagram" | "WhatsApp";
+export interface PublicAccountContactHandle {
+  platform: PublicAccountContactPlatform;
+  handle: string;
+}
+export interface PublicAccountContacts {
+  contactHandles: PublicAccountContactHandle[];
+  shareContactsWithAttendees: boolean;
 }
 
 export interface PublicAccountCsrf {

@@ -109,6 +109,46 @@ guarded write that rechecks current administrator/target status, time bounds,
 closures, whitelist, tenant, friendship and capacity. The admin interface
 continues to show the yesterday-inclusive list range.
 
+## Entrance cards
+
+Each tenant may configure up to 100 distinct card sizes, each a positive
+integer up to 10,000 entrances. Approved members can request one offered size;
+only one request can be pending at a time. Administrators may approve or reject
+requests, directly assign cards to approved members, and set or correct a
+card's paid/unpaid indicator. The indicator is an administrative declaration:
+the application does not process payments, prices or financial transactions.
+Unpaid cards remain fully usable.
+
+At creation, each member or administrator-created reservation consumes one
+entrance from the owner's oldest available card, including a Pending booking;
+without an available card the reservation remains permitted and uncovered.
+The booking and its card association are committed inside the existing SQL
+mutation guard. Rejection, ordinary cancellation and restoration do not refund
+or consume another entrance. A card-covered no-show requires an explicit
+administrator choice: count it, or remove that booking's card association and
+return the entrance. Clearing the no-show does not recreate a removed
+association or affect a later booking. Card usage is reservation history, not
+proof of attendance. Existing bookings have unknown coverage rather than
+inferred payment or card use.
+
+The client offers `/profile` for the member's cards, usage and requests, and
+the account-name link discloses remaining entrances on hover and focus.
+Administrators manage card sizes, assignments and payment declarations in the
+Tessere section; pending card requests appear above booking review. Per-person
+coverage distinguishes paid-card, unpaid-card, no-card, returned no-show and
+unknown historical states. Card history is tenant- and owner-scoped and paged.
+
+The user reports no existing data; a fresh SQL database still needs explicit EF
+schema initialization, including `20261127230213_AddShootingRangePunchCards`,
+before API startup. Verify the target state before provisioning. Drain any old
+API writers before card activity begins: an old writer cannot maintain card
+associations. After card-related writes, suspend mutations and recover a
+compatible API instead of rolling back to an old writer or dropping card data.
+Disposable SQL concurrency and rollback tests and local authenticated browser
+flows have passed. Target schema initialization, coordinated rollout and
+deployed-browser verification remain operational gates; the EF in-memory
+provider does not prove SQL transactions.
+
 ## Minimal UI scope
 
 The initial public-facing POC is limited to:

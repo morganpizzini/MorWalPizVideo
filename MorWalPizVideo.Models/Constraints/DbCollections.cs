@@ -107,6 +107,7 @@
         public const string BlogReactions = "blogReactions";
         public const string BlogPortalAccess = "blogPortalAccess";
         public const string Feedback = "feedback";
+        public const string EmailHistory = "emailHistory";
 
         public const string FreezerMatches = "freezerMatches";
         public const string FreezerMatchRevisions = "freezerMatchRevisions";
@@ -143,5 +144,12 @@
         public const string WorkshopOperations = "workshopOperations";
         public const string WorkshopActivities = "workshopActivities";
         public const string WorkshopReconciliation = "workshopReconciliation";
+        public const string TravelRanges = "travelRanges";
+        public const string TravelRangeTips = "travelRangeTips";
+        public const string TravelPlaces = "travelPlaces";
+        public const string TravelPlaceReviews = "travelPlaceReviews";
+        public const string TravelMatches = "travelMatches";
+        public const string TravelIntentions = "travelIntentions";
+        public const string TravelReports = "travelReports";
     }
 }
