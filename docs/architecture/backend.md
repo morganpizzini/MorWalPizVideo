@@ -79,10 +79,16 @@ ServerAPI and BackOffice record safe email outcomes in the Domain-owned
 `emailHistory` collection after provider calls. BackOffice owns the no-store
 history API and a permission-gated test-send endpoint that uses the configured
 SMTP service without writing to `emailHistory`; no public history or test-send
-endpoint exists. BackOffice uses the Workshop `PublicAccount:Mail:Smtp`
-settings when present, otherwise its legacy `Newsletter:Smtp` settings;
-the same selection applies to its newsletter and form emails. ServerAPI
-newsletter configuration remains separate. History writes are best-effort and never cause SMTP retries.
+endpoint exists. Both hosts register the Domain-owned `IEmailSender` through
+`AddEmailDelivery` after Key Vault loading. The single MailKit implementation
+uses implicit TLS for port 465 and required STARTTLS for other TLS ports;
+each send owns its client. Both select `PublicAccount:Mail:Smtp` when present,
+otherwise the complete legacy `Newsletter:Smtp` section, without merging fields.
+Newsletter and account senders are feature adapters to the same service; account
+options retain trusted origins, not another SMTP configuration. Templates,
+queue/retry policy and history remain owned by their current workflows.
+Mock adapters delegate to one shared transport fake per host.
+History writes are best-effort and never cause SMTP retries.
 Records may be missing, and provider acceptance is not delivery. See
 [ADR-032](adr/ADR-032-platform-email-history.md).
 

@@ -1,7 +1,4 @@
-using System.Net;
-using System.Net.Mail;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace MorWalPizVideo.Domain;
 
@@ -22,23 +19,20 @@ public interface INewsletterEmailService
 
 public sealed record NewsletterSendResult(string? ProviderMessageId);
 
-public sealed class SmtpNewsletterEmailService(IOptions<NewsletterSmtpOptions> options, ILogger<SmtpNewsletterEmailService> logger) : INewsletterEmailService
+public sealed class SmtpNewsletterEmailService(IEmailSender sender, ILogger<SmtpNewsletterEmailService> logger) : INewsletterEmailService
 {
     public async Task<NewsletterSendResult> SendAsync(string recipient, string subject, string htmlBody, string providerKey, CancellationToken cancellationToken = default)
     {
-        var settings = options.Value;
-        using var client = new SmtpClient(settings.Host, settings.Port) { EnableSsl = settings.EnableSsl, Credentials = new NetworkCredential(settings.Username, settings.Password) };
-        using var message = new MailMessage(settings.From, recipient, subject, htmlBody) { IsBodyHtml = true };
         var providerMessageId = $"<{providerKey}@newsletter.local>";
-        message.Headers.Add("Message-Id", providerMessageId);
-        await client.SendMailAsync(message, cancellationToken);
+        await sender.SendAsync(new(recipient, subject, htmlBody, true, providerMessageId), cancellationToken);
         logger.LogInformation("Newsletter email sent to recipient {RecipientHash} with provider key {ProviderKey}", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(recipient))), providerKey);
         return new NewsletterSendResult(providerMessageId);
     }
 }
 
-public sealed class SmtpMockService : INewsletterEmailService
+public sealed class SmtpMockService(IEmailSender sender) : INewsletterEmailService
 {
+    public SmtpMockService() : this(new MockEmailSender()) { }
     private readonly object sync = new();
     public List<(string Recipient, string Subject)> Sent { get; } = [];
     public List<(string Recipient, string Subject, string HtmlBody, string ProviderKey)> Messages { get; } = [];
@@ -48,14 +42,16 @@ public sealed class SmtpMockService : INewsletterEmailService
         lock (sync) { Sent.Clear(); Messages.Clear(); }
     }
 
-    public Task<NewsletterSendResult> SendAsync(string recipient, string subject, string htmlBody, string providerKey, CancellationToken cancellationToken = default)
+    public async Task<NewsletterSendResult> SendAsync(string recipient, string subject, string htmlBody, string providerKey, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         lock (sync)
         {
-            if (Messages.Any(message => message.ProviderKey == providerKey)) return Task.FromResult(new NewsletterSendResult($"<{providerKey}@newsletter.local>"));
+            if (Messages.Any(message => message.ProviderKey == providerKey)) return new NewsletterSendResult($"<{providerKey}@newsletter.local>");
             Sent.Add((recipient, subject));
             Messages.Add((recipient, subject, htmlBody, providerKey));
         }
-        return Task.FromResult(new NewsletterSendResult($"<{providerKey}@newsletter.local>"));
+        await sender.SendAsync(new(recipient, subject, htmlBody, true, $"<{providerKey}@newsletter.local>"), cancellationToken);
+        return new NewsletterSendResult($"<{providerKey}@newsletter.local>");
     }
 }

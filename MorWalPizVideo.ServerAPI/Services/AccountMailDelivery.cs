@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Net;
 using System.Net.Mail;
 using System.Threading.Channels;
 using Microsoft.Extensions.Options;
@@ -13,7 +12,6 @@ namespace MorWalPizVideo.ServerAPI.Services;
 
 public sealed class AccountMailOptions
 {
-    public NewsletterSmtpOptions Smtp { get; set; } = new();
     public string WorkshopOrigin { get; set; } = string.Empty;
     public string PublicSiteOrigin { get; set; } = string.Empty;
     public string TravelOrigin { get; set; } = string.Empty;
@@ -22,11 +20,6 @@ public sealed class AccountMailOptions
         WorkshopOrigin == "https://workshop.morwalpiz.com" &&
         PublicSiteOrigin == "https://morwalpiz.com" &&
         (string.IsNullOrWhiteSpace(TravelOrigin) || TravelOrigin == "https://booking.morwalpiz.com");
-    public bool IsConfigured => HasValidOrigins && !string.IsNullOrWhiteSpace(Smtp.Host) &&
-        Smtp.Port is > 0 and <= 65535 && Smtp.EnableSsl &&
-        !string.IsNullOrWhiteSpace(Smtp.Username) && !string.IsNullOrWhiteSpace(Smtp.Password) &&
-        MailAddress.TryCreate(Smtp.From, out _);
-
     public string GetOrigin(string site) => site switch
     {
         "workshop" => WorkshopOrigin,
@@ -56,34 +49,31 @@ public interface IAccountMailSender
     Task SendAsync(AccountMailMessage message, CancellationToken cancellationToken);
 }
 
-public sealed class AccountSmtpSender(IOptions<AccountMailOptions> options) : IAccountMailSender
+public sealed class AccountSmtpSender(IOptions<AccountMailOptions> options, IEmailSender sender,
+    IOptions<NewsletterSmtpOptions> smtpOptions) : IAccountMailSender
 {
-    public bool IsConfigured => options.Value.IsConfigured;
+    public bool IsConfigured => options.Value.HasValidOrigins && sender.IsConfigured &&
+        smtpOptions.Value.EnableSsl && !string.IsNullOrWhiteSpace(smtpOptions.Value.Username) &&
+        !string.IsNullOrWhiteSpace(smtpOptions.Value.Password);
     public async Task SendAsync(AccountMailMessage message, CancellationToken cancellationToken)
     {
-        var settings = options.Value.Smtp;
-        using var client = new SmtpClient(settings.Host, settings.Port)
-        {
-            EnableSsl = settings.EnableSsl,
-            Credentials = new NetworkCredential(settings.Username, settings.Password)
-        };
-        using var mail = new MailMessage(settings.From, message.Recipient,
-            AccountMailTemplate.Subject(message.Purpose), AccountMailTemplate.Body(message.Purpose, message.Link));
-        await client.SendMailAsync(mail, cancellationToken);
+        await sender.SendAsync(new(message.Recipient, AccountMailTemplate.Subject(message.Purpose),
+            AccountMailTemplate.Body(message.Purpose, message.Link)), cancellationToken);
     }
 }
 
-public sealed class AccountMailMockSender(IOptions<AccountMailOptions> options) : IAccountMailSender
+public sealed class AccountMailMockSender(IOptions<AccountMailOptions> options, IEmailSender sender) : IAccountMailSender
 {
     private readonly ConcurrentDictionary<(string, PublicAccountMailPurpose), TaskCompletionSource<AccountMailMessage>> messages = new();
-    public bool IsConfigured => options.Value.HasValidOrigins;
+    public bool IsConfigured => options.Value.HasValidOrigins && sender.IsConfigured;
     public Task<AccountMailMessage> WaitForAsync(string recipient, PublicAccountMailPurpose purpose, CancellationToken cancellationToken) =>
         messages.GetOrAdd((recipient.ToUpperInvariant(), purpose), _ => new(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync(cancellationToken);
-    public Task SendAsync(AccountMailMessage message, CancellationToken cancellationToken)
+    public async Task SendAsync(AccountMailMessage message, CancellationToken cancellationToken)
     {
+        await sender.SendAsync(new(message.Recipient, AccountMailTemplate.Subject(message.Purpose),
+            AccountMailTemplate.Body(message.Purpose, message.Link)), cancellationToken);
         messages.GetOrAdd((message.Recipient.ToUpperInvariant(), message.Purpose), _ => new(TaskCreationOptions.RunContinuationsAsynchronously))
             .TrySetResult(message);
-        return Task.CompletedTask;
     }
 }
 
@@ -97,7 +87,8 @@ public sealed class AccountMailQueue(IAccountMailSender sender)
 }
 
 public sealed class AccountMailWorker(IServiceScopeFactory scopes, AccountMailQueue queue,
-    IAccountMailSender sender, IOptions<AccountMailOptions> options, ILogger<AccountMailWorker> logger) : BackgroundService
+    IAccountMailSender sender, IOptions<AccountMailOptions> options, IOptions<NewsletterSmtpOptions> smtpOptions,
+    ILogger<AccountMailWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -116,7 +107,7 @@ public sealed class AccountMailWorker(IServiceScopeFactory scopes, AccountMailQu
                 var path = work.Purpose == PublicAccountMailPurpose.PasswordReset ? "/account/reset-password" : "/account/confirm-email";
                 var url = $"{options.Value.GetOrigin(work.Site)}{path}#accountId={link.Account.Id}&token={link.Token}";
                 var history = scope.ServiceProvider.GetRequiredService<EmailHistoryService>();
-                await history.SendAsync(new(options.Value.Smtp.From, link.Account.Email, AccountMailTemplate.Subject(work.Purpose),
+                await history.SendAsync(new(smtpOptions.Value.From, link.Account.Email, AccountMailTemplate.Subject(work.Purpose),
                         AccountMailTemplate.Body(work.Purpose, EmailHistoryService.RedactedLink), "text",
                         work.Purpose == PublicAccountMailPurpose.EmailConfirmation ? "AccountConfirmation" : "AccountPasswordReset",
                         "ServerAPI", true),

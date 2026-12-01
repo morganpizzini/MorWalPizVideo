@@ -31,7 +31,6 @@ using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 var featureFlags = builder.Configuration.GetSection("FeatureManagement");
-builder.Services.Configure<NewsletterSmtpOptions>(builder.Configuration.GetSection("Newsletter:Smtp"));
 builder.Services.AddFeatureManagement()
     .UseDisabledFeaturesHandler(new DisabledFeaturesHandler());
 
@@ -197,12 +196,15 @@ if (enableKeyVault)
 }
 
 builder.AddServiceDefaults();
+builder.Services.AddEmailDelivery(builder.Configuration, enableMock);
 builder.Services.Configure<AccountMailOptions>(builder.Configuration.GetSection("PublicAccount:Mail"));
 builder.Services.AddScoped<PublicAccountMailService>();
-builder.Services.AddSingleton<AccountMailMockSender>();
+if (enableMock)
+    builder.Services.AddSingleton<AccountMailMockSender>();
+builder.Services.AddSingleton<AccountSmtpSender>();
 builder.Services.AddSingleton<IAccountMailSender>(provider => enableMock
     ? provider.GetRequiredService<AccountMailMockSender>()
-    : new AccountSmtpSender(provider.GetRequiredService<IOptions<AccountMailOptions>>()));
+    : provider.GetRequiredService<AccountSmtpSender>());
 builder.Services.AddSingleton<AccountMailQueue>();
 builder.Services.AddHostedService<AccountMailWorker>();
 
@@ -266,11 +268,10 @@ builder.Services.AddScoped<WorkshopReconciliationService>();
 builder.Services.AddScoped<BlogInteractionService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ISurveyService, SurveyService>();
-builder.Services.AddSingleton<SmtpMockService>();
-builder.Services.AddScoped<INewsletterEmailService>(provider => provider.GetRequiredService<SmtpMockService>());
-
 if (enableMock)
 {
+    builder.Services.AddSingleton<SmtpMockService>();
+    builder.Services.AddScoped<INewsletterEmailService>(provider => provider.GetRequiredService<SmtpMockService>());
     builder.Services.AddSingleton<IMockScenarioLifecycle, MockScenarioLifecycle>();
     builder.Services.AddSingleton<IMockScenario>(provider => provider.GetRequiredService<IMockScenarioLifecycle>());
 

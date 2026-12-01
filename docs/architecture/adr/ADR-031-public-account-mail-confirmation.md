@@ -43,8 +43,13 @@ Freezer uses a separate host, database, and account-cookie boundary.
 
 ## Consequences
 
-SMTP requires protected `PublicAccount:Mail` configuration, authenticated STARTTLS,
-and a usable sender/mailbox. `SmtpClient` does not support implicit SMTPS.
+Account mail requires protected SMTP configuration, authenticated TLS,
+and a usable sender/mailbox. The shared Domain sender now uses MailKit:
+implicit TLS on port 465, required STARTTLS on other TLS ports.
+Both hosts prefer `PublicAccount:Mail:Smtp`, with whole-section fallback to
+legacy `Newsletter:Smtp`. Account options retain only trusted site origins;
+account templates, queue and safe journaling delegate to the shared sender.
+See [ADR-011](ADR-011-email-boundary.md).
 Queue loss on restart is possible. Sanitized failures are observable, but actual
 mailbox delivery requires deployed verification. Offline data already on a device
 is not remotely erased by server-session invalidation.

@@ -5,28 +5,57 @@
 
 ## Context
 
-Customer identity and email notifications are deferred. A `@morwalpiz.com` mailbox will provide sender identity, but no application email transport or provider exists.
+The original decision deferred customer/shop email. Active account, newsletter
+and form workflows now send email from ServerAPI and BackOffice. Their previous
+separate `System.Net.Mail.SmtpClient` implementations did not support Aruba's
+implicit TLS connection on port 465. Shop remains outside this change.
 
 ## Decision
 
-When a workflow requires email, introduce a provider-neutral transactional sender interface. Prefer an HTTP API adapter following named HttpClient/options/mock/health patterns; SMTP remains an adapter option. Verify a `@morwalpiz.com` sender and configure SPF, DKIM, DMARC, bounces, complaints, suppression, and signed webhooks.
+Domain owns the neutral `IEmailSender` contract, message/result, MailKit SMTP
+implementation, transport fake and `AddEmailDelivery` registration. Existing
+account/newsletter interfaces remain thin feature adapters; they do not own
+SMTP connections. This is shared in-process functionality, not a remote service.
 
-Customer workflow ownership determines the host. Share the abstraction only when multiple hosts genuinely send mail.
+Both hosts select the complete `PublicAccount:Mail:Smtp` configuration when
+present, otherwise `Newsletter:Smtp`, using the same options instance for
+sending and history metadata. Existing Key Vault keys remain unchanged.
+TLS-enabled port 465 uses implicit TLS; other TLS ports require STARTTLS.
+Default certificate verification is retained. Explicit legacy plaintext
+configuration remains supported outside the account workflow.
+
+Workflow ownership determines the host. Templates, account tokens, queue
+admission, retry/suppression rules and best-effort history remain with their
+current owners. The shared sender performs no automatic retries and translates
+transport failures to the existing `System.Net.Mail.SmtpException` contract,
+preserving SMTP status and cancellation semantics.
 
 ## Alternatives
 
 - Bind directly to one vendor SDK: rejected because no provider precedent exists and portability is inexpensive at the boundary.
 - Use mailbox SMTP unconditionally: rejected because delivery telemetry and webhook handling may be limited.
-- Implement now: rejected because no current required workflow justifies it.
+- New remote email microservice: rejected; existing shared Domain ownership
+  provides centralization without new network/authentication/queue boundaries.
 
 ## Consequences
 
-Email remains deferred without blocking future verification. Operational deliverability is recognized as more than mailbox creation.
+Both active hosts use one implementation and configuration policy. MailKit is
+an additional Domain dependency. Sender verification, SPF/DKIM/DMARC and actual
+mailbox delivery remain operational responsibilities; acceptance is not delivery.
+See the [implementation record](../../feature-handoffs/aruba-smtps-handoff.md).
 
 ## Migration And Rollback
 
-Add one adapter and mock when selected. A second adapter can replace it behind the same interface.
+Drain old host instances when selecting implicit TLS: old binaries cannot use
+port 465. Keep legacy configuration for compatibility; ServerAPI newsletter now
+intentionally uses the shared section when available. There is no data migration.
+Rolling back the old transport cannot restore delivery unless a working
+STARTTLS configuration is independently available; prefer a forward fix.
 
 ## Validation
 
-Test template data, retries, idempotency, webhook signatures, bounce/suppression behavior, and safe logging.
+Focused transport tests cover implicit TLS, STARTTLS, certificate rejection,
+no downgrade, authentication errors, SMTP status and cancellation. Host tests
+verify shared/legacy selection and test/account delegation. Existing account,
+history, newsletter delivery and form processing regressions pass; deployed
+Key Vault access and actual delivery remain release checks.

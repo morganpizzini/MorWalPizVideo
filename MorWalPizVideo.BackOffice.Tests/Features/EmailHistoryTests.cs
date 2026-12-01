@@ -164,6 +164,17 @@ public sealed class EmailHistoryEndpointTests(BackOfficeWebApplicationFactory fa
         Assert.Equal(configureShared ? "shared-user" : "legacy-user", smtp.Username);
         Assert.Equal(configureShared ? "shared-password" : "legacy-password", smtp.Password);
         Assert.Equal(configureShared ? (configureSharedFrom ? "shared@example.test" : "") : "legacy@example.test", smtp.From);
+
+        using var serverFactory = new ServerApiWebApplicationFactory();
+        using var server = serverFactory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration(
+            (_, configuration) => configuration.AddInMemoryCollection(values)));
+        var serverSmtp = server.Services.GetRequiredService<IOptions<NewsletterSmtpOptions>>().Value;
+        Assert.Equal(smtp.Host, serverSmtp.Host);
+        Assert.Equal(smtp.Port, serverSmtp.Port);
+        Assert.Equal(smtp.EnableSsl, serverSmtp.EnableSsl);
+        Assert.Equal(smtp.Username, serverSmtp.Username);
+        Assert.Equal(smtp.Password, serverSmtp.Password);
+        Assert.Equal(smtp.From, serverSmtp.From);
     }
 
     [Fact]
@@ -194,6 +205,9 @@ public sealed class EmailHistoryEndpointTests(BackOfficeWebApplicationFactory fa
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         var message = Assert.Single(emailService.Messages, item => item.Recipient == recipient);
         Assert.Contains("&lt;script&gt;plain text&lt;/script&gt;", message.HtmlBody);
+        var transported = Assert.Single(factory.Services.GetRequiredService<MockEmailSender>().Messages,
+            item => item.Recipient == recipient);
+        Assert.Equal(message.HtmlBody, transported.Body);
         using var scope = factory.Services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IEmailHistoryRepository>();
         Assert.Empty(await repository.ListAsync(new(null, null, null, null), 1, 20, DateTime.UtcNow, CancellationToken.None));

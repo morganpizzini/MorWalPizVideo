@@ -9,6 +9,7 @@ using MongoDB.Bson.Serialization;
 using MorWalPiz.Contracts.Contracts;
 using MorWalPizVideo.BackOffice.Tests.Infrastructure;
 using MorWalPizVideo.Domain.Accounts;
+using MorWalPizVideo.Domain;
 using MorWalPizVideo.Domain.Interfaces;
 using MorWalPizVideo.Domain.Scenarios;
 using MorWalPizVideo.Models.Models;
@@ -44,6 +45,9 @@ public sealed class PublicAccountMailEndpointTests : IClassFixture<ServerApiWebA
         var confirmation = await factory.Services.GetRequiredService<AccountMailMockSender>()
             .WaitForAsync(registration.Email, PublicAccountMailPurpose.EmailConfirmation, timeout.Token);
         Assert.StartsWith(origin + "/account/confirm-email#", confirmation.Link);
+        Assert.Contains(factory.Services.GetRequiredService<MockEmailSender>().Messages,
+            message => message.Recipient == registration.Email && !message.IsHtml &&
+                message.Body == AccountMailTemplate.Body(confirmation.Purpose, confirmation.Link));
         var token = PublicAccountTestFlow.TokenFromLink(confirmation.Link);
         Assert.Equal(HttpStatusCode.NoContent, (await Send(client, "/api/v1/account/email-confirmations", token, csrf.Token)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, "/api/v1/account/email-confirmations", token, csrf.Token)).StatusCode);
@@ -247,7 +251,8 @@ public sealed class PublicAccountMailStateTests
         var queue = new AccountMailQueue(sender);
         var logger = new MailLogger();
         using var worker = new AccountMailWorker(services.GetRequiredService<IServiceScopeFactory>(), queue, sender,
-            Options.Create(new AccountMailOptions { WorkshopOrigin = "https://workshop.morwalpiz.com", PublicSiteOrigin = "https://morwalpiz.com" }), logger);
+            Options.Create(new AccountMailOptions { WorkshopOrigin = "https://workshop.morwalpiz.com", PublicSiteOrigin = "https://morwalpiz.com" }),
+            EmailHistoryTestFixture.Options, logger);
         await worker.StartAsync(CancellationToken.None);
         try
         {
@@ -277,13 +282,14 @@ public sealed class PublicAccountMailStateTests
         var legacy = BsonSerializer.Deserialize<PublicAccount>("{ 'username': 'legacy' }");
         Assert.False(legacy.EmailConfirmationRequired);
         Assert.False(legacy.EmailConfirmed);
-        var unavailable = new AccountMailQueue(new AccountSmtpSender(Options.Create(new AccountMailOptions())));
+        var unavailable = new AccountMailQueue(new AccountSmtpSender(Options.Create(new AccountMailOptions()),
+            new MockEmailSender(), EmailHistoryTestFixture.Options));
         Assert.False(unavailable.TryEnqueue(new("missing@example.test", "workshop", PublicAccountMailPurpose.PasswordReset)));
         var options = Options.Create(new AccountMailOptions
         {
             WorkshopOrigin = "https://workshop.morwalpiz.com", PublicSiteOrigin = "https://morwalpiz.com"
         });
-        var queue = new AccountMailQueue(new AccountMailMockSender(options));
+        var queue = new AccountMailQueue(new AccountMailMockSender(options, new MockEmailSender()));
         for (var index = 0; index < 100; index++)
             Assert.True(queue.TryEnqueue(new("missing@example.test", "workshop", PublicAccountMailPurpose.PasswordReset)));
         Assert.False(queue.TryEnqueue(new("missing@example.test", "workshop", PublicAccountMailPurpose.PasswordReset)));
