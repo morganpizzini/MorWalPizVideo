@@ -381,3 +381,22 @@ le chiavi restano quelle esistenti. Entrambe le identita devono poterle leggere.
 Verificare invio amministrativo e conferma/reset account verso una casella
 controllata da Azure. Accessibilita rete, credenziali e consegna reale non sono
 dimostrate dai test locali. I guasti preesistenti del logger restano separati.
+
+### SMTP diagnostics follow-up
+
+`DevelopmentDiagnosticsController.cs` now injects the same
+`IOptions<NewsletterSmtpOptions>` used by the sender. Its configuration response
+includes `smtp.host`, `port`, `enableSsl`, `usernameConfigured`,
+`passwordConfigured` and `fromConfigured`. Username, password and mailbox
+addresses are not returned; no separate SMTP binding or selection was added.
+The existing Development + EnableDev gate and route/auth metadata are unchanged.
+`docs/architecture/backend.md` documents the response.
+
+`HostSecurityContainmentTests.cs` verifies resolved rather than raw settings,
+presence/absence flags, no credential/address disclosure, and environment/flag
+gating including Test, Staging and Production. Release build of the BackOffice
+test project passed; the focused filter
+`FullyQualifiedName~BackOffice_diagnostics|FullyQualifiedName~Diagnostics_require_actual_development_and_flag`
+passed all 8 tests with `--configuration Release --no-restore --no-build`.
+Broader checks remain delegated to downstream automatic validation. No deployed
+request or real SMTP call was made for this diagnostics-only addition.

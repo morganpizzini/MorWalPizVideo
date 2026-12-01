@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using MorWalPizVideo.Domain;
 using MorWalPizVideo.Server.Utils;
 
 namespace MorWalPizVideo.BackOffice.Controllers;
@@ -11,13 +13,16 @@ public sealed class DevelopmentDiagnosticsController : ControllerBase
 {
     private readonly IConfiguration _configuration;
     private readonly IWebHostEnvironment _environment;
+    private readonly IOptions<NewsletterSmtpOptions> _smtpOptions;
 
     public DevelopmentDiagnosticsController(
         IConfiguration configuration,
-        IWebHostEnvironment environment)
+        IWebHostEnvironment environment,
+        IOptions<NewsletterSmtpOptions> smtpOptions)
     {
         _configuration = configuration;
         _environment = environment;
+        _smtpOptions = smtpOptions;
     }
 
     [HttpGet("configuration")]
@@ -32,6 +37,7 @@ public sealed class DevelopmentDiagnosticsController : ControllerBase
         var jwt = _configuration.GetSection("JwtSettings");
         var azureOpenAi = _configuration.GetSection("AzureConfig:OpenAi");
         var keyVaultUrl = _configuration["KeyVaultUrl"];
+        var smtp = _smtpOptions.Value;
 
         return Ok(new
         {
@@ -70,6 +76,15 @@ public sealed class DevelopmentDiagnosticsController : ControllerBase
                 endpointConfigured = HasValue(azureOpenAi["OpenAiEndpoint"]),
                 deploymentConfigured = HasValue(azureOpenAi["DeploymentName"]),
                 keyConfigured = HasValue(azureOpenAi["OpenAiKey"])
+            },
+            smtp = new
+            {
+                host = smtp.Host,
+                port = smtp.Port,
+                enableSsl = smtp.EnableSsl,
+                usernameConfigured = HasValue(smtp.Username),
+                passwordConfigured = HasValue(smtp.Password),
+                fromConfigured = HasValue(smtp.From)
             },
             siteUrlConfigured = HasValue(_configuration["SiteUrl"])
         });

@@ -88,6 +88,11 @@ Newsletter and account senders are feature adapters to the same service; account
 options retain trusted origins, not another SMTP configuration. Templates,
 queue/retry policy and history remain owned by their current workflows.
 Mock adapters delegate to one shared transport fake per host.
+BackOffice's `GET /api/development-diagnostics/configuration` reports the
+effective SMTP host, port and SSL flag from the resolved sender options, plus
+presence flags for username, password and sender address; credentials and
+mailbox addresses are not returned. Its existing Development + EnableDev
+gate remains mandatory.
 History writes are best-effort and never cause SMTP retries.
 Records may be missing, and provider acceptance is not delivery. See
 [ADR-032](adr/ADR-032-platform-email-history.md).

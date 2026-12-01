@@ -13,11 +13,13 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.FeatureManagement;
 using MorWalPizVideo.Domain.BlogInteractions;
+using MorWalPizVideo.Domain;
 using MorWalPizVideo.Domain.ContentIndexes;
 using MorWalPizVideo.Server.Services;
 using MorWalPizVideo.ServerAPI.Controllers;
 using MorWalPizVideo.BackOffice.Tests.Infrastructure;
 using System.Net;
+using System.Text.Json;
 
 namespace MorWalPizVideo.BackOffice.Tests.Features;
 
@@ -80,6 +82,7 @@ public sealed class HostSecurityContainmentTests
     [InlineData("Production", true, false)]
     [InlineData("Production", false, false)]
     [InlineData("Staging", true, false)]
+    [InlineData("Test", true, false)]
     public async Task Diagnostics_require_actual_development_and_flag(string environment, bool enabled, bool allowed)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["FeatureManagement:EnableDev"] = enabled.ToString() }).Build();
@@ -87,6 +90,46 @@ public sealed class HostSecurityContainmentTests
         var controller = new ConfigTestController(provider.GetRequiredService<IFeatureManager>(), Options.Create(new MorWalPizDatabaseSettings()), new EnvironmentStub(environment));
         (await controller.TestConfiguration() is OkObjectResult).Should().Be(allowed);
         (await controller.TestDatabaseConnection() is OkObjectResult).Should().Be(allowed);
+        var backOfficeController = new MorWalPizVideo.BackOffice.Controllers.DevelopmentDiagnosticsController(
+            configuration, new EnvironmentStub(environment), Options.Create(new NewsletterSmtpOptions()));
+        (backOfficeController.GetConfiguration() is OkObjectResult).Should().Be(allowed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BackOffice_diagnostics_report_effective_smtp_options_without_credentials_or_mailbox_addresses(bool configured)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["FeatureManagement:EnableDev"] = "true",
+            ["PublicAccount:Mail:Smtp:Host"] = "not-the-applied-host.example.test"
+        }).Build();
+        var settings = new NewsletterSmtpOptions
+        {
+            Host = "effective.example.test",
+            Port = configured ? 465 : 2525,
+            EnableSsl = configured,
+            Username = configured ? "private-user@example.test" : "",
+            Password = configured ? "smtp-password-sentinel" : "",
+            From = configured ? "private-sender@example.test" : ""
+        };
+        var controller = new MorWalPizVideo.BackOffice.Controllers.DevelopmentDiagnosticsController(
+            configuration, new EnvironmentStub("Development"), Options.Create(settings));
+
+        var response = Assert.IsType<OkObjectResult>(controller.GetConfiguration());
+        var json = JsonSerializer.SerializeToElement(response.Value);
+        var smtp = json.GetProperty("smtp");
+
+        Assert.Equal(settings.Host, smtp.GetProperty("host").GetString());
+        Assert.Equal(settings.Port, smtp.GetProperty("port").GetInt32());
+        Assert.Equal(settings.EnableSsl, smtp.GetProperty("enableSsl").GetBoolean());
+        Assert.Equal(configured, smtp.GetProperty("usernameConfigured").GetBoolean());
+        Assert.Equal(configured, smtp.GetProperty("passwordConfigured").GetBoolean());
+        Assert.Equal(configured, smtp.GetProperty("fromConfigured").GetBoolean());
+        Assert.DoesNotContain("private-user@example.test", json.GetRawText());
+        Assert.DoesNotContain("smtp-password-sentinel", json.GetRawText());
+        Assert.DoesNotContain("private-sender@example.test", json.GetRawText());
     }
 
     [Theory]
