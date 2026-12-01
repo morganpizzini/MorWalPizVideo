@@ -1,8 +1,8 @@
 # Platform email history handoff
 
-Status: implemented locally; rollout verification remains open. This is the implementation
-boundary for a read-only platform-wide email history, not a general email
-management or delivery redesign.
+Status: implemented locally; rollout verification remains open. This is the
+implementation boundary for platform-wide email history and its unrecorded
+test-send utility, not a general email management or delivery redesign.
 
 ## Outcome
 
@@ -10,6 +10,9 @@ Track emails sent by the platform on a best-effort basis, their contents and use
 information, and show them in **Platform > Email history** in the BackOffice
 SPA. All SPA requests for this feature go through BackOffice API, never
 ServerAPI or MongoDB directly.
+The history page also provides a test-send modal that uses BackOffice's
+configured SMTP service and deliberately does not create an email-history
+record. Provider and request errors are returned to the modal.
 
 The user approved 90-day retention and readable message content with security-sensitive
 links removed. The archive is not a byte-for-byte copy. The user rejected
@@ -385,6 +388,14 @@ privacy retention policy.
 - BackOffice owns the permission-gated no-store API, audited reads and index
   manifest. Shared frontend models/services and the protected SPA list/detail
   consume that API; archived content renders as text.
+- `POST /api/v1/platform/emails/test` sends user-entered recipient, subject and
+  plain-text content through the configured BackOffice email service. It
+  bypasses `EmailHistoryService`, bounds and validates fields, escapes content
+  before HTML transport, and returns SMTP rejection details without storing
+  the test message.
+- The email-history route exposes a modal backed by its router action and the
+  shared admin service transport. The form shows pending, provider-accepted,
+  validation and send-error states; acceptance is not described as delivery.
 - Focused backend and frontend tests cover authorization, redaction, expiry,
   failure preservation, navigation and inert rendering. Mongo integration was
   attempted with a disposable Mongo 8 container, but the .NET test host could
@@ -396,6 +407,12 @@ privacy retention policy.
   test failed with a connection timeout despite a successful container ping and
   was not counted as passed. Broad suites, lint and format checks are deferred
   to the downstream automatic validation procedure.
+- Follow-up validation for the test-send request contract: the endpoint test
+  exposed MVC rejecting validation metadata placed on positional-record
+  properties. The request contract now uses explicitly annotated init-only
+  properties; the focused endpoint test passed, and the complete
+  `FullyQualifiedName~EmailHistory` filter passed 7 tests with the Mongo test
+  skipped.
 - Controlled real SMTP, deployed database/index/privacy verification and
   desktop/mobile browser capture are still required before rollout. See
   [ADR-032](../architecture/adr/ADR-032-platform-email-history.md).

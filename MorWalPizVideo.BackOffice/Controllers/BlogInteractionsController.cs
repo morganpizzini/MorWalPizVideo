@@ -86,7 +86,7 @@ public sealed class BlogInteractionsController(
         var accountContract = new PublicAccountAdminDetailContract(account.Id, account.Username, account.DisplayName,
             account.IsActive, account.CreationDateTime, ToAccessContract(access), commentCount,
             reactions.LongCount(x => x.Value == BlogReactionValue.Like),
-            reactions.LongCount(x => x.Value == BlogReactionValue.Dislike));
+            reactions.LongCount(x => x.Value == BlogReactionValue.Dislike), account.Email);
         return Ok(new PublicAccountInteractionDetailContract(accountContract,
             commentItems.Select(ToAdminCommentContract).ToArray(),
             reactions.OrderByDescending(x => x.CreationDateTime)

@@ -46,6 +46,7 @@ const PUBLIC_ACCOUNTS = `${baseEndpoint}/publicaccounts`;
 const FEEDBACK = "api/v1/feedback";
 const EMAIL_HISTORY = "api/v1/platform/emails";
 const EMAIL_HISTORY_DETAIL = `${EMAIL_HISTORY}/{emailId}`;
+const EMAIL_HISTORY_TEST = `${EMAIL_HISTORY}/test`;
 const FEEDBACK_DETAIL = `${FEEDBACK}/{feedbackId}`;
 const FEEDBACK_STATUS = `${FEEDBACK_DETAIL}/status`;
 const PUBLIC_ACCOUNT_INTERACTIONS = `${baseEndpoint}/blog-interactions/accounts/{accountId}`;
@@ -233,6 +234,7 @@ export default {
   FEEDBACK,
   EMAIL_HISTORY,
   EMAIL_HISTORY_DETAIL,
+  EMAIL_HISTORY_TEST,
   FEEDBACK_DETAIL,
   FEEDBACK_STATUS,
   PUBLIC_ACCOUNT_INTERACTIONS,

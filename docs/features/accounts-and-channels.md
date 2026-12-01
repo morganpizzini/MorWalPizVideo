@@ -21,9 +21,9 @@ Recorded implemented; production governance/browser/Mongo proof remains open:
   comments, safe global directory including zero-activity accounts, and selected-
   channel detail/access/moderation/article summaries were recorded delivered.
   The global BackOffice directory includes email for users with
-  `publicaccounts.view`; channel-scoped interaction detail omits email, and
-  both DTOs omit credentials. Additive stores are blogComments, blogReactions,
-  and blogPortalAccess.
+  `publicaccounts.view`; channel-scoped interaction detail includes email for
+  users with `blog.interactions.view` or `portalaccess.manage`. Both DTOs omit
+  credentials. Additive stores are blogComments, blogReactions, and blogPortalAccess.
 - BackOffice attempts the complete shared-platform index manifest at startup.
   Index failures are logged but do not block either API's startup or traffic;
   mock mode skips initialization. This policy supersedes the earlier

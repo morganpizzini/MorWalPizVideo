@@ -118,7 +118,7 @@ export interface PublicAccountDirectoryPage {
   totalCount: number;
 }
 
-export interface PublicAccountAdminDetail extends Omit<PublicAccountDirectoryItem, "email"> {
+export interface PublicAccountAdminDetail extends PublicAccountDirectoryItem {
   portalAccess: BlogPortalAccess;
   commentCount: number;
   likeCount: number;

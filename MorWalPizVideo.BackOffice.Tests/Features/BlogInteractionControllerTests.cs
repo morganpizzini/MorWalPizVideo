@@ -32,6 +32,8 @@ public sealed class BlogInteractionControllerTests
 
         using var deniedClient = factory.CreateClientWithPermissions(AuthorizationPermissionKeys.BackofficeAccess);
         Assert.Equal(HttpStatusCode.Forbidden, (await deniedClient.GetAsync("/api/publicaccounts")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await deniedClient.GetAsync($"/api/blog-interactions/accounts/{accountId}")).StatusCode);
 
         using var directoryClient = factory.CreateClientWithPermissions(AuthorizationPermissionKeys.PublicAccountsView);
         var directoryResponse = await directoryClient.GetAsync("/api/publicaccounts?search=channel-reader");
@@ -47,9 +49,17 @@ public sealed class BlogInteractionControllerTests
         var detailResponse = await interactionClient.GetAsync($"/api/blog-interactions/accounts/{accountId}");
         Assert.Equal(HttpStatusCode.OK, detailResponse.StatusCode);
         var detailJson = await JsonDocument.ParseAsync(await detailResponse.Content.ReadAsStreamAsync());
-        Assert.False(detailJson.RootElement.GetProperty("account").TryGetProperty("email", out _));
+        var detailAccount = detailJson.RootElement.GetProperty("account");
+        Assert.Equal("channel-reader@example.test", detailAccount.GetProperty("email").GetString());
+        Assert.False(detailAccount.TryGetProperty("passwordHash", out _));
+        Assert.False(detailAccount.TryGetProperty("salt", out _));
 
         using var accessClient = factory.CreateClientWithPermissions(AuthorizationPermissionKeys.PortalAccessManage);
+        var accessDetail = await accessClient.GetAsync($"/api/blog-interactions/accounts/{accountId}");
+        Assert.Equal(HttpStatusCode.OK, accessDetail.StatusCode);
+        var accessDetailJson = await JsonDocument.ParseAsync(await accessDetail.Content.ReadAsStreamAsync());
+        Assert.Equal("channel-reader@example.test",
+            accessDetailJson.RootElement.GetProperty("account").GetProperty("email").GetString());
         var updateResponse = await accessClient.PutAsJsonAsync($"/api/blog-interactions/accounts/{accountId}/access",
             new { revision = 0, commentsBlocked = true, portalAccessRevoked = false, reason = "Spam" });
         Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);

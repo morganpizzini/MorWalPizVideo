@@ -1,4 +1,18 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace MorWalPiz.Contracts.Contracts;
+
+public sealed record SendTestEmailRequestContract
+{
+    [Required, EmailAddress, StringLength(254)]
+    public string Recipient { get; init; } = string.Empty;
+
+    [Required, StringLength(200, MinimumLength = 1)]
+    public string Subject { get; init; } = string.Empty;
+
+    [Required, StringLength(10000, MinimumLength = 1)]
+    public string Content { get; init; } = string.Empty;
+}
 
 public sealed record EmailHistorySummaryContract(
     string Id, string Recipient, string Subject, string Purpose, string SourceHost,

@@ -13,12 +13,16 @@ vi.mock('@morwalpizvideo/services', () => ({
 }));
 
 describe('public account detail', () => {
-  it('renders deferred account data and preserves existing restrictions when saving', async () => {
+  it.each([
+    { email: 'reader@example.test', expectedEmail: 'reader@example.test' },
+    { email: undefined, expectedEmail: 'Unavailable' },
+  ])('renders account data and preserves restrictions with email $email', async ({ email, expectedEmail }) => {
     const detail: PublicAccountInteractionDetail = {
       account: {
         id: 'account-1',
         username: 'reader',
         displayName: 'Reader',
+        email,
         isActive: true,
         createdAt: '2026-01-01T00:00:00Z',
         commentCount: 0,
@@ -54,6 +58,8 @@ describe('public account detail', () => {
     try {
       render(<RouterProvider router={router} />);
       expect(await screen.findByRole('heading', { name: 'Reader' })).toBeInTheDocument();
+      expect(screen.getByText(expectedEmail)).toBeInTheDocument();
+      expect(screen.getByText(new Date(detail.account.createdAt).toLocaleDateString())).toBeInTheDocument();
       expect(screen.getByLabelText('Block this account from writing comments')).toBeChecked();
       expect(screen.getByLabelText('Revoke authenticated interactions on this portal')).toBeChecked();
       expect(screen.getByLabelText('Internal reason')).toHaveValue('Existing restriction');

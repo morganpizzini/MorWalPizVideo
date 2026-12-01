@@ -13,12 +13,16 @@ failure; SMTP acceptance is not mailbox delivery. There is no outbox, resend,
 or exactly-once guarantee.
 
 ServerAPI and BackOffice write to their existing Mongo database; BackOffice
-alone exposes no-store list/detail endpoints and the admin UI. Read access
-requires `emails.history.view` or `backoffice.manageall`; access is logged
-without content or filter values. Account and newsletter credential URLs are
-replaced before persistence. Message bodies, including form responses, are
-inert text in the UI and retained for 90 days. The API independently filters
-expired records; Mongo TTL deletion is asynchronous.
+alone exposes no-store list/detail endpoints and the admin UI. The
+permission-gated `POST /api/v1/platform/emails/test` utility sends a caller-
+provided test message through BackOffice's configured email service directly;
+it deliberately bypasses history recording and does not appear in the journal.
+This does not change the recorded workflows or their best-effort semantics.
+Read access requires `emails.history.view` or `backoffice.manageall`; access
+is logged without content or filter values. Account and newsletter credential
+URLs are replaced before persistence. Message bodies, including form
+responses, are inert text in the UI and retained for 90 days. The API
+independently filters expired records; Mongo TTL deletion is asynchronous.
 
 ## Operations
 

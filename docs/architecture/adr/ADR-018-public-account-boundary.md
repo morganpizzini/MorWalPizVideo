@@ -9,9 +9,10 @@ Implemented locally; production rollout evidence remains open.
 Public self-service accounts use separate `PublicAccount` and `PublicAccountSession` MongoDB collections and a dedicated `PublicAccount` cookie authentication scheme in ServerAPI. Domain owns password hashing, normalized identity lookup, fixed session expiry, revocation, and security-version revalidation. Contracts expose only safe account summaries.
 
 The global BackOffice account directory additionally exposes account email to
-callers authorized with `publicaccounts.view`. Channel-scoped interaction
-details and public interaction DTOs do not expose that email; credentials remain
-excluded from all of these responses.
+callers authorized with `publicaccounts.view`. Channel-scoped BackOffice
+interaction details expose email to callers with `blog.interactions.view` or
+`portalaccess.manage`. Public interaction DTOs do not expose email; credentials
+remain excluded from all of these responses.
 
 Registration requires both Terms acceptance and Privacy Notice acknowledgement. The accepted legal versions and server-generated UTC timestamps are persisted on the account; clients cannot provide or override this evidence. Account and session identifiers are generated as MongoDB-compatible `ObjectId` strings so the existing BSON representation remains unchanged.
 

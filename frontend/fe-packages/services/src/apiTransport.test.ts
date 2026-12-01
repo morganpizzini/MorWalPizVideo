@@ -6,6 +6,29 @@ describe("account API unauthorized handling", () => {
     vi.unstubAllGlobals();
   });
 
+  describe("admin API provider failures", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("preserves the provider detail from a 502 response", async () => {
+      const client = createApiClient({ mode: "admin", baseUrl: "https://admin.test" });
+      vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) =>
+        Promise.resolve(String(input).includes("/api/auth/csrf")
+          ? Response.json({ token: "test-csrf" })
+          : Response.json({
+              title: "Test email could not be sent",
+              detail: "SMTP authentication failed",
+            }, { status: 502 }))
+      ));
+
+      await expect(client.post("/api/v1/platform/emails/test", {})).resolves.toMatchObject({
+        status: 502,
+        errors: ["SMTP authentication failed"],
+      });
+    });
+  });
+
   it("invokes the unauthorized handler for expired account requests", async () => {
     const unauthorized = vi.fn();
     const client = createApiClient({ mode: "account", baseUrl: "https://account.test" });

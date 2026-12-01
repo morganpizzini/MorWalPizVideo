@@ -55,8 +55,9 @@ cache helper, including when compensation cannot remove the persisted append.
 ServerAPI public accounts are a separate Domain-owned boundary backed by `PublicAccount` and `PublicAccountSession` collections. The dedicated cookie scheme revalidates the hashed session token and account security version on each authenticated request. Controllers expose only Contracts DTOs; registration, login, profile mutation, and logout require CSRF validation, while existing anonymous content and push routes remain unchanged.
 
 The BackOffice global account directory includes email only for callers with
-`publicaccounts.view`. Channel-scoped interaction details do not expose email
-and neither response includes credentials.
+`publicaccounts.view`. Channel-scoped interaction details include email for
+callers with `blog.interactions.view` or `portalaccess.manage`. Neither
+response includes credentials.
 
 ServerAPI registration now creates a pending account without a session; new
 accounts require email confirmation before login or session validation. Legacy
@@ -75,10 +76,12 @@ and the [delivery record](../feature-handoffs/workshop-password-recovery-handoff
 ## Platform email history
 
 ServerAPI and BackOffice record safe email outcomes in the Domain-owned
-`emailHistory` collection after provider calls. BackOffice owns the read-only
-management API; no public history endpoint exists. History writes are
-best-effort and never cause SMTP retries. Records may be missing, and provider
-acceptance is not delivery. See [ADR-032](adr/ADR-032-platform-email-history.md).
+`emailHistory` collection after provider calls. BackOffice owns the no-store
+history API and a permission-gated test-send endpoint that uses the configured
+SMTP service without writing to `emailHistory`; no public history or test-send
+endpoint exists. History writes are best-effort and never cause SMTP retries.
+Records may be missing, and provider acceptance is not delivery. See
+[ADR-032](adr/ADR-032-platform-email-history.md).
 
 ## Shooter Workshop boundary
 

@@ -94,6 +94,10 @@ export default function PublicAccountDetailPage() {
       <dl className="row">
         <dt className="col-sm-3">Username</dt>
         <dd className="col-sm-9">{account.username}</dd>
+        <dt className="col-sm-3">Email</dt>
+        <dd className="col-sm-9">{account.email || 'Unavailable'}</dd>
+        <dt className="col-sm-3">Registered</dt>
+        <dd className="col-sm-9">{new Date(account.createdAt).toLocaleDateString()}</dd>
         <dt className="col-sm-3">Account status</dt>
         <dd className="col-sm-9">{account.isActive ? 'Active' : 'Inactive'}</dd>
         <dt className="col-sm-3">Interactions on this channel</dt>

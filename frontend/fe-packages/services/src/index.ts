@@ -424,4 +424,4 @@ export type {
   PushOptInOptions,
   PushOptInResult,
 } from "./pushNotifications";
-export { getEmailHistory, getEmailHistoryPage } from "./emailHistoryService";
+export { getEmailHistory, getEmailHistoryPage, sendTestEmail } from "./emailHistoryService";

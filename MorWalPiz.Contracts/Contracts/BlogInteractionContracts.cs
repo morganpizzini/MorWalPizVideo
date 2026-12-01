@@ -41,7 +41,8 @@ public sealed record PublicAccountDirectoryPageContract(
     IReadOnlyList<PublicAccountDirectoryItemContract> Items, int Page, int PageSize, long TotalCount);
 public sealed record PublicAccountAdminDetailContract(
     string Id, string Username, string DisplayName, bool IsActive, DateTime CreatedAt,
-    BlogPortalAccessContract PortalAccess, long CommentCount, long LikeCount, long DislikeCount);
+    BlogPortalAccessContract PortalAccess, long CommentCount, long LikeCount, long DislikeCount,
+    string? Email = null);
 public sealed record BlogReactionAdminContract(string PostId, string Slug, BlogReactionValue Value, DateTime CreatedAt);
 public sealed record BlogArticleInteractionsContract(
     string PostId, string Slug, string Title, bool Published, long Likes, long Dislikes, long Comments);

@@ -1,3 +1,9 @@
+export interface SendTestEmailRequest {
+  recipient: string;
+  subject: string;
+  content: string;
+}
+
 export interface EmailHistorySummary {
   id: string;
   recipient: string;

@@ -2,10 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Mail;
 using System.Text;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MorWalPiz.Contracts.Contracts;
+using MorWalPizVideo.BackOffice.Controllers;
 using MorWalPizVideo.BackOffice.Tests.Infrastructure;
+using MorWalPizVideo.Domain;
 using MorWalPizVideo.Domain.EmailHistory;
 using MorWalPizVideo.Domain.Scenarios;
 using MorWalPizVideo.Models.Constraints;
@@ -81,10 +85,96 @@ public sealed class EmailHistoryTests
         Assert.DoesNotContain("�", item.Body);
         Assert.Null(await repository.GetAsync(item.Id, item.ExpiresAtUtc, CancellationToken.None));
     }
+
+    [Fact]
+    public async Task Test_send_returns_smtp_failure_details_without_recording_the_message()
+    {
+        var smtpFailure = new SmtpException(SmtpStatusCode.GeneralFailure, "SMTP authentication failed");
+        var controller = new EmailHistoryController(
+            new EmailHistoryMockRepository(new PrimaryScenario()),
+            new FailingNewsletterEmailService(smtpFailure),
+            TimeProvider.System,
+            NullLogger<EmailHistoryController>.Instance);
+
+        var result = await controller.SendTest(
+            new SendTestEmailRequestContract
+            {
+                Recipient = "recipient@example.test",
+                Subject = "Test subject",
+                Content = "Test content"
+            },
+            CancellationToken.None);
+
+        var response = Assert.IsType<ObjectResult>(result);
+        Assert.Equal((int)HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal(smtpFailure.Message, Assert.IsType<ProblemDetails>(response.Value).Detail);
+    }
+
+    private sealed class FailingNewsletterEmailService(SmtpException failure) : INewsletterEmailService
+    {
+        public Task<NewsletterSendResult> SendAsync(
+            string recipient,
+            string subject,
+            string htmlBody,
+            string providerKey,
+            CancellationToken cancellationToken = default) =>
+            Task.FromException<NewsletterSendResult>(failure);
+    }
 }
 
 public sealed class EmailHistoryEndpointTests(BackOfficeWebApplicationFactory factory) : IClassFixture<BackOfficeWebApplicationFactory>
 {
+    [Fact]
+    public async Task Test_send_uses_configured_email_service_without_recording_history()
+    {
+        var recipient = $"test-{Guid.NewGuid():N}@example.test";
+        using var viewer = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            HandleCookies = true,
+            AllowAutoRedirect = false
+        });
+        viewer.DefaultRequestHeaders.Add("X-Test-Permissions", AuthorizationPermissionKeys.EmailsHistoryView);
+        var emailService = factory.Services.GetRequiredService<SmtpMockService>();
+        Assert.IsType<SmtpMockService>(factory.Services.GetRequiredService<INewsletterEmailService>());
+        emailService.Clear();
+        var csrf = await viewer.GetFromJsonAsync<CsrfTokenResponse>("/api/auth/csrf");
+        viewer.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
+
+        var response = await viewer.PostAsJsonAsync("/api/v1/platform/emails/test",
+            new SendTestEmailRequestContract
+            {
+                Recipient = recipient,
+                Subject = "Test subject",
+                Content = "<script>plain text</script>"
+            });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var message = Assert.Single(emailService.Messages, item => item.Recipient == recipient);
+        Assert.Contains("&lt;script&gt;plain text&lt;/script&gt;", message.HtmlBody);
+        using var scope = factory.Services.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IEmailHistoryRepository>();
+        Assert.Empty(await repository.ListAsync(new(null, null, null, null), 1, 20, DateTime.UtcNow, CancellationToken.None));
+
+        using var denied = factory.CreateClientWithPermissions(AuthorizationPermissionKeys.FeedbackView);
+        Assert.Equal(HttpStatusCode.Forbidden, (await denied.PostAsJsonAsync("/api/v1/platform/emails/test",
+            new SendTestEmailRequestContract
+            {
+                Recipient = recipient,
+                Subject = "Test subject",
+                Content = "Content"
+            })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.PostAsJsonAsync("/api/v1/platform/emails/test",
+            new SendTestEmailRequestContract
+            {
+                Recipient = "not-an-email",
+                Subject = "Test subject",
+                Content = "Content"
+            })).StatusCode);
+    }
+
+    private sealed record CsrfTokenResponse(string Token);
+
     [Fact]
     public async Task Dedicated_permission_controls_reads_and_responses_are_not_cached()
     {

@@ -89,7 +89,7 @@ function problemDetailsMessage(payload: unknown): string | null {
   );
 }
 
-async function readAdminBadRequest(response: Response) {
+async function readAdminFailure(response: Response) {
   const rawBody = await response.text();
   let payload: unknown;
   if (rawBody.trim()) {
@@ -1139,7 +1139,7 @@ export function createApiClient({
           switch (response.status) {
             case 400: {
               if (mode === "admin") {
-                return readAdminBadRequest(response);
+                return readAdminFailure(response);
               }
               const parsedResponse = await response.json();
               const problemMessage = problemDetailsMessage(parsedResponse);
@@ -1256,6 +1256,11 @@ export function createApiClient({
                 if (rawResponse.trim()) errorMessages.push(rawResponse.trim());
               }
               return { errors: errorMessages, status: response.status };
+            }
+            case 502: {
+              if (mode === "admin") return readAdminFailure(response);
+              errorMessages.push("An unexpected error occurred");
+              break;
             }
             case 503: {
               const rawResponse = await response.text();

@@ -1,8 +1,10 @@
 using System.Security.Claims;
+using System.Net.Mail;
 using Microsoft.AspNetCore.Mvc;
 using MorWalPiz.Contracts.Contracts;
 using MorWalPizVideo.BackOffice.Authorization;
 using MorWalPizVideo.Domain.EmailHistory;
+using MorWalPizVideo.Domain;
 using MorWalPizVideo.Models.Constraints;
 
 namespace MorWalPizVideo.BackOffice.Controllers;
@@ -11,7 +13,11 @@ namespace MorWalPizVideo.BackOffice.Controllers;
 [Route("api/v1/platform/emails")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [AllowUser("perm:" + AuthorizationPermissionKeys.EmailsHistoryView)]
-public sealed class EmailHistoryController(IEmailHistoryRepository repository, TimeProvider timeProvider, ILogger<EmailHistoryController> logger) : ControllerBase
+public sealed class EmailHistoryController(
+    IEmailHistoryRepository repository,
+    INewsletterEmailService emailService,
+    TimeProvider timeProvider,
+    ILogger<EmailHistoryController> logger) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<EmailHistoryPageContract>> List(
@@ -36,6 +42,34 @@ public sealed class EmailHistoryController(IEmailHistoryRepository repository, T
         return Ok(new EmailHistoryPageContract(items.Select(item => new EmailHistorySummaryContract(
             item.Id, item.Recipient, item.Subject, item.Purpose, item.SourceHost, item.Status,
             item.AttemptedAtUtc, item.CompletedAtUtc)).ToArray(), page, pageSize, total));
+    }
+
+    [HttpPost("test")]
+    public async Task<IActionResult> SendTest(
+        [FromBody] SendTestEmailRequestContract request,
+        CancellationToken cancellationToken)
+    {
+        if (request.Subject.Contains('\r') || request.Subject.Contains('\n'))
+            return BadRequest("Subject must be a single line.");
+
+        try
+        {
+            var htmlBody = $"<pre>{System.Net.WebUtility.HtmlEncode(request.Content)}</pre>";
+            await emailService.SendAsync(request.Recipient, request.Subject, htmlBody,
+                $"test-{Guid.NewGuid():N}", cancellationToken);
+            return NoContent();
+        }
+        catch (SmtpException exception)
+        {
+            logger.LogWarning("Configured SMTP failed to accept a test email with status {SmtpStatusCode}",
+                exception.StatusCode);
+            return StatusCode(StatusCodes.Status502BadGateway, new ProblemDetails
+            {
+                Status = StatusCodes.Status502BadGateway,
+                Title = "Test email could not be sent",
+                Detail = exception.Message
+            });
+        }
     }
 
     [HttpGet("{id}")]

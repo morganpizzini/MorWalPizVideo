@@ -458,4 +458,9 @@ export type {
   AnalyzeInsightCommentsRequest,
   AnalyzeInsightCommentsResponse,
 } from "./insights";
-export type { EmailHistorySummary, EmailHistoryPage, EmailHistoryDetail } from "./emailHistory";
+export type {
+  SendTestEmailRequest,
+  EmailHistorySummary,
+  EmailHistoryPage,
+  EmailHistoryDetail,
+} from "./emailHistory";
