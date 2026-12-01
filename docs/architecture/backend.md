@@ -79,7 +79,10 @@ ServerAPI and BackOffice record safe email outcomes in the Domain-owned
 `emailHistory` collection after provider calls. BackOffice owns the no-store
 history API and a permission-gated test-send endpoint that uses the configured
 SMTP service without writing to `emailHistory`; no public history or test-send
-endpoint exists. History writes are best-effort and never cause SMTP retries.
+endpoint exists. BackOffice uses the Workshop `PublicAccount:Mail:Smtp`
+settings when present, otherwise its legacy `Newsletter:Smtp` settings;
+the same selection applies to its newsletter and form emails. ServerAPI
+newsletter configuration remains separate. History writes are best-effort and never cause SMTP retries.
 Records may be missing, and provider acceptance is not delivery. See
 [ADR-032](adr/ADR-032-platform-email-history.md).
 

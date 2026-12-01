@@ -46,7 +46,11 @@ builder.Logging.AddProvider(new DiagnosticsLoggerProvider(diagnosticsProblemStor
 var featureFlags = builder.Configuration.GetSection("FeatureManagement");
 builder.Services.AddFeatureManagement()
     .UseDisabledFeaturesHandler(new DisabledFeaturesHandler());
-builder.Services.Configure<NewsletterSmtpOptions>(builder.Configuration.GetSection("Newsletter:Smtp"));
+builder.Services.Configure<NewsletterSmtpOptions>(options =>
+{
+    var sharedSmtp = builder.Configuration.GetSection("PublicAccount:Mail:Smtp");
+    (sharedSmtp.Exists() ? sharedSmtp : builder.Configuration.GetSection("Newsletter:Smtp")).Bind(options);
+});
 
 var enableHangFire = builder.Configuration.IsFeatureEnabled(MyFeatureFlags.EnableHangFire);
 var enableSwagger = builder.Configuration.IsFeatureEnabled(MyFeatureFlags.EnableSwagger);

@@ -393,6 +393,15 @@ privacy retention policy.
   bypasses `EmailHistoryService`, bounds and validates fields, escapes content
   before HTML transport, and returns SMTP rejection details without storing
   the test message.
+- BackOffice SMTP selects `PublicAccount:Mail:Smtp` when that section exists,
+  sharing Workshop's Key Vault settings for test, newsletter and form emails.
+  If absent, the legacy `Newsletter:Smtp` section remains supported; partial
+  shared settings are not combined with legacy credentials. BackOffice must
+  have access to the shared configuration provider and complete SMTP settings.
+  Release build of `MorWalPizVideo.BackOffice.Tests` passed with existing package
+  warnings; the `FullyQualifiedName~EmailHistory` test filter passed 10 tests
+  and skipped one Mongo test. This validates configuration binding with test
+  values, not deployed Key Vault access or actual SMTP delivery.
 - The email-history route exposes a modal backed by its router action and the
   shared admin service transport. The form shows pending, provider-accepted,
   validation and send-error states; acceptance is not described as delivery.

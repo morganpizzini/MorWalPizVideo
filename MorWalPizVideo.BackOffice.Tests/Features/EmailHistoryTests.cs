@@ -2,10 +2,13 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Mail;
 using System.Text;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using MorWalPiz.Contracts.Contracts;
 using MorWalPizVideo.BackOffice.Controllers;
 using MorWalPizVideo.BackOffice.Tests.Infrastructure;
@@ -124,6 +127,45 @@ public sealed class EmailHistoryTests
 
 public sealed class EmailHistoryEndpointTests(BackOfficeWebApplicationFactory factory) : IClassFixture<BackOfficeWebApplicationFactory>
 {
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void Smtp_settings_use_shared_section_when_present_without_mixing_with_legacy_settings(
+        bool configureShared, bool configureSharedFrom)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["Newsletter:Smtp:Host"] = "legacy.example.test",
+            ["Newsletter:Smtp:Port"] = "2525",
+            ["Newsletter:Smtp:EnableSsl"] = "false",
+            ["Newsletter:Smtp:Username"] = "legacy-user",
+            ["Newsletter:Smtp:Password"] = "legacy-password",
+            ["Newsletter:Smtp:From"] = "legacy@example.test"
+        };
+        if (configureShared)
+        {
+            values["PublicAccount:Mail:Smtp:Host"] = "shared.example.test";
+            values["PublicAccount:Mail:Smtp:Port"] = "587";
+            values["PublicAccount:Mail:Smtp:EnableSsl"] = "true";
+            values["PublicAccount:Mail:Smtp:Username"] = "shared-user";
+            values["PublicAccount:Mail:Smtp:Password"] = "shared-password";
+            if (configureSharedFrom)
+                values["PublicAccount:Mail:Smtp:From"] = "shared@example.test";
+        }
+
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration(
+            (_, configuration) => configuration.AddInMemoryCollection(values)));
+        var smtp = host.Services.GetRequiredService<IOptions<NewsletterSmtpOptions>>().Value;
+
+        Assert.Equal(configureShared ? "shared.example.test" : "legacy.example.test", smtp.Host);
+        Assert.Equal(configureShared ? 587 : 2525, smtp.Port);
+        Assert.Equal(configureShared, smtp.EnableSsl);
+        Assert.Equal(configureShared ? "shared-user" : "legacy-user", smtp.Username);
+        Assert.Equal(configureShared ? "shared-password" : "legacy-password", smtp.Password);
+        Assert.Equal(configureShared ? (configureSharedFrom ? "shared@example.test" : "") : "legacy@example.test", smtp.From);
+    }
+
     [Fact]
     public async Task Test_send_uses_configured_email_service_without_recording_history()
     {
