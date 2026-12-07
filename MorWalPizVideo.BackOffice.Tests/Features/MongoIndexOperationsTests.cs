@@ -106,6 +106,24 @@ public sealed class MongoIndexOperationsTests
     }
 
     [Fact]
+    public void Feedback_owner_listing_has_an_additive_reporter_query_index()
+    {
+        var index = MongoIndexOperationsService.Manifest
+            .Single(item => item.Key == "feedback.reporter_application_created_desc");
+
+        Assert.Equal("feedback", index.Collection);
+        Assert.Equal("ix_feedback_reporter_application_creationdatetime_desc", index.Name);
+        Assert.Equal(new BsonDocument
+        {
+            { "reporterAccountId", 1 },
+            { "application", 1 },
+            { "creationDateTime", -1 },
+            { "_id", -1 }
+        }, index.Keys);
+        Assert.False(index.Unique);
+    }
+
+    [Fact]
     public void Workshop_feature_manifest_is_included_in_the_central_operations_manifest()
     {
         Assert.All(WorkshopMongoIndexes.Manifest, index =>

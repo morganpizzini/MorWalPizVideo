@@ -1,6 +1,9 @@
 export type TravelPlaceType = "Lodging" | "Food";
 export type TravelTipType = "Improve" | "Bring" | "GoodToKnow" | "Positive";
 export type TravelIntentionRole = "Drive" | "Ride" | "Either";
+// These enums use their default numeric values in the BackOffice API JSON contract.
+export type TravelReportTargetKind = 0 | 1 | 2 | 3 | 4 | 5;
+export type TravelReportReviewStatus = 0 | 1 | 2;
 
 export interface TravelRange {
   id: string;
@@ -50,4 +53,21 @@ export interface TravelDashboard {
   matchCount: number;
   intentionCount: number;
   nextIntention?: TravelIntention;
+}
+
+export interface TravelReport {
+  id: string;
+  targetKind: TravelReportTargetKind;
+  targetId: string;
+  reason: string;
+  createdAt: string;
+  reviewStatus: TravelReportReviewStatus;
+  revision: number;
+}
+
+export interface TravelReportPage {
+  items: TravelReport[];
+  page: number;
+  pageSize: number;
+  total: number;
 }

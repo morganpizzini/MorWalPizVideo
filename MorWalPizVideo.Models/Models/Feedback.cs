@@ -47,6 +47,8 @@ public sealed record Feedback : BaseEntity
     public FeedbackStatus Status { get; init; } = FeedbackStatus.New;
     [BsonElement("revision")]
     public long Revision { get; init; } = 1;
+    [BsonElement("seenRevision")]
+    public long? SeenRevision { get; init; }
     [BsonElement("expiresAtUtc")]
     public DateTime ExpiresAtUtc { get; init; }
     [BsonElement("updatedAtUtc")]

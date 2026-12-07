@@ -3,6 +3,9 @@ import type {
   FeedbackReceipt,
   FeedbackStatus,
   FeedbackItem,
+  FeedbackUnreadSummary,
+  WorkshopFeedbackPage,
+  AcknowledgeFeedbackSeenRequest,
   SubmitFeedbackRequest,
   UpdateFeedbackStatusRequest,
 } from "@morwalpizvideo/models";
@@ -23,6 +26,32 @@ export async function submitFeedback(request: SubmitFeedbackRequest): Promise<Fe
     throw new Error("The feedback receipt was invalid");
   }
   return response as FeedbackReceipt;
+}
+
+export function getMyFeedbackPage(page = 1, pageSize = 10): Promise<WorkshopFeedbackPage> {
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  return accountApiService.get(
+    `${frontendEndpoints.PUBLIC_FEEDBACK_MINE}?${query.toString()}`,
+    undefined,
+    "",
+    false,
+    "no-store",
+  ).then(requireSuccessfulResponse) as Promise<WorkshopFeedbackPage>;
+}
+
+export function getMyFeedbackUnreadSummary(): Promise<FeedbackUnreadSummary> {
+  return accountApiService.get(
+    frontendEndpoints.PUBLIC_FEEDBACK_UNREAD_SUMMARY,
+    undefined,
+    "",
+    false,
+    "no-store",
+  ).then(requireSuccessfulResponse) as Promise<FeedbackUnreadSummary>;
+}
+
+export function acknowledgeMyFeedbackSeen(request: AcknowledgeFeedbackSeenRequest): Promise<void> {
+  return accountApiService.post(frontendEndpoints.PUBLIC_FEEDBACK_SEEN, request)
+    .then(requireSuccessfulResponse) as Promise<void>;
 }
 
 export function getFeedbackPage(

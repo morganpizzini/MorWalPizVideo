@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useFetcher, useLocation, useNavigate } from "react-router";
-import { markWorkshopCapabilityGuideSeen, requestPublicEmailConfirmation, getPublicAccountMailErrorMessage } from "@morwalpizvideo/services";
+import {
+  getMyFeedbackUnreadSummary,
+  getPublicAccountMailErrorMessage,
+  markWorkshopCapabilityGuideSeen,
+  requestPublicEmailConfirmation,
+} from "@morwalpizvideo/services";
 import { useToast } from "@morwalpiz/layout/notifications";
 import { useWorkshopAuth } from "../auth/AuthProvider";
 import { LoadingState } from "../components/States";
@@ -19,7 +24,7 @@ const navigation = [
   ["Recordings", "/sessions/shooting"], ["History", "/history"],
 ] as const;
 
-type HeaderIcon = "globe" | "download" | "logout";
+type HeaderIcon = "account" | "globe" | "download" | "logout";
 
 export interface WorkshopShellContext {
   offline: {
@@ -34,6 +39,9 @@ export interface WorkshopShellContext {
 }
 
 function HeaderIcon({ name }: { name: HeaderIcon }) {
+  if (name === "account") {
+    return <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8" r="3.25" /><path d="M4.5 20c1.2-3.7 3.7-5.6 7.5-5.6s6.3 1.9 7.5 5.6" /></svg>;
+  }
   if (name === "globe") {
     return <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="8.5" /><path d="M3.8 12h16.4M12 3.5c2.2 2.3 3.3 5.1 3.3 8.5s-1.1 6.2-3.3 8.5c-2.2-2.3-3.3-5.1-3.3-8.5S9.8 5.8 12 3.5Z" /></svg>;
   }
@@ -54,6 +62,8 @@ export default function AppShell() {
   const [wizardError, setWizardError] = useState<string | null>(null);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [unreadFeedbackCount, setUnreadFeedbackCount] = useState<number | null>(null);
+  const [feedbackUnreadUnavailable, setFeedbackUnreadUnavailable] = useState(false);
   const [offlineState, setOfflineState] = useState({ pending: 0, blocked: 0, preparedAt: null as string | null, storagePersisted: false, commands: [] as Awaited<ReturnType<typeof getOfflineState>>["commands"] });
   const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
   const effectivelyOffline = offline || !browserOnline;
@@ -115,6 +125,52 @@ export default function AppShell() {
     refreshOfflineState();
     return subscribeToOfflineChanges(refreshOfflineState);
   }, [session.account?.id]);
+  useEffect(() => {
+    setUnreadFeedbackCount(null);
+    setFeedbackUnreadUnavailable(false);
+    if (loading || !session.authenticated || !session.account?.id) return;
+    if (effectivelyOffline) {
+      setFeedbackUnreadUnavailable(true);
+      return;
+    }
+
+    let active = true;
+    let generation = 0;
+    const refreshFeedbackUnread = () => {
+      const currentGeneration = ++generation;
+      void getMyFeedbackUnreadSummary().then(summary => {
+        if (!Number.isSafeInteger(summary.unreadCount) || summary.unreadCount < 0) {
+          throw new Error("The feedback unread summary was invalid.");
+        }
+        if (active && currentGeneration === generation) {
+          setUnreadFeedbackCount(summary.unreadCount);
+          setFeedbackUnreadUnavailable(false);
+        }
+      }).catch(() => {
+        if (active && currentGeneration === generation) {
+          setUnreadFeedbackCount(null);
+          setFeedbackUnreadUnavailable(true);
+        }
+      });
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") refreshFeedbackUnread();
+    };
+
+    refreshFeedbackUnread();
+    window.addEventListener("focus", refreshFeedbackUnread);
+    window.addEventListener("online", refreshFeedbackUnread);
+    window.addEventListener("workshop-feedback-seen", refreshFeedbackUnread);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      active = false;
+      generation++;
+      window.removeEventListener("focus", refreshFeedbackUnread);
+      window.removeEventListener("online", refreshFeedbackUnread);
+      window.removeEventListener("workshop-feedback-seen", refreshFeedbackUnread);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [effectivelyOffline, loading, session.account?.id, session.authenticated]);
   useEffect(() => {
     if (offlineFetcher.state !== "idle" || activeOfflineIntent.current !== "prepare" ||
         !offlineFetcher.data || offlineFetcher.data === preparationDataBeforeSubmit.current) return;
@@ -214,6 +270,14 @@ export default function AppShell() {
     !!offlineFetcher.data &&
     "authRequired" in offlineFetcher.data &&
     offlineFetcher.data.authRequired;
+  const accountLabel = session.account?.displayName ?? session.account?.username ?? t("Account");
+  const unreadFeedbackLabel = unreadFeedbackCount && unreadFeedbackCount > 0
+    ? unreadFeedbackCount === 1
+      ? t("You have one feedback update to review.")
+      : t("You have {count} feedback updates to review.", { count: unreadFeedbackCount })
+    : feedbackUnreadUnavailable
+      ? t("Feedback updates unavailable")
+      : "";
   return (
     <div className="workshop-shell">
       <header className="workshop-header">
@@ -230,7 +294,21 @@ export default function AppShell() {
                 "Your appearance choice will last only for this visit because browser storage is unavailable.",
               )}
             />
-            <NavLink className="header-account-link" to="/account/profile">{session.account?.displayName ?? session.account?.username ?? t("Account")}</NavLink>
+            <NavLink
+              className="header-account-link"
+              to="/account/profile"
+              aria-label={unreadFeedbackLabel ? `${accountLabel}. ${unreadFeedbackLabel}` : accountLabel}
+              title={unreadFeedbackLabel || accountLabel}
+            >
+              <span className="header-account-icon">
+                <HeaderIcon name="account" />
+                {unreadFeedbackCount !== null && unreadFeedbackCount > 0 && (
+                  <span className="header-account-notification" aria-hidden="true" />
+                )}
+              </span>
+              <span className="header-account-name">{accountLabel}</span>
+              {unreadFeedbackLabel && <span className="visually-hidden">{unreadFeedbackLabel}</span>}
+            </NavLink>
             <button type="button" className="button button-quiet header-guide-button" onClick={() => { setWizardError(null); setWizardOpen(true); }}>
               {t("Guide")}
             </button>

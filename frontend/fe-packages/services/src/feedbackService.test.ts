@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   accountPost: vi.fn(),
+  accountGet: vi.fn(),
   adminGet: vi.fn(),
   adminPatch: vi.fn(),
   adminDelete: vi.fn(),
@@ -11,7 +12,7 @@ vi.mock("./apiTransport", async () => {
   const actual = await vi.importActual<typeof import("./apiTransport")>("./apiTransport");
   return {
     ...actual,
-    accountApiService: { post: mocks.accountPost },
+    accountApiService: { get: mocks.accountGet, post: mocks.accountPost },
     adminApiService: {
       get: mocks.adminGet,
       patch: mocks.adminPatch,
@@ -20,7 +21,16 @@ vi.mock("./apiTransport", async () => {
   };
 });
 
-import { deleteFeedback, getFeedback, getFeedbackPage, submitFeedback, updateFeedbackStatus } from "./feedbackService";
+import {
+  acknowledgeMyFeedbackSeen,
+  deleteFeedback,
+  getFeedback,
+  getFeedbackPage,
+  getMyFeedbackPage,
+  getMyFeedbackUnreadSummary,
+  submitFeedback,
+  updateFeedbackStatus,
+} from "./feedbackService";
 
 describe("feedback transport", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -35,6 +45,44 @@ describe("feedback transport", () => {
 
     mocks.accountPost.mockResolvedValue({ id: "f1", authenticated: false });
     await expect(submitFeedback({} as never)).rejects.toThrow("receipt was invalid");
+  });
+
+  it("loads the signed-in user's no-store feedback and unread summary", async () => {
+    mocks.accountGet
+      .mockResolvedValueOnce({ items: [], page: 1, pageSize: 10, total: 0 })
+      .mockResolvedValueOnce({ unreadCount: 2 });
+
+    await expect(getMyFeedbackPage()).resolves.toMatchObject({ items: [], total: 0 });
+    await expect(getMyFeedbackUnreadSummary()).resolves.toEqual({ unreadCount: 2 });
+    expect(mocks.accountGet).toHaveBeenNthCalledWith(
+      1,
+      "api/v1/feedback/mine?page=1&pageSize=10",
+      undefined,
+      "",
+      false,
+      "no-store",
+    );
+    expect(mocks.accountGet).toHaveBeenNthCalledWith(
+      2,
+      "api/v1/feedback/mine/unread-summary",
+      undefined,
+      "",
+      false,
+      "no-store",
+    );
+  });
+
+  it("sends only the displayed revisions for acknowledgement", async () => {
+    const request = { items: [{ id: "feedback-1", displayedRevision: 3 }] };
+    mocks.accountPost.mockResolvedValue(undefined);
+
+    await expect(acknowledgeMyFeedbackSeen(request)).resolves.toBeUndefined();
+    expect(mocks.accountPost).toHaveBeenCalledWith("api/v1/feedback/mine/seen", request);
+  });
+
+  it("rejects unsuccessful account feedback responses", async () => {
+    mocks.accountGet.mockResolvedValue({ status: 500, errors: ["failed"] });
+    await expect(getMyFeedbackUnreadSummary()).rejects.toThrow("failed");
   });
 
   it.each([

@@ -16,6 +16,10 @@ export type {
   TravelMatch,
   TravelIntention,
   TravelDashboard,
+  TravelReportTargetKind,
+  TravelReportReviewStatus,
+  TravelReport,
+  TravelReportPage,
 } from "./travel";
 export type {
   QuickActionEntry,
@@ -166,6 +170,11 @@ export type {
   FeedbackReceipt,
   FeedbackItem,
   FeedbackPage,
+  WorkshopFeedbackStatusItem,
+  WorkshopFeedbackPage,
+  FeedbackUnreadSummary,
+  FeedbackSeenRevision,
+  AcknowledgeFeedbackSeenRequest,
   UpdateFeedbackStatusRequest,
 } from "./feedback";
 export type {

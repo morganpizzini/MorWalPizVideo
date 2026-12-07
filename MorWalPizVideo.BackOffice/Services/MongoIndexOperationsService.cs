@@ -318,6 +318,11 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             Name: "ix_feedback_status_application_creationdatetime_desc",
             Keys: new BsonDocument { { "status", 1 }, { "application", 1 }, { "creationDateTime", -1 }, { "_id", -1 } }),
         new(
+            Key: "feedback.reporter_application_created_desc",
+            Collection: DbCollections.Feedback,
+            Name: "ix_feedback_reporter_application_creationdatetime_desc",
+            Keys: new BsonDocument { { "reporterAccountId", 1 }, { "application", 1 }, { "creationDateTime", -1 }, { "_id", -1 } }),
+        new(
             Key: "feedback.expiresat.ttl",
             Collection: DbCollections.Feedback,
             Name: "ix_feedback_expiresat_ttl",

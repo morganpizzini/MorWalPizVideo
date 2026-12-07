@@ -57,6 +57,9 @@ const PUBLIC_ACCOUNT_CONFIRM_REQUEST = "api/v1/account/email-confirmation-reques
 const PUBLIC_ACCOUNT_CONFIRM = "api/v1/account/email-confirmations";
 const TRAVEL = "api/v1/travel";
 const PUBLIC_FEEDBACK = "api/v1/feedback";
+const PUBLIC_FEEDBACK_MINE = `${PUBLIC_FEEDBACK}/mine`;
+const PUBLIC_FEEDBACK_UNREAD_SUMMARY = `${PUBLIC_FEEDBACK_MINE}/unread-summary`;
+const PUBLIC_FEEDBACK_SEEN = `${PUBLIC_FEEDBACK_MINE}/seen`;
 const PUBLIC_BLOG_INTERACTIONS = `${baseEndpoint}/blog/{slug}/interactions`;
 
 // Account-owned Shooter Workshop API. Keep these paths isolated from the
@@ -154,6 +157,9 @@ export default {
   PUBLIC_ACCOUNT_PROFILE,
   PUBLIC_ACCOUNT_CONTACTS,
   PUBLIC_FEEDBACK,
+  PUBLIC_FEEDBACK_MINE,
+  PUBLIC_FEEDBACK_UNREAD_SUMMARY,
+  PUBLIC_FEEDBACK_SEEN,
   PUBLIC_BLOG_INTERACTIONS,
   WORKSHOP,
   WORKSHOP_FIREARMS,

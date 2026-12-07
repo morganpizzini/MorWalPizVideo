@@ -69,6 +69,7 @@ public sealed class FeedbackService(
             Online = request.Online,
             ReporterAccountId = accountId,
             ReporterUsername = username,
+            SeenRevision = 1,
             CreationDateTime = now,
             UpdatedAtUtc = now,
             ExpiresAtUtc = now.AddDays(90)
@@ -95,6 +96,17 @@ public sealed class FeedbackService(
         repository.ListAsync(status, application, page, pageSize, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
     public Task<long> CountAsync(FeedbackStatus? status, string? application, CancellationToken cancellationToken = default) =>
         repository.CountAsync(status, application, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+    public Task<IReadOnlyList<FeedbackModel>> ListForReporterAsync(
+        string reporterAccountId, int page, int pageSize, CancellationToken cancellationToken = default) =>
+        repository.ListForReporterAsync(reporterAccountId, page, pageSize, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+    public Task<long> CountForReporterAsync(string reporterAccountId, CancellationToken cancellationToken = default) =>
+        repository.CountForReporterAsync(reporterAccountId, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+    public Task<long> CountUnreadForReporterAsync(string reporterAccountId, CancellationToken cancellationToken = default) =>
+        repository.CountUnreadForReporterAsync(reporterAccountId, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+    public Task<bool> AcknowledgeSeenRevisionAsync(
+        string id, string reporterAccountId, long displayedRevision, CancellationToken cancellationToken = default) =>
+        repository.AcknowledgeSeenRevisionAsync(
+            id, reporterAccountId, displayedRevision, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
     public Task<bool> UpdateStatusAsync(string id, FeedbackStatus status, long revision, ClaimsPrincipal principal, CancellationToken cancellationToken = default)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;

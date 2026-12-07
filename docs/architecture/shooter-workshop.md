@@ -96,6 +96,32 @@ and atomic, and profile updates use targeted fields so concurrent profile change
 cannot erase the marker. The marker is presentation state only and is not an
 authorization or domain-setup signal.
 
+## Workshop feedback status
+
+The existing global feedback intake associates authenticated Workshop
+submissions with the server-validated public-account identity. The authenticated
+account profile lists only that account's unexpired Workshop reports, including
+their current status and update time. ServerAPI derives ownership from the
+session for `GET /api/v1/feedback/mine`; callers cannot select another account.
+The response is private and no-store and omits diagnostic metadata and
+administrator identity.
+
+The shell loads an unread count and shows an accessible red notification dot on
+the account link when a report has a status revision newer than its seen
+revision. The profile acknowledges only report revisions observed in visible
+rows while the document is visible. The server checks ownership, application,
+expiry and that the displayed revision exists before monotonically advancing
+the seen revision. A successful acknowledgement triggers a fresh unread-count
+request; failed requests retain the indicator and expose a retry. The summary
+is also refreshed on shell entry, focus and reconnection. There is no push
+delivery or service-worker caching of these private responses. New reports
+initialize as seen; legacy records without the field treat revision 1 as seen.
+
+The language selector remains backed by the existing culture provider and
+supported-language list. It is now a styled, keyboard-operable menu button
+rather than a native select overlay, and remains usable on account and
+authentication pages.
+
 The shooting-session workflow now accepts recipe quantities rather than browser-authored
 batch or allocation IDs. ServerAPI resolves each recipe quantity into deterministic
 oldest-production-date-first batch facts before appending the immutable operation. New

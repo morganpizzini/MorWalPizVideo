@@ -59,8 +59,12 @@ export {
   getPublicAccountMailErrorMessage,
 } from "./publicAccountService";
 export { travelService } from "./travelService";
+export { getTravelReportPage } from "./travelReportsService";
 export {
   submitFeedback,
+  getMyFeedbackPage,
+  getMyFeedbackUnreadSummary,
+  acknowledgeMyFeedbackSeen,
   getFeedbackPage,
   getFeedback,
   updateFeedbackStatus,

@@ -38,6 +38,10 @@ namespace MorWalPizVideo.Server.Services.Interfaces
         Task<Feedback> AddAsync(Feedback feedback, CancellationToken cancellationToken = default);
         Task<IReadOnlyList<Feedback>> ListAsync(FeedbackStatus? status, string? application, int page, int pageSize, DateTime now, CancellationToken cancellationToken = default);
         Task<long> CountAsync(FeedbackStatus? status, string? application, DateTime now, CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<Feedback>> ListForReporterAsync(string reporterAccountId, int page, int pageSize, DateTime now, CancellationToken cancellationToken = default);
+        Task<long> CountForReporterAsync(string reporterAccountId, DateTime now, CancellationToken cancellationToken = default);
+        Task<long> CountUnreadForReporterAsync(string reporterAccountId, DateTime now, CancellationToken cancellationToken = default);
+        Task<bool> AcknowledgeSeenRevisionAsync(string id, string reporterAccountId, long displayedRevision, DateTime now, CancellationToken cancellationToken = default);
         Task<bool> UpdateStatusAsync(string id, FeedbackStatus status, long expectedRevision, DateTime updatedAtUtc, string? actorId, string? actorUsername, CancellationToken cancellationToken = default);
         Task<bool> DeleteAsync(string id, DateTime now, CancellationToken cancellationToken = default);
     }

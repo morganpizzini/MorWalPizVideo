@@ -172,8 +172,12 @@ export const routes: RouteObject[] = [
       {
         path: "account/profile",
         lazy: async () => {
-          const { Component } = await import("./AccountProfile");
-          return { Component };
+          const [component, loader, action] = await Promise.all([
+            import("./AccountProfile/component"),
+            import("./AccountProfile/loader"),
+            import("./AccountProfile/action"),
+          ]);
+          return { Component: component.default, loader: loader.loader, action: action.action };
         },
       },
       { path: "*", element: <Navigate to="/" replace /> },

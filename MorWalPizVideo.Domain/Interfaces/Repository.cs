@@ -1266,13 +1266,75 @@ namespace MorWalPizVideo.Server.Services.Interfaces
             return _collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
         }
 
+        public async Task<IReadOnlyList<Feedback>> ListForReporterAsync(
+            string reporterAccountId, int page, int pageSize, DateTime now, CancellationToken cancellationToken = default)
+        {
+            var filter = Builders<Feedback>.Filter.And(
+                Builders<Feedback>.Filter.Eq(item => item.ReporterAccountId, reporterAccountId),
+                Builders<Feedback>.Filter.Eq(item => item.Application, "Workshop"),
+                Builders<Feedback>.Filter.Gt(item => item.ExpiresAtUtc, now));
+            return await _collection.Find(filter)
+                .SortByDescending(item => item.CreationDateTime).ThenByDescending(item => item.Id)
+                .Skip((page - 1) * pageSize).Limit(pageSize).ToListAsync(cancellationToken);
+        }
+
+        public Task<long> CountForReporterAsync(
+            string reporterAccountId, DateTime now, CancellationToken cancellationToken = default)
+        {
+            var filter = Builders<Feedback>.Filter.And(
+                Builders<Feedback>.Filter.Eq(item => item.ReporterAccountId, reporterAccountId),
+                Builders<Feedback>.Filter.Eq(item => item.Application, "Workshop"),
+                Builders<Feedback>.Filter.Gt(item => item.ExpiresAtUtc, now));
+            return _collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
+        }
+
+        public Task<long> CountUnreadForReporterAsync(
+            string reporterAccountId, DateTime now, CancellationToken cancellationToken = default)
+        {
+            var revisionAdvanced = new BsonDocumentFilterDefinition<Feedback>(new BsonDocument("$expr",
+                new BsonDocument("$gt", new BsonArray
+                {
+                    new BsonDocument("$ifNull", new BsonArray { "$revision", 1 }),
+                    new BsonDocument("$ifNull", new BsonArray { "$seenRevision", 1 })
+                })));
+            var filter = Builders<Feedback>.Filter.And(
+                Builders<Feedback>.Filter.Eq(item => item.ReporterAccountId, reporterAccountId),
+                Builders<Feedback>.Filter.Eq(item => item.Application, "Workshop"),
+                Builders<Feedback>.Filter.Gt(item => item.ExpiresAtUtc, now),
+                revisionAdvanced);
+            return _collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
+        }
+
+        public async Task<bool> AcknowledgeSeenRevisionAsync(
+            string id, string reporterAccountId, long displayedRevision, DateTime now, CancellationToken cancellationToken = default)
+        {
+            var displayedRevisionExists = new BsonDocumentFilterDefinition<Feedback>(new BsonDocument("$expr",
+                new BsonDocument("$gte", new BsonArray
+                {
+                    new BsonDocument("$ifNull", new BsonArray { "$revision", 1 }),
+                    displayedRevision
+                })));
+            var filter = Builders<Feedback>.Filter.And(
+                Builders<Feedback>.Filter.Eq(item => item.Id, id),
+                Builders<Feedback>.Filter.Eq(item => item.ReporterAccountId, reporterAccountId),
+                Builders<Feedback>.Filter.Eq(item => item.Application, "Workshop"),
+                Builders<Feedback>.Filter.Gt(item => item.ExpiresAtUtc, now),
+                displayedRevisionExists);
+            var update = Builders<Feedback>.Update.Max(item => item.SeenRevision, displayedRevision);
+            var result = await _collection.UpdateOneAsync(filter, update, cancellationToken: cancellationToken);
+            return result.ModifiedCount == 1;
+        }
+
         public async Task<bool> UpdateStatusAsync(string id, FeedbackStatus status, long expectedRevision, DateTime updatedAtUtc, string? actorId, string? actorUsername, CancellationToken cancellationToken = default)
         {
             var filter = Builders<Feedback>.Filter.And(Builders<Feedback>.Filter.Eq(item => item.Id, id), Builders<Feedback>.Filter.Eq(item => item.Revision, expectedRevision), Builders<Feedback>.Filter.Gt(item => item.ExpiresAtUtc, updatedAtUtc));
-            var result = await _collection.UpdateOneAsync(filter, Builders<Feedback>.Update.Set(item => item.Status, status)
+            var changedStatus = filter & Builders<Feedback>.Filter.Ne(item => item.Status, status);
+            var result = await _collection.UpdateOneAsync(changedStatus, Builders<Feedback>.Update.Set(item => item.Status, status)
                 .Set(item => item.UpdatedAtUtc, updatedAtUtc).Set(item => item.UpdatedByAccountId, actorId)
                 .Set(item => item.UpdatedByUsername, actorUsername).Inc(item => item.Revision, 1), cancellationToken: cancellationToken);
-            return result.ModifiedCount == 1;
+            if (result.ModifiedCount == 1) return true;
+            return await _collection.Find(filter & Builders<Feedback>.Filter.Eq(item => item.Status, status))
+                .AnyAsync(cancellationToken);
         }
 
         public async Task<bool> DeleteAsync(string id, DateTime now, CancellationToken cancellationToken = default) =>

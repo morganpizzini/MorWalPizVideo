@@ -54,6 +54,37 @@ export interface FeedbackPage {
   total: number;
 }
 
+export interface WorkshopFeedbackStatusItem {
+  id: string;
+  description: string;
+  pagePath: string;
+  componentKey?: string;
+  status: FeedbackStatus;
+  revision: number;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface WorkshopFeedbackPage {
+  items: WorkshopFeedbackStatusItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface FeedbackUnreadSummary {
+  unreadCount: number;
+}
+
+export interface FeedbackSeenRevision {
+  id: string;
+  displayedRevision: number;
+}
+
+export interface AcknowledgeFeedbackSeenRequest {
+  items: FeedbackSeenRevision[];
+}
+
 export interface UpdateFeedbackStatusRequest {
   status: FeedbackStatus;
   expectedRevision: number;

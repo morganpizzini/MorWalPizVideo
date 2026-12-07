@@ -905,12 +905,52 @@ namespace MorWalPizVideo.Server.Services.Interfaces
         public async Task<long> CountAsync(FeedbackStatus? status, string? application, DateTime now, CancellationToken cancellationToken = default) =>
             (await GetItemsAsync(item => item.ExpiresAtUtc > now && (!status.HasValue || item.Status == status) &&
                 (string.IsNullOrWhiteSpace(application) || item.Application == application))).Count;
+        public async Task<IReadOnlyList<Feedback>> ListForReporterAsync(
+            string reporterAccountId, int page, int pageSize, DateTime now, CancellationToken cancellationToken = default) =>
+            (await GetItemsAsync(item => item.ReporterAccountId == reporterAccountId && item.Application == "Workshop" && item.ExpiresAtUtc > now))
+            .OrderByDescending(item => item.CreationDateTime).ThenByDescending(item => item.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToArray();
+        public async Task<long> CountForReporterAsync(
+            string reporterAccountId, DateTime now, CancellationToken cancellationToken = default) =>
+            (await GetItemsAsync(item => item.ReporterAccountId == reporterAccountId && item.Application == "Workshop" &&
+                item.ExpiresAtUtc > now)).Count;
+        public async Task<long> CountUnreadForReporterAsync(
+            string reporterAccountId, DateTime now, CancellationToken cancellationToken = default) =>
+            (await GetItemsAsync(item => item.ReporterAccountId == reporterAccountId && item.Application == "Workshop" &&
+                item.ExpiresAtUtc > now && item.Revision > (item.SeenRevision ?? 1))).Count;
+        public Task<bool> AcknowledgeSeenRevisionAsync(
+            string id, string reporterAccountId, long displayedRevision, DateTime now, CancellationToken cancellationToken = default)
+        {
+            lock (scenario)
+            {
+                var item = scenario.Read<Feedback>(DbCollections.Feedback).FirstOrDefault(candidate =>
+                    candidate.Id == id && candidate.ReporterAccountId == reporterAccountId &&
+                    candidate.Application == "Workshop" && candidate.ExpiresAtUtc > now &&
+                    candidate.Revision >= displayedRevision);
+                if (item is null || (item.SeenRevision ?? 1) >= displayedRevision)
+                    return Task.FromResult(false);
+                scenario.Replace(_fileName, item with { SeenRevision = displayedRevision });
+                return Task.FromResult(true);
+            }
+        }
         public async Task<bool> UpdateStatusAsync(string id, FeedbackStatus status, long expectedRevision, DateTime updatedAtUtc, string? actorId, string? actorUsername, CancellationToken cancellationToken = default)
         {
-            var item = (await GetItemsAsync(candidate => candidate.Id == id && candidate.ExpiresAtUtc > updatedAtUtc)).FirstOrDefault();
-            if (item is null || item.Revision != expectedRevision) return false;
-            await UpdateItemAsync(item with { Status = status, UpdatedAtUtc = updatedAtUtc, UpdatedByAccountId = actorId, UpdatedByUsername = actorUsername, Revision = item.Revision + 1 });
-            return true;
+            lock (scenario)
+            {
+                var item = scenario.Read<Feedback>(_fileName).FirstOrDefault(candidate =>
+                    candidate.Id == id && candidate.ExpiresAtUtc > updatedAtUtc && candidate.Revision == expectedRevision);
+                if (item is null) return false;
+                if (item.Status == status) return true;
+                scenario.Replace(_fileName, item with
+                {
+                    Status = status,
+                    UpdatedAtUtc = updatedAtUtc,
+                    UpdatedByAccountId = actorId,
+                    UpdatedByUsername = actorUsername,
+                    Revision = item.Revision + 1
+                });
+                return true;
+            }
         }
         public async Task<bool> DeleteAsync(string id, DateTime now, CancellationToken cancellationToken = default)
         {

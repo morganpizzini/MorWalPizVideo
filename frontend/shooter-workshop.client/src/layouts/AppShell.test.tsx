@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { AnchorHTMLAttributes } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@morwalpiz/layout/notifications";
 import AppShell from "./AppShell";
@@ -23,10 +23,15 @@ const testState = vi.hoisted(() => ({
     updateSession: vi.fn(),
     offline: false,
   },
+  getFeedbackUnreadSummary: vi.fn(),
 }));
 
 vi.mock("react-router", () => ({
-  NavLink: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
+  NavLink: ({ children, to, end: _end, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & {
+    to: string;
+    end?: boolean;
+  }) =>
+    <a href={to} {...props}>{children}</a>,
   Outlet: ({ context }: {
     context: {
       offline: {
@@ -54,7 +59,10 @@ vi.mock("@morwalpiz/layout", () => ({
   AccountEmailNotice: () => null,
   AppearanceSelector: () => null,
 }));
-vi.mock("@morwalpizvideo/services", () => ({ markWorkshopCapabilityGuideSeen: vi.fn() }));
+vi.mock("@morwalpizvideo/services", () => ({
+  getMyFeedbackUnreadSummary: testState.getFeedbackUnreadSummary,
+  markWorkshopCapabilityGuideSeen: vi.fn(),
+}));
 vi.mock("../auth/AuthProvider", () => ({ useWorkshopAuth: () => testState.auth }));
 vi.mock("../components/States", () => ({ LoadingState: () => null }));
 vi.mock("../components/CapabilityWizard", () => ({ default: () => null }));
@@ -97,11 +105,22 @@ beforeEach(() => {
   testState.fetcher.data = undefined;
   testState.fetcher.formData = null;
   testState.fetcher.submit.mockClear();
+  testState.getFeedbackUnreadSummary.mockResolvedValue({ unreadCount: 0 });
 });
 
 afterEach(cleanup);
 
 describe("offline preparation feedback", () => {
+  it("announces unread feedback on the account link", async () => {
+    testState.getFeedbackUnreadSummary.mockResolvedValue({ unreadCount: 3 });
+    renderShell();
+
+    const accountLink = await screen.findByRole("link", {
+      name: "test-user. You have 3 feedback updates to review.",
+    });
+    expect(accountLink.querySelector(".header-account-notification")).not.toBeNull();
+  });
+
   it("keeps the control busy through loading and announces a successful result once", async () => {
     const { rerenderShell } = renderShell();
     fireEvent.click(screen.getByRole("button", { name: "Prepare offline" }));

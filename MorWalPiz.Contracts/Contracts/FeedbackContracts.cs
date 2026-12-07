@@ -66,6 +66,39 @@ public sealed record FeedbackPageContract(
     int PageSize,
     long Total);
 
+public sealed record WorkshopFeedbackStatusItemContract(
+    string Id,
+    string Description,
+    string PagePath,
+    string? ComponentKey,
+    string Status,
+    long Revision,
+    DateTime CreatedAtUtc,
+    DateTime UpdatedAtUtc);
+
+public sealed record WorkshopFeedbackPageContract(
+    IReadOnlyList<WorkshopFeedbackStatusItemContract> Items,
+    int Page,
+    int PageSize,
+    long Total);
+
+public sealed record FeedbackUnreadSummaryContract(long UnreadCount);
+
+public sealed record AcknowledgeFeedbackSeenRequest
+{
+    [Required, MinLength(1)]
+    public IReadOnlyList<FeedbackSeenRevisionRequest> Items { get; init; } = [];
+}
+
+public sealed record FeedbackSeenRevisionRequest
+{
+    [Required, StringLength(64, MinimumLength = 1)]
+    public string Id { get; init; } = string.Empty;
+
+    [Range(1, long.MaxValue)]
+    public long DisplayedRevision { get; init; }
+}
+
 public sealed record UpdateFeedbackStatusRequest
 {
     [Required]

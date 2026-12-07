@@ -31,8 +31,27 @@ consume `X-Channel-Id`.
 
 Statuses are `new`, `reviewing`, `resolved`, and `dismissed`. Status updates are
 revision-checked and stale updates return a conflict. Deletion is a confirmed
-hard delete. ServerAPI exposes no feedback read or management endpoint, and
-BackOffice exposes no intake endpoint.
+hard delete. ServerAPI also exposes authenticated, no-store, account-scoped
+Workshop feedback routes:
+
+- `GET /api/v1/feedback/mine?page=1&pageSize=20` returns the signed-in user's
+  unexpired Workshop feedback with status and revision, ordered newest first.
+- `GET /api/v1/feedback/mine/unread-summary` returns the count of owned
+  feedback whose revision is newer than its seen revision.
+- `POST /api/v1/feedback/mine/seen` acknowledges bounded
+  `{ id, displayedRevision }` pairs. The server derives the account identity
+  from the public-account session and only advances the seen revision for an
+  owned, unexpired Workshop report whose current revision was actually
+  displayed.
+
+The Workshop profile acknowledges a report only after its row is visible while
+the document is visible. A confirmed acknowledgement refreshes the shell's
+unread summary and clears the notification dot. New submissions begin with
+their initial revision already seen, so only later status changes create
+notifications. Legacy reports without a seen revision treat revision 1 as
+already seen; later revisions remain unread until displayed. Anonymous
+submissions are not retroactively associated with an account. ServerAPI does
+not expose global feedback administration; BackOffice does not expose intake.
 
 ## Persistence and operations
 
@@ -67,10 +86,13 @@ remain operational gates.
   authorization.
 - Responses are `no-store`; logs use server-owned identifiers rather than the
   submitted description.
+- User-scoped reads return only the report's description, Workshop path and
+  component key, status, timestamps and revision. Diagnostic metadata,
+  reporter identity and administrator details remain BackOffice-only.
 
 ## Validation record
 
-The 2026-11-14 implementation record reported:
+The initial implementation record reported:
 
 - focused shared feedback transport tests passing;
 - Shooter Workshop feedback DOM tests passing;
@@ -80,6 +102,13 @@ The 2026-11-14 implementation record reported:
   unrelated router-harness regressions were corrected.
 
 These are historical source-level results, not deployed approval.
+
+The Workshop feedback-status delivery additionally passed focused
+`FeedbackEndpointTests` (32 cases), shared feedback/travel service tests (12
+cases), BackOffice feedback/travel SPA tests (7 cases), and Workshop selector,
+profile and shell tests (12 cases). Type-checked builds passed for the shared
+models/services and both affected SPAs. These checks do not verify deployed
+Mongo indexes, real-origin cookies/CSRF, or production host configuration.
 
 ## Remaining release checks
 
