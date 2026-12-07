@@ -24,6 +24,19 @@ public interface IAiModelGateway
     Task<string> CompleteAsync(AiModelRequest request, CancellationToken cancellationToken);
 }
 
+public sealed class WorkflowRoutingAiModelGateway(
+    IAiModelGateway primary,
+    IAiModelGateway? feedbackTriage) : IAiModelGateway
+{
+    public Task<string> CompleteAsync(AiModelRequest request, CancellationToken cancellationToken)
+    {
+        var gateway = request.WorkflowKey == AiPromptStageCatalog.FeedbackTriageWorkflow
+            ? feedbackTriage ?? throw new InvalidOperationException("The feedback triage AI deployment is not enabled.")
+            : primary;
+        return gateway.CompleteAsync(request, cancellationToken);
+    }
+}
+
 public sealed class SemanticKernelAiModelGateway(
     IChatCompletionService completionService,
     Kernel kernel,
@@ -94,6 +107,8 @@ public sealed class DeterministicAiModelGateway : IAiModelGateway
             AiPromptStageKeys.TranscriptSeoDescription => CreateSeoDescription(root),
             AiPromptStageKeys.TranscriptMetadata => CreateTranscriptMetadata(),
             AiPromptStageKeys.PromptOptimizer => CreatePromptOptimization(root),
+            AiPromptStageKeys.FeedbackTriage => JsonSerializer.Serialize(
+                new FeedbackTriageClassification { Category = "NeedsHumanReview", Confidence = 1 }, JsonOptions),
             _ => throw new InvalidOperationException($"No deterministic response is registered for stage '{request.StageKey}'.")
         };
 

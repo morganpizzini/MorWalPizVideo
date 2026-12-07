@@ -107,6 +107,8 @@
         public const string BlogReactions = "blogReactions";
         public const string BlogPortalAccess = "blogPortalAccess";
         public const string Feedback = "feedback";
+        public const string FeedbackTriage = "feedbackTriage";
+        public const string FeedbackTriageCursors = "feedbackTriageCursors";
         public const string EmailHistory = "emailHistory";
 
         public const string FreezerMatches = "freezerMatches";

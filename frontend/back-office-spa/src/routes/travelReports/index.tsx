@@ -60,13 +60,19 @@ export default function TravelReports() {
           {!loading && !error && items.length === 0 && <p>No reported Shooter Booking content.</p>}
           {!error && items.length > 0 && (
             <Table responsive hover>
-              <thead><tr><th>Target</th><th>Reason</th><th>Received</th><th>Status</th></tr></thead>
+              <thead><tr><th>Target</th><th>Reason</th><th>Received</th><th>Status</th><th>Triage</th></tr></thead>
               <tbody>{items.map(item => (
                 <tr key={item.id}>
                   <td>{targetKindLabels[item.targetKind]}: {item.targetId}</td>
                   <td>{item.reason}</td>
                   <td>{new Date(item.createdAt).toLocaleString()}</td>
                   <td>{reviewStatusLabels[item.reviewStatus]}</td>
+                  <td>{item.triage
+                    ? <>{item.triage.state}{item.triage.category ? ` · ${item.triage.category}` : ''}
+                      {item.triage.issueUrl ? <><br /><a href={item.triage.issueUrl} target="_blank" rel="noopener noreferrer">
+                        {item.triage.issueNumber ? `GitHub issue #${item.triage.issueNumber}` : 'Open GitHub issue'}
+                      </a></> : null}</>
+                    : 'Not processed'}</td>
                 </tr>
               ))}</tbody>
             </Table>

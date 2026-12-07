@@ -64,6 +64,15 @@ carry an explicit retention deadline.
 
 ## Consequences
 
+- A `feedback.triage/classify-feedback` stage and locally filtered typed workflow
+  support the separately configured BackOffice triage job. In non-mock
+  composition this stage is explicitly routed to the configured sibling
+  Foundry deployment; it never falls back to the existing Chat deployment.
+  Scheduling, durable state, GitHub issue creation, and admin projections are
+  described in [ADR-033](ADR-033-feedback-report-ai-github-triage.md). The
+  triage stage does not activate automated processing by itself; the separate
+  feature gate, provider/privacy approval, prompt baseline, and index rollout
+  remain required.
 - VideoImporter retains its existing routes and JSON response shapes. An
   execution ID is returned in `X-AI-Execution-Id`, which is additive metadata;
   desktop feedback and execution-ID persistence remain a later slice.

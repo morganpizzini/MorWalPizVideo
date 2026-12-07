@@ -115,6 +115,22 @@ if (enableKeyVault)
     }
 }
 
+var enableFeedbackTriage = builder.Configuration.GetValue<bool>("FeedbackTriage:Enabled");
+builder.Services.Configure<FeedbackTriageOptions>(builder.Configuration.GetSection("FeedbackTriage"));
+if (enableFeedbackTriage)
+{
+    if (enableMock)
+        throw new InvalidOperationException("Feedback triage external effects cannot be enabled in mock mode.");
+    if (!enableHangFire || (!enableAiOrchestration && !enableMock))
+        throw new InvalidOperationException(
+            "FeedbackTriage:Enabled requires Hangfire and FeatureManagement:EnableAiOrchestration.");
+
+    var triageOptions = builder.Configuration.GetSection("FeedbackTriage").Get<FeedbackTriageOptions>()
+        ?? new FeedbackTriageOptions();
+    triageOptions.Enabled = true;
+    triageOptions.Validate(enableMock);
+}
+
 builder.Services.AddEmailDelivery(builder.Configuration, enableMock);
 
 if (!enableMock && !builder.Environment.IsDevelopment())
@@ -209,7 +225,22 @@ if (!enableMock)
             options.OpenAi.OpenAiKey);
     });
     builder.Services.AddTransient<Kernel>();
-    builder.Services.AddScoped<IAiModelGateway, SemanticKernelAiModelGateway>();
+    builder.Services.AddScoped<IAiModelGateway>(provider =>
+    {
+        var primary = ActivatorUtilities.CreateInstance<SemanticKernelAiModelGateway>(provider);
+        if (!enableFeedbackTriage) return primary;
+
+        var triageSettings = provider.GetRequiredService<IOptions<FeedbackTriageOptions>>().Value;
+        var triageCompletionService = new AzureOpenAIChatCompletionService(
+            triageSettings.Foundry.DeploymentName!,
+            triageSettings.Foundry.Endpoint!,
+            triageSettings.Foundry.ApiKey!);
+        var triage = new SemanticKernelAiModelGateway(
+            triageCompletionService,
+            provider.GetRequiredService<Kernel>(),
+            provider.GetRequiredService<IOptions<AiOrchestrationOptions>>());
+        return new WorkflowRoutingAiModelGateway(primary, triage);
+    });
     builder.Services.AddScoped<IAiOrchestrationRepository, AiOrchestrationRepository>();
 }
 else
@@ -415,6 +446,31 @@ builder.Services.AddScoped<IAiWorkflowService>(provider =>
     enableMock || enableAiOrchestration
         ? ActivatorUtilities.CreateInstance<AiWorkflowService>(provider)
         : ActivatorUtilities.CreateInstance<LegacyAiWorkflowService>(provider));
+builder.Services.AddScoped<IFeedbackTriageWorkflow, AiWorkflowService>();
+builder.Services.AddScoped<FeedbackTriageStore>();
+if (enableFeedbackTriage)
+{
+    builder.Services.AddScoped<FeedbackTriageJob>();
+    builder.Services.AddScoped<IFeedbackTriageSummaryProvider>(provider =>
+        provider.GetRequiredService<FeedbackTriageJob>());
+}
+else
+{
+    builder.Services.AddSingleton<IFeedbackTriageSummaryProvider, DisabledFeedbackTriageSummaryProvider>();
+}
+#pragma warning disable EXTEXP0001
+builder.Services.AddHttpClient<GitHubIssueClient>(client =>
+        {
+            client.BaseAddress = new Uri("https://api.github.com/");
+            client.Timeout = TimeSpan.FromSeconds(30);
+        })
+        .RemoveAllResilienceHandlers()
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
+        });
+#pragma warning restore EXTEXP0001
 if (enableMock)
     builder.Services.AddHostedService<AiMockPromptBootstrapper>();
 
@@ -826,6 +882,14 @@ if (enableHangFire)
         CustomFormResponseEmailJob.JobId,
         job => job.ExecuteAsync(CancellationToken.None),
         builder.Configuration[CustomFormResponseEmailJob.CronConfigurationKey] ?? CustomFormResponseEmailJob.DefaultCronSchedule);
+
+    if (enableFeedbackTriage)
+        RecurringJob.AddOrUpdate<FeedbackTriageJob>(
+            "feedback-report-ai-triage",
+            job => job.ExecuteAsync(CancellationToken.None),
+            Cron.Hourly);
+    else
+        RecurringJob.RemoveIfExists("feedback-report-ai-triage");
 }
 
 app.MapDefaultEndpoints();

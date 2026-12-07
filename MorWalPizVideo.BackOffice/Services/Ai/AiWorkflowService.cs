@@ -13,6 +13,26 @@ namespace MorWalPizVideo.BackOffice.Services.Ai;
 
 public sealed record AiWorkflowResult<T>(string ExecutionId, T Value);
 
+public sealed class FeedbackTriageClassification
+{
+    public string? Category { get; set; }
+    public double? Confidence { get; set; }
+
+    public bool IsValid() =>
+        Category is "CodeIssue" or "GeneralFeedbackOrRequest" or "TemporaryError" or "ContentModeration" or "NeedsHumanReview" &&
+        Confidence is >= 0 and <= 1 && double.IsFinite(Confidence.Value);
+}
+
+public sealed record FeedbackTriageWorkflowResult(
+    string? ExecutionId,
+    FeedbackTriageClassification? Classification,
+    string? HoldReason);
+
+public interface IFeedbackTriageWorkflow
+{
+    Task<FeedbackTriageWorkflowResult> ClassifyAsync(string sourceKind, string text, CancellationToken cancellationToken);
+}
+
 public interface IAiWorkflowService
 {
     Task<AiWorkflowResult<IList<ReviewApiVideoResponse>>> ReviewAsync(
@@ -37,7 +57,7 @@ public sealed class AiWorkflowService(
     IAiModelGateway modelGateway,
     IAiOrchestrationRepository repository,
     IOptions<AiOrchestrationOptions> options,
-    ILogger<AiWorkflowService> logger) : IAiWorkflowService
+    ILogger<AiWorkflowService> logger) : IAiWorkflowService, IFeedbackTriageWorkflow
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -45,6 +65,35 @@ public sealed class AiWorkflowService(
     };
 
     private readonly AiOrchestrationOptions settings = options.Value;
+
+    public async Task<FeedbackTriageWorkflowResult> ClassifyAsync(
+        string sourceKind, string text, CancellationToken cancellationToken)
+    {
+        if (sourceKind is not ("Feedback" or "TravelReport"))
+            throw new ArgumentException("Unsupported feedback source.", nameof(sourceKind));
+
+        var filtered = FeedbackTriagePrivacyFilter.Filter(text);
+        if (!filtered.CanAnalyze)
+            return new FeedbackTriageWorkflowResult(null, null, filtered.HoldReason);
+
+        var executionId = Guid.NewGuid().ToString("N");
+        var result = await CallStageAsync(
+            AiPromptStageCatalog.FeedbackTriageWorkflow,
+            AiPromptStageKeys.FeedbackTriage,
+            new { sourceKind, text = filtered.Text },
+            executionId,
+            null,
+            1,
+            typeof(FeedbackTriageClassification),
+            raw => JsonSerializer.Deserialize<FeedbackTriageClassification>(raw, JsonOptions) ?? throw InvalidOutput(),
+            value =>
+            {
+                if (!value.IsValid()) throw InvalidOutput();
+            },
+            _ => 1,
+            cancellationToken);
+        return new FeedbackTriageWorkflowResult(executionId, result, null);
+    }
 
     public async Task<AiWorkflowResult<IList<ReviewApiVideoResponse>>> ReviewAsync(
         ReviewRequest request,

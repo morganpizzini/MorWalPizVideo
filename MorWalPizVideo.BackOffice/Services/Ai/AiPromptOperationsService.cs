@@ -473,6 +473,8 @@ public sealed class AiPromptOperationsService(
         try
         {
             var value = JsonSerializer.Deserialize(output, AiPromptStageCatalog.GetResponseType(responseSchema)!, JsonOptions);
+            if (responseSchema == "feedback-triage")
+                return value is FeedbackTriageClassification classification && classification.IsValid();
             return value is not null;
         }
         catch (JsonException)

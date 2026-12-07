@@ -37,6 +37,14 @@ public sealed record SubmitFeedbackRequest
 
 public sealed record FeedbackReceiptContract(string Id, DateTime ReceivedAtUtc, bool Authenticated);
 
+public sealed record FeedbackTriageSummaryContract(
+    string State,
+    string? Category,
+    double? Confidence,
+    string? ErrorCode,
+    int? IssueNumber,
+    string? IssueUrl);
+
 public sealed record FeedbackItemContract(
     string Id,
     string RequestId,
@@ -58,7 +66,8 @@ public sealed record FeedbackItemContract(
     DateTime UpdatedAtUtc,
     DateTime ExpiresAtUtc,
     string? UpdatedByAccountId = null,
-    string? UpdatedByUsername = null);
+    string? UpdatedByUsername = null,
+    FeedbackTriageSummaryContract? Triage = null);
 
 public sealed record FeedbackPageContract(
     IReadOnlyList<FeedbackItemContract> Items,

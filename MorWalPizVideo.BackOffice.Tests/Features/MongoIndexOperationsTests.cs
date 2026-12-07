@@ -124,6 +124,34 @@ public sealed class MongoIndexOperationsTests
     }
 
     [Fact]
+    public void Feedback_triage_manifest_covers_discovery_due_and_recurrence_queries()
+    {
+        Assert.Equal(
+            new BsonDocument { { "status", 1 }, { "creationDateTime", 1 }, { "_id", 1 } },
+            MongoIndexOperationsService.Manifest.Single(item => item.Key == "feedback.status_createdat_id").Keys);
+        Assert.Equal(
+            new BsonDocument { { "reviewStatus", 1 }, { "createdAt", 1 }, { "_id", 1 } },
+            MongoIndexOperationsService.Manifest.Single(item => item.Key == "travelreports.reviewstatus_createdat_id").Keys);
+        Assert.Equal(
+            new BsonDocument { { "state", 1 }, { "nextAttemptAtUtc", 1 }, { "leaseExpiresAtUtc", 1 } },
+            MongoIndexOperationsService.Manifest.Single(item => item.Key == "feedbacktriage.state_nextattempt_lease").Keys);
+        Assert.Equal(
+            new BsonDocument
+            {
+                { "sourceKind", 1 },
+                { "fingerprint", 1 },
+                { "category", 1 },
+                { "sourceCreatedAtUtc", 1 }
+            },
+            MongoIndexOperationsService.Manifest.Single(
+                item => item.Key == "feedbacktriage.source_fingerprint_category_created").Keys);
+        Assert.Equal(
+            TimeSpan.Zero,
+            MongoIndexOperationsService.Manifest.Single(
+                item => item.Key == "feedbacktriage.expiresat.ttl").ExpireAfter);
+    }
+
+    [Fact]
     public void Workshop_feature_manifest_is_included_in_the_central_operations_manifest()
     {
         Assert.All(WorkshopMongoIndexes.Manifest, index =>

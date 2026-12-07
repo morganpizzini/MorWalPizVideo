@@ -26,7 +26,7 @@ Development enables only:
 
 Mocks and external fakes are selected through the explicit `MockScenario` profile rather than enabling every runtime feature flag. Fixture overrides use `IMockScenarioLifecycle.Select`; `Reset` restores the selected baseline and `Reinitialize` replaces the selected scenario without rebuilding a test host. Cache, output cache, Key Vault, Hangfire, and production integrations remain disabled locally unless a focused test requires them.
 
-Feature flags currently include cache, output cache, mocks, Key Vault, Hangfire, CORS, development, and Swagger. Consolidate flags where registration and middleware must move together.
+Feature flags currently include cache, output cache, mocks, Key Vault, Hangfire, CORS, development, and Swagger. The separate `FeedbackTriage:Enabled` option is an additional explicit opt-in and refuses mock mode. Consolidate flags where registration and middleware must move together.
 
 ## CORS And Hosts
 
@@ -85,6 +85,23 @@ eviction contracts are deployed as one feature.
 ## Jobs
 
 Hangfire belongs to BackOffice and remains disabled by default. In disabled mode no server, recurring registration, dashboard, storage health probe, or runtime store dependency is activated. Enabling it requires the existing durable `ConnectionStrings:HangfireConnection`; startup fails fast when that key is empty. Source does not provision SQL or migrations. The existing `/hangfire` dashboard is available only while enabled and requires an authenticated `admin` role. Existing recurring IDs and `YouTubeSyncCron` remain unchanged. Restart durability, safe retries/idempotency, and exported telemetry with approved thresholds are mandatory activation gates; see `operations/phase5-activation-and-recovery.md`.
+
+### Feedback and Booking triage
+
+The optional `feedback-report-ai-triage` recurring job runs hourly only when
+`FeedbackTriage:Enabled`, Hangfire, and `FeatureManagement:EnableAiOrchestration`
+are all enabled. Mock mode rejects this option because the job writes to an
+external GitHub repository. The per-source Mongo cursor persists the initial
+UTC activation cutoff; changing the configured cutoff after first run does not
+backfill or move that cursor.
+
+Required settings and their `FeedbackTriage--...` Key Vault names are listed in
+the [triage handoff](../feature-handoffs/feedback-report-ai-github-handoff.md#configuration-and-key-vault).
+In addition to the existing Hangfire SQL and Key Vault prerequisites, operators
+must bootstrap the registered AI prompt, audit/apply the triage Mongo indexes,
+verify the actual Foundry endpoint/structured-output support, and test a
+fine-grained repository token with synthetic content before activation. No
+provider health check or live external integration is implied by host startup.
 
 ## Resilience And Telemetry
 

@@ -93,6 +93,22 @@ public sealed record CreateTravelReportRequest
     [Required, StringLength(1000)] public string Reason { get; init; } = string.Empty;
 }
 
+public sealed record TravelReportAdminItemContract(
+    string Id,
+    TravelReportTargetKind TargetKind,
+    string TargetId,
+    string Reason,
+    DateTime CreatedAt,
+    TravelReportReviewStatus ReviewStatus,
+    long Revision,
+    FeedbackTriageSummaryContract? Triage);
+
+public sealed record TravelReportAdminPageContract(
+    IReadOnlyList<TravelReportAdminItemContract> Items,
+    int Page,
+    int PageSize,
+    long Total);
+
 public sealed record TravelDashboardContract
 {
     public int RangeCount { get; init; }

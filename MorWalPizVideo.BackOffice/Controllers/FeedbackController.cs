@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using MorWalPiz.Contracts.Contracts;
 using MorWalPizVideo.BackOffice.Authorization;
+using MorWalPizVideo.BackOffice.Services;
 using MorWalPizVideo.Domain.Feedback;
 using MorWalPizVideo.Models.Constraints;
 using MorWalPizVideo.Models.Models;
@@ -10,7 +11,7 @@ namespace MorWalPizVideo.BackOffice.Controllers;
 [ApiController]
 [Route("api/v1/feedback")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class FeedbackController(FeedbackService feedbackService) : ControllerBase
+public sealed class FeedbackController(FeedbackService feedbackService, IFeedbackTriageSummaryProvider triageProvider) : ControllerBase
 {
     [HttpGet]
     [AllowUser(AuthorizationPermissionKeys.FeedbackView, AuthorizationPermissionKeys.FeedbackManage)]
@@ -24,7 +25,9 @@ public sealed class FeedbackController(FeedbackService feedbackService) : Contro
         if (page is < 1 or > 10000 || pageSize is < 1 or > 50) return BadRequest("Invalid pagination.");
         var items = await feedbackService.ListAsync(status, application, page, pageSize, cancellationToken);
         var total = await feedbackService.CountAsync(status, application, cancellationToken);
-        return Ok(new FeedbackPageContract(items.Select(ToContract).ToArray(), page, pageSize, total));
+        var triage = await triageProvider.GetSummariesAsync("Feedback", items.Select(item => item.Id), cancellationToken);
+        return Ok(new FeedbackPageContract(items.Select(item =>
+            ToContract(item, triage.TryGetValue(item.Id, out var summary) ? summary : null)).ToArray(), page, pageSize, total));
     }
 
     [HttpGet("{id}")]
@@ -32,7 +35,8 @@ public sealed class FeedbackController(FeedbackService feedbackService) : Contro
     public async Task<ActionResult<FeedbackItemContract>> Get(string id, CancellationToken cancellationToken)
     {
         var feedback = await feedbackService.GetAsync(id, cancellationToken);
-        return feedback is null ? NotFound() : Ok(ToContract(feedback));
+        if (feedback is null) return NotFound();
+        return Ok(ToContract(feedback, await triageProvider.GetSummaryAsync("Feedback", id, cancellationToken)));
     }
 
     [HttpPatch("{id}/status")]
@@ -50,7 +54,8 @@ public sealed class FeedbackController(FeedbackService feedbackService) : Contro
             var current = await feedbackService.GetAsync(id, cancellationToken);
             return current is null ? NotFound() : Conflict(new ProblemDetails { Title = "Feedback was changed by another user." });
         }
-        return Ok(ToContract((await feedbackService.GetAsync(id, cancellationToken))!));
+        var feedback = (await feedbackService.GetAsync(id, cancellationToken))!;
+        return Ok(ToContract(feedback, await triageProvider.GetSummaryAsync("Feedback", id, cancellationToken)));
     }
 
     [HttpDelete("{id}")]
@@ -58,10 +63,12 @@ public sealed class FeedbackController(FeedbackService feedbackService) : Contro
     public async Task<IActionResult> Delete(string id, CancellationToken cancellationToken) =>
         await feedbackService.DeleteAsync(id, cancellationToken) ? NoContent() : NotFound();
 
-    private static FeedbackItemContract ToContract(Feedback item) => new(
+    private static FeedbackItemContract ToContract(Feedback item, FeedbackTriageAdminSummary? triage) => new(
         item.Id, item.RequestId, item.Application, item.Description, item.PagePath, item.ComponentKey,
         item.ClientRelease, item.UserAgent, item.Language, item.Timezone, item.ViewportWidth,
         item.ViewportHeight, item.Online, item.ReporterUsername, item.Status.ToString(),
         item.Revision, item.CreationDateTime, item.UpdatedAtUtc, item.ExpiresAtUtc,
-        item.UpdatedByAccountId, item.UpdatedByUsername);
+        item.UpdatedByAccountId, item.UpdatedByUsername,
+        triage is null ? null : new FeedbackTriageSummaryContract(
+            triage.State, triage.Category, triage.Confidence, triage.ErrorCode, triage.IssueNumber, triage.IssueUrl));
 }

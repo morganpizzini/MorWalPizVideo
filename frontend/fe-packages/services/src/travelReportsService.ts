@@ -8,6 +8,18 @@ const reviewStatusValues = new Set<number>([0, 1, 2]);
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
+const isTriageSummary = (value: unknown): boolean =>
+  isRecord(value) &&
+  typeof value.state === "string" &&
+  (value.category === undefined || value.category === null || typeof value.category === "string") &&
+  (value.confidence === undefined || value.confidence === null ||
+    (typeof value.confidence === "number" && Number.isFinite(value.confidence) &&
+      value.confidence >= 0 && value.confidence <= 1)) &&
+  (value.errorCode === undefined || value.errorCode === null || typeof value.errorCode === "string") &&
+  (value.issueNumber === undefined || value.issueNumber === null ||
+    (typeof value.issueNumber === "number" && Number.isInteger(value.issueNumber) && value.issueNumber > 0)) &&
+  (value.issueUrl === undefined || value.issueUrl === null || typeof value.issueUrl === "string");
+
 const isTravelReport = (value: unknown): value is TravelReport =>
   isRecord(value) &&
   typeof value.id === "string" &&
@@ -18,7 +30,8 @@ const isTravelReport = (value: unknown): value is TravelReport =>
   typeof value.createdAt === "string" &&
   typeof value.reviewStatus === "number" &&
   reviewStatusValues.has(value.reviewStatus) &&
-  typeof value.revision === "number";
+  typeof value.revision === "number" &&
+  (value.triage === undefined || value.triage === null || isTriageSummary(value.triage));
 
 const isTravelReportPage = (value: unknown): value is TravelReportPage =>
   isRecord(value) &&

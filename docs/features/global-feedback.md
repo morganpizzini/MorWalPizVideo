@@ -53,6 +53,42 @@ already seen; later revisions remain unread until displayed. Anonymous
 submissions are not retroactively associated with an account. ServerAPI does
 not expose global feedback administration; BackOffice does not expose intake.
 
+## BackOffice automated triage
+
+BackOffice can optionally run the hourly `feedback-report-ai-triage` Hangfire
+job. It discovers only new, unexpired Workshop feedback and open Shooter Booking
+reports created on or after the persisted per-source activation cutoff. The
+feature is disabled unless `FeedbackTriage:Enabled` is explicitly true and
+Hangfire plus AI orchestration are enabled.
+
+The job applies a bounded local privacy filter before invoking the dedicated
+Foundry deployment through the registered `feedback.triage` workflow. Filtered
+input that still looks sensitive, is structured/encoded, or lacks useful text is
+held for human review. Heuristic redaction cannot guarantee anonymization. AI
+classification never changes feedback status or Booking moderation state.
+
+Only a `CodeIssue` at or above the configured 0.85 confidence default can
+create an issue directly. A `TemporaryError` requires three distinct source
+records with the same exact, normalized, locally filtered text fingerprint and
+confidence at or above threshold within 24 hours. Fingerprints are keyed
+HMAC-SHA-256; similar but non-identical errors are not grouped. Issue creation
+is capped at 10 per rolling day by default. GitHub issues use a fixed,
+content-free template and a deterministic marker; report text, model output,
+reporter identity and target details are not copied to GitHub.
+
+Separate `feedbackTriage` and `feedbackTriageCursors` collections preserve
+existing moderation, revision, unread, and expiry behavior. BackOffice admin
+feedback detail and Booking report list responses include an optional triage
+summary and validated configured-repository GitHub issue link. Public feedback
+and Booking response contracts do not expose triage. The Admin API remains
+permission-protected and no-store.
+
+Unknown GitHub outcomes are reconciled by searching the configured repository
+for the deterministic marker, including closed issues. No automatic POST retry
+is made after an uncertain request. If reconciliation cannot prove a unique
+matching issue, the record remains unresolved and no duplicate is attempted;
+there is currently no in-product manual attach/retry control.
+
 ## Persistence and operations
 
 Feedback uses a dedicated global MongoDB collection with:
@@ -64,6 +100,14 @@ Feedback uses a dedicated global MongoDB collection with:
   startup initializer. Startup does not gate feedback intake or management;
   inspect actual index state through the audit endpoint. Missing unique indexes
   can permit duplicate writes before they are created.
+
+  Triage adds source-owned discovery indexes on `feedback` and `travelReports`,
+  plus due-work, recurrence-count and reconciliation indexes on `feedbackTriage`.
+  Because shared index startup is non-blocking, audit/apply these entries before
+  enabling triage; startup success alone does not establish that they exist.
+  The `feedbacktriage.expiresat.ttl` index aligns feedback triage-record expiry
+  with its source feedback. Compact repeat-group digests and issue receipts have
+  no automatic TTL and require an explicitly approved retention period.
 
 The declared 90-day TTL can delete already-expired documents when created.
 Review the privacy notice, unresolved-report policy, existing data and backup
@@ -110,6 +154,13 @@ profile and shell tests (12 cases). Type-checked builds passed for the shared
 models/services and both affected SPAs. These checks do not verify deployed
 Mongo indexes, real-origin cookies/CSRF, or production host configuration.
 
+Feedback triage source validation passed a Release build, 43 focused backend
+tests covering triage filtering/workflow/index operations, shared model/service
+builds, 5 travel-service tests, 2 Booking report component tests, and the
+BackOffice SPA production build. These checks do not verify live Foundry
+compatibility, Mongo atomicity on the production provider, GitHub credentials,
+or real external writes.
+
 ## Remaining release checks
 
 1. Confirm the production intake and management hosts share the intended
@@ -123,6 +174,10 @@ Mongo indexes, real-origin cookies/CSRF, or production host configuration.
    authenticated and anonymous intake where enabled.
 6. Verify trusted-proxy and effective rate-limit behavior in the deployed
    topology.
+7. Before enabling triage, approve the privacy/provider boundary, bootstrap the
+   triage prompt baseline, provision its Key Vault values, audit/apply triage
+   indexes, and verify Foundry/GitHub behavior with synthetic data in a private
+   test repository.
 
 Rollback disables client launch and intake before removing permissions. Do not
 drop the collection or TTL index as an automatic code rollback; preserve data

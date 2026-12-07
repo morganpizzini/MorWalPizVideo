@@ -168,6 +168,7 @@ export type {
   FeedbackContextRequest,
   SubmitFeedbackRequest,
   FeedbackReceipt,
+  FeedbackTriageSummary,
   FeedbackItem,
   FeedbackPage,
   WorkshopFeedbackStatusItem,

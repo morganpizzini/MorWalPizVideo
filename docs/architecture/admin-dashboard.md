@@ -53,6 +53,15 @@ The SPA filters navigation using server-expanded `effectivePermissions` returned
 
 ## Dashboard API
 
+### Feedback and Shooter Booking triage
+
+The feedback detail and Shooter Booking report list display the optional
+BackOffice-only triage state/category and link to a GitHub issue when one is
+confirmed. Existing feedback/travel view permissions protect the responses;
+no public contract or moderation action is added. A missing summary is shown as
+not processed, while unresolved external outcomes remain visible without an
+issue link. See [Global Feedback](../features/global-feedback.md#backoffice-automated-triage).
+
 ### `GET /api/dashboard/summary`
 
 Returns the current administrative snapshot: total short links and short-link clicks recorded in the rolling seven-day UTC window, global latest BackOffice login (`max(User.LastLogin)` among active BackOffice users), active users, videos published in the dashboard window, active forms and responses, pending insights, and the UTC generation timestamp.

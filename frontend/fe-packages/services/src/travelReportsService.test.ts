@@ -46,6 +46,15 @@ describe("travel reports service", () => {
     await expect(getTravelReportPage()).rejects.toThrow("response was malformed");
   });
 
+  it("rejects malformed triage summaries", async () => {
+    mocks.adminGet.mockResolvedValue({
+      ...reportPage,
+      items: [{ ...reportPage.items[0], triage: { state: 42 } }],
+    });
+
+    await expect(getTravelReportPage()).rejects.toThrow("response was malformed");
+  });
+
   it("explains non-JSON success responses without exposing parser details", async () => {
     mocks.adminGet.mockRejectedValue(new SyntaxError("Unexpected token '<'"));
 

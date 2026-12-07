@@ -32,6 +32,8 @@ Architecture Decision Records live in `docs/architecture/adr`. Accepted ADRs gov
 | [ADR-029](adr/ADR-029-nonblocking-mongo-index-startup.md) | BackOffice attempts all shared-platform indexes at startup without blocking application availability | Accepted |
 | [ADR-030](adr/ADR-030-shooter-workshop-recipe-journal.md) | Keep descriptive recipe journal entries in a separate account-owned collection | Accepted |
 | [ADR-031](adr/ADR-031-public-account-mail-confirmation.md) | Shared public-account recovery and confirmation with site-specific links and configured SMTP | Accepted; deployed delivery unverified |
+| [ADR-032](adr/ADR-032-platform-email-history.md) | Record best-effort platform email outcomes without retrying delivery | Accepted |
+| [ADR-033](adr/ADR-033-feedback-report-ai-github-triage.md) | Triage feedback and Booking reports through a privacy-filtered AI workflow and controlled GitHub issue integration | Accepted; production activation gated |
 
 ## ADR Process
 

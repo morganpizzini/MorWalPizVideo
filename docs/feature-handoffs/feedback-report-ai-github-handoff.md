@@ -1,6 +1,20 @@
 # Feedback and Booking report AI triage
 
-**Status:** Proposed architecture for review; not implemented or validated against a live provider.
+**Status:** Source implementation is complete; production activation remains disabled pending the operator gates below. This handoff records implemented behavior and the remaining unverified deployment work.
+
+## Verified implementation
+
+- `FeedbackTriagePrivacyFilter` locally removes recognizable email, phone, IP, URL, address, identity-label, credential and token patterns; it holds structured/encoded, oversized, empty and insufficient inputs. This is heuristic redaction, not anonymization.
+- The typed `feedback.triage/classify-feedback` prompt stage validates a closed category/confidence response. Non-mock composition routes this workflow to a separate configured Foundry gateway; it never falls back to the existing Chat deployment. Mock mode rejects enabling the feature and never registers real external work.
+- BackOffice registers the hourly `feedback-report-ai-triage` Hangfire job, persistent keyset cursors with per-source activation cutoffs, deterministic triage records, lease claims, bounded retry/backoff, and a rolling 24-hour exact-match HMAC recurrence group. Feedback triage records have TTL expiry aligned to feedback expiry. Group digest/issue receipts have no TTL and require an approved retention policy.
+- High-confidence code issues and qualifying repeated temporary errors use a fixed, content-free issue body. The configured GitHub client is scoped to the configured repository, validates returned issue URLs, disables redirects and resilience replay, and persists the attempt marker before POST. Unknown outcomes are searched and are not blindly retried.
+- Admin feedback and Booking report endpoints add nullable triage summaries; the existing feedback detail and Booking report list display state/category and confirmed issue links. Public APIs, feedback status/revision/unread behavior and Booking moderation are unchanged.
+- There is no in-product manual attach/retry control for unresolved GitHub outcomes. They remain visible as `Unknown`/`CreateAttemptStarted`; operators must investigate externally. Live Foundry/GitHub integration, privacy approval, production Mongo index state and real external writes remain unverified.
+
+The approved recurrence threshold is three distinct source records at confidence
+at least 0.85 within 24 hours. Defaults also cap issue creation to 10 per rolling
+24 hours and work to 100 records per source/job run. Configuration can change
+the confidence, recurrence and batch limits within validated bounds.
 
 ## Outcome
 
@@ -12,13 +26,35 @@ The user owns the target repository and will supply a token created by a reposit
 
 - ServerAPI's `MorWalPizVideo.ServerAPI/Controllers/FeedbackController.cs` receives feedback; `MorWalPizVideo.Domain/Feedback/FeedbackService.cs` accepts only Workshop, bounds description to 4,000 characters, strips URL query/fragment, creates an expiry at 90 days, and records optional reporter identity. BackOffice's `MorWalPizVideo.BackOffice/Controllers/FeedbackController.cs` serves permission-protected, no-store list/detail and revision-checked status actions. Public status contracts are separate.
 - `MorWalPizVideo.ServerAPI/Controllers/Travel/TravelController.cs` and `MorWalPizVideo.Domain/Travel/TravelService.cs` accept authenticated, confirmed-account reports with a reason up to 1,000 characters. `MorWalPizVideo.Models/Models/Travel/TravelModels.cs` ties each to a content target and a moderation status: these are **content moderation reports**, not necessarily software bug reports. BackOffice's `MorWalPizVideo.BackOffice/Controllers/TravelReportsController.cs` reads Mongo directly and handles moderation; it replaces the full report on moderation. AI must not hide, dismiss, restore, or otherwise decide moderation.
-- `MorWalPizVideo.BackOffice/Services/Ai/AiWorkflowService.cs` resolves registered prompt revisions, uses `IAiModelGateway`, validates responses, and stores metadata-only execution records. `AiPromptCatalog.cs` has a closed stage/schema registry and bootstrap baselines; `AiPromptOperationsService.cs` evaluates registered schemas. `LegacyAiWorkflowService.cs` is selected outside mock mode when AI orchestration is disabled. `Program.cs` currently wires a single `AzureOpenAIChatCompletionService` from `AzureConfig:OpenAi`; a second deployment is not selected by workflow. The user identifies the sibling as Decision-1.1 version 1; whether it supports this connector, chat endpoint, and structured output is unverified.
+- `MorWalPizVideo.BackOffice/Services/Ai/AiWorkflowService.cs` resolves registered prompt revisions, uses `IAiModelGateway`, validates responses, and stores metadata-only execution records. `Program.cs` routes triage only to the independently configured sibling `AzureOpenAIChatCompletionService`; existing Chat stages retain their original gateway. The user identifies the sibling as Decision-1.1 version 1; connector, endpoint, authentication and structured-output compatibility remain unverified.
 - `MorWalPizVideo.BackOffice/Services/DiagnosticsProblemStore.cs` has `DiagnosticsRedactor` for certain credential-bearing diagnostic patterns. It is not a general personal-data detector and does not establish that arbitrary feedback is safe for external disclosure.
 - `Program.cs` registers the Hangfire server and recurring jobs only when `EnableHangFire` is enabled; `Configuration/HangfireConfiguration.cs` requires durable SQL storage. The checked-in `appsettings.json` enables Hangfire; effective deployed settings are unknown. Existing index startup is non-blocking, so correctness must not assume the manifest has successfully applied.
-- `frontend/back-office-spa/src/routes/feedback/detail/Component.tsx` shows individual feedback. `frontend/back-office-spa/src/routes/travelReports/index.tsx` shows a Booking report table using direct fetch; shared typed `frontend/fe-packages/services/src/travelReportsService.ts` already exists and validates numeric enum values. The reported content has no established report-detail route in the inspected SPA.
+- `frontend/back-office-spa/src/routes/feedback/detail/Component.tsx` shows individual feedback. `frontend/back-office-spa/src/routes/travelReports/index.tsx` shows the Booking report table through the existing typed shared `getTravelReportPage` service. The reported content has no established report-detail route in the inspected SPA.
 - `docs/features/global-feedback.md`, `docs/architecture/shooter-travel.md`, and `docs/architecture/adr/ADR-020-backoffice-ai-prompt-orchestration.md` record retention, moderation, and AI privacy boundaries. None establishes permission to publish report text to GitHub.
 
-## Proposed Design
+## Remaining activation blockers
+
+1. The repository owner must approve target visibility and the fixed issue
+   metadata/admin-link exposure. Use a fine-grained token limited to Issues
+   read/write on the configured repository.
+2. The data owner must approve forwarding locally filtered text to Foundry,
+   including residual sensitive-data risk, provider retention, source expiry,
+   and retention of repeat-group digests/issue receipts.
+3. Verify the sibling Decision-1.1 endpoint, authentication, connector,
+   deployment name, structured response, timeout, and rate limits with
+   synthetic content. No live provider call has been performed.
+4. Bootstrap the triage prompt baseline, audit/apply the triage Mongo indexes,
+   and test the token plus issue creation/reconciliation in a private
+   non-production GitHub repository.
+5. Unknown GitHub outcomes have no in-product attach/retry control. Operators
+   must investigate these externally; code deliberately does not retry an
+   uncertain POST.
+
+## Design and operational behavior
+
+The following captures the accepted design. The verified implementation above
+is authoritative where this design describes stronger future controls; known
+gaps and deployment gates are listed explicitly below.
 
 ### Flow and policy
 
@@ -37,7 +73,7 @@ The user owns the target repository and will supply a token created by a reposit
 
 ### Repeated temporary errors
 
-- Proposed default: three **distinct source records** classified as `TemporaryError` with confidence at least 0.85 within a rolling 24-hour window trigger one GitHub issue. These are reports, not verified independent users or independent failures; retries of the same source ID count once. Maintain the existing per-day creation cap. The operator must explicitly approve these defaults before activation.
+- The user confirmed the proposed threshold: three **distinct source records** classified as `TemporaryError` with confidence at least 0.85 within a rolling 24-hour window trigger one GitHub issue. These are reports, not verified independent users or independent failures; retries of the same source ID count once. Maintain the existing per-day creation cap.
 - Group conservatively using source kind plus a keyed HMAC-SHA-256 of locally filtered text after invariant case and whitespace normalization. Use exact normalized matches only; never use fuzzy or LLM-invented similarity, reporter identity, target ID, raw text, or query-bearing URLs. An input reduced to placeholders or without meaningful remaining text is ungroupable and requires human review. Similar but non-identical errors deliberately stay separate; placeholder normalization can also merge different reports, so this is not proof of a shared root cause.
 - Persist only the keyed digest, distinct source IDs and timestamps needed for the rolling window, group state, marker and confirmed issue reference. Protect the HMAC key in Key Vault, never log it, and treat digests as sensitive derived data, not anonymous data. Evaluate on each newly classified record and on subsequent hourly passes so out-of-order processing cannot miss the rolling-window threshold. Use an atomic group claim and the same pre-send/unknown-outcome protocol as individual issues; group and source links are updated idempotently and reconciled after crashes.
 - Once a group has a confirmed issue, link later exact matches to it instead of creating another, even if the issue was closed; do not automatically reopen it. Each source link respects its own retention/deletion. Retain the compact group receipt, digest and issue reference for deduplication under an explicitly approved retention policy; do not retain raw or filtered text. Never create a new issue merely because a source link or rolling-window count expired. For key rotation, pause recurrence processing on every instance, retain the previous key in a protected versioned key ring, and resume only once every worker uses the same active key and all retained prior keys for lookups. Search every retained version before creating a group; an existing match remains anchored to its original digest and receipt. Preserve older keys while any of their group receipts remain. If keys or consistent configuration are unavailable, fail closed for new automatic recurrence issues until an operator reconciles affected groups. Document and test this limitation.
@@ -69,37 +105,29 @@ The user owns the target repository and will supply a token created by a reposit
 - **ServerAPI and Booking/Workshop clients:** verify-only for unchanged intake/public responses and shared Mongo compatibility. **ServiceDefaults:** verify inherited resilience configuration; change only if the dedicated client cannot locally suppress unsafe retry.
 - **Deployment:** BackOffice Key Vault, Foundry deployment, GitHub repository/token, durable Hangfire and Mongo index rollout. No AppHost topology change required.
 
-## Impacted Files
+## Implementation file map
 
-### Modify
-
-- `MorWalPizVideo.BackOffice/Program.cs` — gated registrations, named gateway/client, recurring job and options.
-- `MorWalPizVideo.BackOffice/Services/Ai/AiWorkflowService.cs`, `AiModelGateway.cs`, `AiPromptCatalog.cs`, `AiPromptOperationsService.cs` — registered stage, per-workflow model selection, structured validation, evaluation and deterministic fake.
-- `MorWalPizVideo.BackOffice/Controllers/FeedbackController.cs`, `TravelReportsController.cs` — permission-preserving batched admin projections and protected reconciliation actions. Preserve moderation's existing behavior; do not embed triage fields in `TravelReport`.
-- `MorWalPizVideo.Domain/Interfaces/IRepository.cs`, `Repository.cs`, `MockRepository.cs`, and `MorWalPizVideo.Domain/Feedback/FeedbackService.cs` — focused feedback discovery if needed, aligned Mongo/mock behavior. Implement Booking discovery in the appropriate Domain Travel repository surface rather than coupling APIs.
-- `MorWalPizVideo.Models/Constraints/DbCollections.cs` and `MorWalPizVideo.BackOffice/Services/MongoIndexOperationsService.cs` — collection name and reviewed index manifest; verify actual collection-constant file name before editing if source differs.
-- `MorWalPiz.Contracts/Contracts/FeedbackContracts.cs` and the existing Travel contract directory — additive admin DTOs and recovery request/response.
-- `frontend/fe-packages/models/src/feedback.ts`, `travel.ts`, `frontend/fe-packages/services/src/feedbackService.ts`, `travelReportsService.ts` — typed optional projections and admin-only recovery calls.
-- `frontend/back-office-spa/src/routes/feedback/detail/Component.tsx`, `frontend/back-office-spa/src/routes/travelReports/index.tsx` — accessible category, processing and issue-link states; retain existing navigation and permissions.
-- Existing focused tests in `MorWalPizVideo.BackOffice.Tests/Features/FeedbackEndpointTests.cs`, `AiOrchestrationTests.cs`, and relevant shared-service/SPA tests — additive regression coverage.
-
-### Add
-
-- A focused BackOffice privacy filter, triage job/orchestrator, GitHub client, configuration and source-specific administrative reconciliation surface in existing service/controller directories.
-- Typed triage and recurring-error group records and Domain-owned Mongo/mock repositories with atomic claims, state transitions and due-work/discovery queries; focused BackOffice tests for filtering, grouping, concurrency and external-write recovery.
-- Booking route component tests and focused triage/GitHub transport tests alongside the owning packages. Add only the files needed by the chosen existing conventions.
-
-### Generated/Migration
-
-No generated schema migration. Add source-owned Mongo index definitions and update `docs/architecture/operations/mongo-index-manifest.phase4.json` if it mirrors the manifest; audit actual indexes before relying on them. Additive records need no historical data backfill.
-
-### Documentation
-
-Update `docs/features/global-feedback.md`, `docs/architecture/shooter-travel.md`, `docs/architecture/infrastructure.md`, `docs/architecture/security.md`, and `docs/architecture/admin-dashboard.md` with actual implementation and retention/operations. Add or amend an AI/integration ADR for the new provider boundary and controlled GitHub write; update ADR-020 where its stage/model assumptions change. Document Key Vault parameter names, activation and recovery without secret values. Update this handoff with real changes and validation.
-
-### Verify Only
-
-`MorWalPizVideo.ServerAPI/Controllers/FeedbackController.cs`, `MorWalPizVideo.ServerAPI/Controllers/Travel/TravelController.cs`, `MorWalPizVideo.Domain/Travel/TravelService.cs`, `MorWalPizVideo.Models/Models/Feedback.cs`, `MorWalPizVideo.Models/Models/Travel/TravelModels.cs`, `MorWalPizVideo.ServiceDefaults/Extensions.cs`, `frontend/back-office-spa/src/authorization/permissions.ts`, and existing deployment workflow/Key Vault configuration.
+- **BackOffice:** `Program.cs`; `Services/FeedbackTriageJob.cs`,
+  `Services/FeedbackTriageStore.cs`; `Services/Ai/FeedbackTriagePrivacyFilter.cs`,
+  `AiWorkflowService.cs`, `AiModelGateway.cs`, `AiPromptCatalog.cs`, and
+  `AiPromptOperationsService.cs`; `Controllers/FeedbackController.cs` and
+  `TravelReportsController.cs`; `Services/MongoIndexOperationsService.cs`.
+- **Models/contracts:** `MorWalPizVideo.Models/Models/FeedbackTriage.cs`,
+  `Models/Constraints/DbCollections.cs`,
+  `MorWalPiz.Contracts/Contracts/FeedbackContracts.cs`, and
+  `Contracts/Travel/TravelContracts.cs`. No Domain repository or public intake
+  contract changes were needed.
+- **Tests:** `FeedbackTriagePrivacyFilterTests.cs`,
+  `FeedbackTriageWorkflowTests.cs`, `FeedbackTriageGitHubClientTests.cs`, and
+  the triage manifest assertions in `MongoIndexOperationsTests.cs`.
+- **BackOffice SPA/shared frontend:** models in `feedback.ts`, `travel.ts`, and
+  `index.ts`; triage shape validation in `travelReportsService.ts`; feedback
+  detail and Booking report list views, plus focused component/service tests.
+- **Architecture/handoff:** Global Feedback, Shooter Travel, Infrastructure,
+  Security, Admin Dashboard, Mongo operations, ADR-020, new ADR-033, and this
+  handoff.
+- No generated migration or lockfile change. The new Mongo indexes are in the
+  executable manifest; the historical phase-4 sample JSON was not altered.
 
 ## Impact Matrix
 
@@ -107,14 +135,14 @@ Update `docs/features/global-feedback.md`, `docs/architecture/shooter-travel.md`
 |---|---|
 | Backend/API | BackOffice owns job, triage state, external write and protected admin projection; public intake stays unchanged. |
 | Frontend/UI | Refine existing admin feedback detail and Booking report list, not redesign. Use existing React Bootstrap conventions; no shared layout component is needed. |
-| Database/Data | Add compact triage and recurring-error group state, fenced atomic claims and index manifest. Preserve moderation records and feedback's 90-day expiry; derived group digest retention requires explicit approval. |
+| Database/Data | Add separate triage/group state, lease claims, pre-POST conditional state transition and index manifest. Feedback triage records expire with feedback; derived group digest/issue receipt retention requires explicit approval. |
 | Contracts/Models | Add nullable admin-only triage projections; preserve existing enums and public DTOs. Treat absent triage as `Not processed`. |
-| Authentication/Authorization | Retain `feedback.view/manage` and `travelreports.view/manage`; management actions require CSRF and reject unauthorized users. External identity is a scoped GitHub token. |
+| Authentication/Authorization | Existing `feedback.view/manage` and `travelreports.view/manage` permissions continue to protect admin projections. No triage recovery mutation endpoint exists. External identity is a scoped GitHub token. |
 | Validation | Local filtering and privacy holds precede provider use; strict model category/confidence, exact recurrence matching and known repository issue identity; untrusted input is never instructions. |
 | Cache | Existing admin endpoints are no-store; no output-cache tags or cross-API invalidation are required. |
 | Configuration/Secrets | Separate opt-in feature, validated dedicated Foundry and GitHub settings; fail closed without secrets or approvals. |
-| Logging/Telemetry | Safe IDs, execution, category, stage, attempts, duration, queue age and stable failure codes; no user/model text or provider exception bodies. Alert on unknown outcomes, errors, stalled queue and caps. |
-| Background Jobs | Hourly recurring Hangfire job, durable SQL storage and Mongo state; claims and external-write state remain authoritative even under retries and multiple instances. |
+| Logging/Telemetry | Warning logs use safe record identifiers/error codes and omit report/model text and provider bodies. Queue-age/attempt metrics and alerting are not implemented. |
+| Background Jobs | Hourly Hangfire job, durable SQL storage, Mongo cursors and state/lease claims. Multi-instance fault-injection verification remains outstanding. |
 | Deployment/Operations | Index, prompt bootstrap, provider compatibility, privacy and token approval precede activation. No live integration/deployment is implied by this plan. |
 | Backward Compatibility | Disabled by default; nullable additions and a separate collection preserve old source records and public responses. Old BackOffice versions will not display triage. |
 
@@ -125,19 +153,39 @@ The following are proposed configuration keys, not existing configuration. With 
 | Configuration key | Key Vault name | Purpose |
 |---|---|---|
 | `FeedbackTriage:Enabled` | `FeedbackTriage--Enabled` | Explicit opt-in; default false. Requires Hangfire and AI orchestration enabled. |
-| `FeedbackTriage:ActivationCutoffUtc` | `FeedbackTriage--ActivationCutoffUtc` | Approved UTC starting point, persisted on first activation and not reset on restart or flag toggles. |
+| `FeedbackTriage:ActivationCutoffUtc` | `FeedbackTriage--ActivationCutoffUtc` | Required UTC starting point, persisted independently for Feedback and TravelReport on first job run; subsequent configured changes do not move existing cursors. |
 | `FeedbackTriage:Foundry:Endpoint` | `FeedbackTriage--Foundry--Endpoint` | HTTPS endpoint compatible with the selected connector. |
 | `FeedbackTriage:Foundry:DeploymentName` | `FeedbackTriage--Foundry--DeploymentName` | Actual sibling deployment name for Decision-1.1 version 1; the deployment name is operator-defined and need not equal the model name. |
-| `FeedbackTriage:Foundry:ApiKey` | `FeedbackTriage--Foundry--ApiKey` | Foundry credential if the verified connector uses API-key authentication. |
+| `FeedbackTriage:Foundry:ApiKey` | `FeedbackTriage--Foundry--ApiKey` | Required for the current Azure OpenAI connector; verify the sibling deployment supports this authentication method before activation. |
 | `FeedbackTriage:GitHub:Owner` | `FeedbackTriage--GitHub--Owner` | Exact repository owner. |
 | `FeedbackTriage:GitHub:Repository` | `FeedbackTriage--GitHub--Repository` | Exact repository name; no user-controlled repository selection. |
 | `FeedbackTriage:GitHub:Token` | `FeedbackTriage--GitHub--Token` | User-provided fine-grained token, Issues read/write only for that repository. |
 | `FeedbackTriage:Recurrence:HmacKey` | `FeedbackTriage--Recurrence--HmacKey` | Operator-generated high-entropy secret, dedicated to keyed repeat-error fingerprints; protect and rotate with the documented continuity process. |
-| `FeedbackTriage:AdminOrigin` | `FeedbackTriage--AdminOrigin` | Optional approved HTTPS BackOffice SPA origin for issue links. |
+| `FeedbackTriage:AdminOrigin` | `FeedbackTriage--AdminOrigin` | Required approved HTTPS BackOffice SPA origin without credentials, path, query, or fragment; used for links in issue bodies. |
 
-`FeatureManagement:EnableHangFire`, `ConnectionStrings:HangfireConnection`, `FeatureManagement:EnableAiOrchestration`, and existing Key Vault identity/provider configuration remain prerequisites, not new secrets. Use separate safe defaults for batch size, limits and retry policy; validate options when enabled and expose configuration failures without logging values. Confirm the actual Foundry resource/API credential type and GitHub permissions before provisioning; do not assume an Azure OpenAI API key works with this deployment. Credential rotation and revocation must be operationally documented.
+`FeatureManagement:EnableHangFire`, `ConnectionStrings:HangfireConnection`,
+`FeatureManagement:EnableAiOrchestration`, and existing Key Vault identity/provider
+configuration remain prerequisites. `ActivationCutoffUtc` must parse as a UTC
+timestamp, for example `2026-12-07T00:00:00Z`; use the intended approved start
+time rather than a local timestamp. `FeedbackTriage:Enabled` defaults to false.
+The optional bounded values are `BatchSize` (default 100, range 1–250),
+`IssueLimitPerDay` (default 10, range 1–100),
+`ConfidenceThresholdPercent` (default 85, range 50–100),
+`RecurrenceCount` (default 3, range 2–20), and
+`RecurrenceWindowHours` (default 24, range 1–168).
 
-The initial HMAC key has a stable version identifier in non-secret configuration; protected versioned prior-key entries must be provisioned during rotation, with no removal while associated receipts are retained. Before release, document the concrete key-ring names and configuration binding adopted by implementation; never embed prior key material in the handoff.
+`Recurrence:HmacKey` is consumed as its literal UTF-8 bytes, not base64-decoded,
+and must contain at least 32 bytes. Keep it stable while group receipts are
+retained. There is no multi-version key ring; rotation can split groups and
+must be coordinated while triage is paused. Confirm the actual Foundry
+resource/API credential type and GitHub permissions before provisioning; do
+not assume an Azure OpenAI API key works with this deployment. Credential
+rotation and revocation must be operationally documented.
+
+Do not include secret values in this handoff. No historical source records are
+backfilled; the first persisted cursor cutoff is the configured activation
+timestamp. Existing cursors survive restarts, feature toggles and configured
+cutoff changes.
 
 ## Reuse Opportunities
 
@@ -148,45 +196,54 @@ Reuse or extract applicable `DiagnosticsRedactor` credential patterns with expan
 | Rank | Risk and affected surface | Mitigation and verification signal |
 |---|---|---|
 | High | Local filtering misses sensitive free text sent to Foundry; GitHub may be public. | Local redaction and privacy holds, data-owner/privacy approval, provider terms and retention review, no user/model text in issues; adversarial synthetic tests and explicit residual-risk acceptance. No detector guarantees anonymity. |
-| High | Unknown GitHub POST outcome, HTTP/Hangfire retry, or multi-instance overlap creates duplicates. | Pre-send durable marker, no POST retry, fenced claims, unknown state and conservative reconciliation; fault-injection tests at every crash boundary. |
+| High | Unknown GitHub POST outcome, HTTP/Hangfire retry, or multi-instance overlap creates duplicates. | Pre-send durable marker, no POST retry, state/lease claims and conservative marker reconciliation. Fault-injection and multi-instance Mongo tests remain outstanding. |
 | High | Model misclassifies moderation or prompt-injected content as code. | Closed schema, no tools, threshold and representative human-reviewed dataset, per-day cap, no status/moderation mutation; compare false-positive cases before activation. |
 | High | Foundry model/connector or structured output unsupported. | Dedicated deployment spike and real controlled structured-response proof; no fallback to another model. |
-| High | Repeated-error grouping merges unrelated reports, loses receipt on key rotation, or creates duplicate issues. | Exact normalized filtered-text HMAC, minimum meaningful input, threshold and single fenced group receipt; approve retention and test collisions, overlap, key rotation and crash recovery. |
+| High | Repeated-error grouping merges unrelated reports, loses receipt on key rotation, or creates duplicate issues. | Exact normalized filtered-text HMAC, minimum meaningful input, threshold and conditional group claim. Placeholder normalization can merge distinct reports; key rotation has no key ring and requires a paused operational procedure. |
 | Medium | Feedback deletion/expiry races an external write and issue persists after source removal. | Recheck before send, content-free issue, explicit deletion policy and privacy acceptance; exercise deletion at each processing stage. |
-| Medium | Jobs stall, miss late inserts, or use missing indexes. | Cursor wrap, due-work queue, queue lag telemetry and actual index audit; test restart, delayed insertion and backlog drain. |
+| Medium | Jobs stall, miss late inserts, or use missing indexes. | Cursor wrap, due-work query and source-owned indexes; audit actual indexes before activation. Queue-lag telemetry and delayed-insert/backlog integration tests are not implemented. |
 | Medium | Existing Booking full replacement loses fields or admin actions race automation. | Separate triage collection; no automated moderation/status changes; exercise concurrent moderation and triage. |
 | Medium | Untrusted issue URL or excess GitHub permissions. | Fixed repo/host, server-generated URL and narrow token; authorization and hostile URL/redirect tests. |
 | Low | Additional UI data diverges between old and new clients. | Optional admin fields and no public contract changes; old/new compatibility checks. |
 
 ## Technical Debt
 
-- Booking report UI currently uses direct fetch despite an existing shared service and numeric enum types; use that service when touching the route, but do not undertake a broader transport rewrite.
+- The Booking report route now uses the existing shared service and preserves numeric enum validation.
 - Booking moderation uses full replacement and its existing non-transactional target/report update boundary is documented as incomplete. Separate triage storage avoids expanding that debt; broader moderation repair is out of scope.
-- AI orchestration currently shares a single model gateway and legacy fallback; isolate the new stage without migrating unrelated AI features.
-- Index startup is non-blocking; this feature must verify correctness-critical readiness independently rather than treating startup as proof.
+- The general AI orchestration still has its existing Chat gateway and legacy fallback. Triage uses a separate routed deployment without migrating unrelated AI features.
+- Index startup is non-blocking; audit/apply correctness-critical indexes before enabling. The feature does not currently enforce index readiness at runtime.
 
-## Implementation Roadmap
+## Remaining rollout sequence
 
-1. **Admission gate:** confirm repository visibility, privacy/legal basis, provider data handling and approved cutoff. Verify the actual Decision-1.1 version 1 deployment supports the gateway and schema with non-sensitive test data. Approve a synthetic privacy-filter test corpus, recurrence/group-retention policy, evaluation dataset and 0.85 threshold or revise the policy before activation.
-2. **State and discovery:** add compact triage and recurrence-group records, deterministic IDs, Mongo/mock repositories, bounded cursor scans and atomic fenced claims. Verify no duplicates with parallel workers and delayed inserts; audit required indexes.
-3. **Privacy filter and AI stage:** add local filtering and privacy holds before the registered typed workflow, prompt bootstrap/evaluation, deterministic fake and dedicated model routing. Verify filtered provider payloads, existing Chat's original deployment, no legacy triage, and invalid outputs fail closed.
-4. **GitHub adapter and job:** register opt-in job and constrained client; add exact-match recurrence grouping, explicit state transitions, no POST retry, conservative reconciliation and operator recovery. Verify all crash, lease, retry, grouping and throttle cases with fake HTTP and persistent storage.
-5. **Contracts and UI:** expose batched, permission-scoped admin triage data and CSRF-protected recovery actions; add the existing feedback detail and Booking list presentation. Preserve public responses, existing status and moderation, and accessible layouts.
-6. **Documentation and operational validation:** document exact provisioned keys and index/retention/recovery process. Test against a controlled non-production Foundry deployment and private test repository with synthetic content; review model results and duplicate handling. Update this handoff with actual evidence.
-7. **Production rollout:** confirm gates, then enable with a fixed cutoff and low cap; monitor queue age, failed/unknown states and issue quality. Increase limits only after human review. Independent post-validation review is warranted because this introduces AI-driven external writes and private-data processing.
+1. Approve the privacy, repository-visibility and derived-data retention boundaries.
+2. Provision Key Vault values, enable Hangfire and AI orchestration, bootstrap
+   the triage prompt baseline, and audit/apply the triage indexes.
+3. Use synthetic input with the sibling Foundry deployment and a private
+   non-production GitHub repository. Verify model schema, issue body privacy,
+   recurrence and unknown-outcome reconciliation.
+4. Enable the feature with an approved UTC cutoff and default caps. Review
+   initial model classifications and generated issues before increasing limits.
 
-Implementation stops at triage, safe issue creation, admin visibility and recovery. No automatic source moderation, status updates, issue closing/synchronization, historical backfill, model access to source code, or broader admin redesign is included.
+No automatic source moderation, status updates, issue closing/synchronization,
+historical backfill, model access to source code, or broader admin redesign is
+included. There is no in-product recovery action for ambiguous GitHub outcomes.
 
-## Testing Strategy
+## Validation performed and remaining test gaps
 
-- **Unit:** category boundaries, schema failures, injection text, synthetic emails, phone numbers, IPs, URLs, credential formats, malformed/obfuscated data, overlong input and redaction-only content; inspect captured provider payloads and prove privacy holds do not call the provider. Test exact grouping, distinct-source counting, 24-hour boundaries, normalization, false matches and ungroupable input, deterministic issue template, URL/owner validation, and no secrets in logs. The fake stage routes to the dedicated gateway. Tests cannot establish complete PII detection.
-- **Integration/behavior:** BackOffice test project covers eligible new records from both sources, non-code and moderation categories, two versus three repeated reports, same-ID retries, late/out-of-order classification, group concurrency, links to one issue, retention and key-rotation fail-closed behavior, unset/disabled features, provider outages, retry caps, deletion/expiry, no changes to human status/revision and preserved source responses. Include actual Mongo atomicity/index behavior in an isolated integration environment, not only an in-memory fake.
-- **External effect:** simulate successful POST, rejected request, timeout after remote creation, process death before/after POST and before receipt save, lease expiry, simultaneous workers, empty/incomplete/multiple reconciliation matches, and verified operator attach/retry. Assert no second POST on an unknown outcome and no unsafe handler retry.
-- **Contract/security:** old admin records with no triage, existing numeric Booking enums, no triage in public endpoints, view/manage permission matrix, CSRF, fixed-host redirects, configured-repository issue checks and low-privilege token. Inspect actual issue payload to prove absence of free text and sensitive metadata.
-- **Component:** feedback and Booking display with no result, each category, pending/failure/unknown, link and permission-restricted recovery; responsive table, keyboard access, readable errors and external-link behavior. Shared service tests retain malformed-response coverage.
-- **End-to-end/operations:** synthetic input through intake, hourly job, dedicated model, private test GitHub repo, admin link and recovery; verify restart, multiple workers, caps, metrics and release cutoff. No production data is used without the explicit privacy gate.
+- `dotnet build MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore -m:1 -p:BuildInParallel=false` passed. It reports existing ImageSharp vulnerability advisories, package-pruning notices, and nullable warnings.
+- `dotnet test MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore --no-build --filter "FullyQualifiedName~FeedbackTriage|FullyQualifiedName~MongoIndexOperationsTests|FullyQualifiedName~FeedbackEndpointTests"` passed: 54 passed, 0 failed.
+- Focused privacy-filter, triage workflow-routing, Mongo-index manifest and
+  GitHub configured-repository URL tests are included in that backend run.
+- Shared models/services TypeScript builds; focused `travelReportsService`
+  tests (5), feedback/Booking UI tests (3), and the BackOffice SPA production
+  build passed.
+- These checks do not prove actual Mongo atomicity/index state, Foundry
+  compatibility, credential permissions, a live issue write, or visual
+  screenshots at deployed breakpoints.
 
-For frontend delivery, use the installed Impeccable workflow as a **refinement** of the BackOffice `Operate` surface, not a redesign: inspect local product/design context (no BackOffice `PRODUCT.md` or `DESIGN.md` was found), then apply the narrow `harden`/`adapt` review. Capture desktop and narrow-screen evidence for both existing surfaces and check keyboard, visible state, contrast, screen-reader labels and safe links. No new design artifact is required.
+Remaining tests should cover real Mongo cursors/TTL/claims, recurrence boundaries
+and concurrent attempts, plus fault injection around GitHub POST and response
+persistence. External provider tests must use synthetic content only.
 
 ## Migration And Rollback
 
@@ -200,4 +257,4 @@ For frontend delivery, use the installed Impeccable workflow as a **refinement**
 1. Is the target repository private or public, and does the owner approve the fixed content-free issue and admin-link disclosure for that visibility? Repository ownership is confirmed; visibility is not.
 2. Does the applicable privacy notice and provider agreement permit forwarding **locally filtered** feedback and Booking report reasons to Foundry, with the remaining risk of undetected sensitive data? Who approves retention, deletion and derived group-receipt retention?
 3. What exact Foundry endpoint, authentication and deployment name will be provisioned, and does the user's Decision-1.1 version 1 deployment support the required connector and structured response? Verify with synthetic data.
-4. Are the proposed recurrence defaults—three separate reports with exact filtered-text matches within 24 hours—and the conservative no-new-issue policy after a group has a receipt acceptable? The user confirmed that recurring temporary errors should create issues; the exact matching rule and threshold remain proposals.
+4. The user confirmed the three-distinct-report/24-hour recurrence threshold. The remaining operator decision is how long compact repeat-group digests and issue receipts may be retained.

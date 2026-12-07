@@ -25,6 +25,15 @@ export interface FeedbackReceipt {
   authenticated: boolean;
 }
 
+export interface FeedbackTriageSummary {
+  state: string;
+  category?: string | null;
+  confidence?: number | null;
+  errorCode?: string | null;
+  issueNumber?: number | null;
+  issueUrl?: string | null;
+}
+
 export interface FeedbackItem {
   id: string;
   requestId: string;
@@ -45,6 +54,7 @@ export interface FeedbackItem {
   createdAtUtc: string;
   updatedAtUtc: string;
   expiresAtUtc: string;
+  triage?: FeedbackTriageSummary | null;
 }
 
 export interface FeedbackPage {

@@ -1,3 +1,5 @@
+import type { FeedbackTriageSummary } from "./feedback";
+
 export type TravelPlaceType = "Lodging" | "Food";
 export type TravelTipType = "Improve" | "Bring" | "GoodToKnow" | "Positive";
 export type TravelIntentionRole = "Drive" | "Ride" | "Either";
@@ -63,6 +65,7 @@ export interface TravelReport {
   createdAt: string;
   reviewStatus: TravelReportReviewStatus;
   revision: number;
+  triage?: FeedbackTriageSummary | null;
 }
 
 export interface TravelReportPage {

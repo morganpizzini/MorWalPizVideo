@@ -30,6 +30,17 @@ Workshop.
 - Reported content remains visible until a BackOffice manager hides it.
 - Hidden targets are excluded from public reads and derived projections.
 
+BackOffice optionally runs hourly AI triage for open reports. It may create a
+content-free GitHub issue for a high-confidence code issue or a sufficiently
+repeated exact-match temporary error. This automation does not hide, dismiss,
+restore, or otherwise moderate the reported content. Triage state is stored in
+separate BackOffice collections and is shown only in the permission-protected
+admin report list/detail; the public Booking contract is unchanged. Privacy
+filtering is heuristic, so provider approval and synthetic pre-production
+validation remain required before activation. See
+[Global Feedback](../features/global-feedback.md#backoffice-automated-triage)
+and [ADR-033](adr/ADR-033-feedback-report-ai-github-triage.md).
+
 ## Data
 
 Travel collections use the `travel*` prefix. Intention expiry is enforced by a

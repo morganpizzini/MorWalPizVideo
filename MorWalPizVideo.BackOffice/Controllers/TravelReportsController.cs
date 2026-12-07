@@ -3,6 +3,9 @@ using Microsoft.AspNetCore.Mvc;
 using MongoDB.Driver;
 using MorWalPizVideo.BackOffice.Authentication;
 using MorWalPizVideo.BackOffice.Authorization;
+using MorWalPizVideo.BackOffice.Services;
+using MorWalPiz.Contracts.Contracts;
+using MorWalPiz.Contracts.Contracts.Travel;
 using MorWalPizVideo.Models.Constraints;
 using MorWalPizVideo.Models.Models.Travel;
 
@@ -13,7 +16,7 @@ public sealed record TravelReportModerationRequest(string Action, long ExpectedR
 [ApiController]
 [Route("api/v1/travel-reports")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class TravelReportsController(IMongoDatabase database) : ControllerBase
+public sealed class TravelReportsController(IMongoDatabase database, IFeedbackTriageSummaryProvider triageProvider) : ControllerBase
 {
     [HttpGet]
     [AllowUser(AuthorizationPermissionKeys.TravelReportsView, AuthorizationPermissionKeys.TravelReportsManage)]
@@ -28,7 +31,12 @@ public sealed class TravelReportsController(IMongoDatabase database) : Controlle
         var items = await collection.Find(filter).SortByDescending(x => x.CreatedAt)
             .Skip((page - 1) * pageSize).Limit(pageSize).ToListAsync(ct);
         var total = await collection.CountDocumentsAsync(filter, cancellationToken: ct);
-        return Ok(new { items, page, pageSize, total });
+        var triage = await triageProvider.GetSummariesAsync("TravelReport", items.Select(item => item.Id), ct);
+        var projected = items.Select(item => new TravelReportAdminItemContract(
+            item.Id, item.TargetKind, item.TargetId, item.Reason, item.CreatedAt, item.ReviewStatus, item.Revision,
+            triage.TryGetValue(item.Id, out var summary) ? new FeedbackTriageSummaryContract(
+                summary.State, summary.Category, summary.Confidence, summary.ErrorCode, summary.IssueNumber, summary.IssueUrl) : null)).ToArray();
+        return Ok(new TravelReportAdminPageContract(projected, page, pageSize, total));
     }
 
     [HttpGet("{id}")]
@@ -37,7 +45,13 @@ public sealed class TravelReportsController(IMongoDatabase database) : Controlle
     {
         var report = await database.GetCollection<TravelReport>(DbCollections.TravelReports)
             .Find(x => x.Id == id).FirstOrDefaultAsync(ct);
-        return report is null ? NotFound() : Ok(report);
+        if (report is null) return NotFound();
+        var summary = await triageProvider.GetSummaryAsync("TravelReport", id, ct);
+        var triage = summary is null ? null : new FeedbackTriageSummaryContract(
+            summary.State, summary.Category, summary.Confidence, summary.ErrorCode, summary.IssueNumber, summary.IssueUrl);
+        return Ok(new TravelReportAdminItemContract(
+            report.Id, report.TargetKind, report.TargetId, report.Reason, report.CreatedAt,
+            report.ReviewStatus, report.Revision, triage));
     }
 
     [HttpPut("{id}/moderation")]

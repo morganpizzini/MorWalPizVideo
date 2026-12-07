@@ -61,6 +61,7 @@ Excluded:
 30. [Shared public-account recovery and confirmation](adr/ADR-031-public-account-mail-confirmation.md)
 31. [Best-effort platform email history](adr/ADR-032-platform-email-history.md)
 32. [Shooter Travel / Booking](shooter-travel.md)
+33. [Feedback and Booking AI/GitHub triage](adr/ADR-033-feedback-report-ai-github-triage.md)
 
 ## Architectural Baseline
 

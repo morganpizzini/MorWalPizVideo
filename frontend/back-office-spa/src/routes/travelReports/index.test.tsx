@@ -18,6 +18,12 @@ describe('travel reports list', () => {
         createdAt: '2026-12-01T10:00:00Z',
         reviewStatus: 1,
         revision: 3,
+        triage: {
+          state: 'Created',
+          category: 'CodeIssue',
+          issueNumber: 42,
+          issueUrl: 'https://github.com/example/repo/issues/42',
+        },
       }],
       page: 1,
       pageSize: 20,
@@ -28,6 +34,10 @@ describe('travel reports list', () => {
 
     expect(await screen.findByText('Range: range-1')).toBeInTheDocument();
     expect(screen.getByText('Dismissed')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'GitHub issue #42' })).toHaveAttribute(
+      'href',
+      'https://github.com/example/repo/issues/42',
+    );
     expect(getTravelReportPage).toHaveBeenCalledWith(1, 20);
   });
 

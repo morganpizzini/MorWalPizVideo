@@ -8,6 +8,17 @@ Source-owned index operations now exist:
 
 - BackOffice API exposes authenticated index operations at `GET /api/mongoindexes/audit`, `POST /api/mongoindexes/apply`, and the explicit legacy-removal route `POST /api/mongoindexes/remove`.
 - In Mongo mode, BackOffice attempts every index in its executable manifest at startup in a background service, including the blog, Workshop, YouTube, feedback, and blog-interaction definitions and the two BlogRepository indexes. Entries are applied sequentially and audited after each attempt. Failures are logged and do not block startup or readiness; unattempted entries are reported separately. Mock mode skips this path. ServerAPI and ShortLinks do not create or verify indexes at startup. See [ADR-029](adr/ADR-029-nonblocking-mongo-index-startup.md).
+- Feedback triage adds `feedback.status_createdat_id`,
+  `travelreports.reviewstatus_createdat_id`,
+  `feedbacktriage.state_nextattempt_lease`,
+  `feedbacktriage.source_fingerprint_category_created`, and
+  `feedbacktriage.state_createattempt`, and
+  `feedbacktriage.expiresat.ttl`. These are included in the executable
+  manifest. Audit/apply them before enabling triage; non-blocking startup is
+  not proof that the required query indexes exist. The TTL index expires
+  feedback triage records with their source; repeat-group receipts have no TTL.
+  See
+  [ADR-033](adr/ADR-033-feedback-report-ai-github-triage.md).
 - The executable allowlist in `MongoIndexOperationsService` is the runtime authority for audit/apply/remove operations. The operational file `docs/architecture/operations/mongo-index-manifest.phase4.json` is a phase-4 review snapshot, is not loaded dynamically at runtime, and must not be used for an apply request until it has been reconciled against the executable allowlist.
 - Automatic startup creation is fail-open. A startup log, health response or API response does not prove that every index exists; use the authenticated audit operation to inspect actual state. Existing Mongo connectivity health checks remain independent and may still report a database outage.
 - The source manifest includes unique and TTL indexes. Missing unique indexes can permit duplicate writes before creation; TTL creation can expire already-expired documents. The owner accepts these risks and will manage logged failures. Review duplicates and TTL effects before a real rollout; startup does not clean data or remove/replace indexes.

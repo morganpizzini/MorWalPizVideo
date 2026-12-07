@@ -318,6 +318,11 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             Name: "ix_feedback_status_application_creationdatetime_desc",
             Keys: new BsonDocument { { "status", 1 }, { "application", 1 }, { "creationDateTime", -1 }, { "_id", -1 } }),
         new(
+            Key: "feedback.status_createdat_id",
+            Collection: DbCollections.Feedback,
+            Name: "ix_feedback_status_creationdatetime_id",
+            Keys: new BsonDocument { { "status", 1 }, { "creationDateTime", 1 }, { "_id", 1 } }),
+        new(
             Key: "feedback.reporter_application_created_desc",
             Collection: DbCollections.Feedback,
             Name: "ix_feedback_reporter_application_creationdatetime_desc",
@@ -326,6 +331,38 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             Key: "feedback.expiresat.ttl",
             Collection: DbCollections.Feedback,
             Name: "ix_feedback_expiresat_ttl",
+            Keys: new BsonDocument("expiresAtUtc", 1),
+            ExpireAfter: TimeSpan.Zero),
+        new(
+            Key: "travelreports.reviewstatus_createdat_id",
+            Collection: DbCollections.TravelReports,
+            Name: "ix_travelreports_reviewstatus_createdat_id",
+            Keys: new BsonDocument { { "reviewStatus", 1 }, { "createdAt", 1 }, { "_id", 1 } }),
+        new(
+            Key: "feedbacktriage.state_nextattempt_lease",
+            Collection: DbCollections.FeedbackTriage,
+            Name: "ix_feedbacktriage_state_nextattempt_lease",
+            Keys: new BsonDocument { { "state", 1 }, { "nextAttemptAtUtc", 1 }, { "leaseExpiresAtUtc", 1 } }),
+        new(
+            Key: "feedbacktriage.source_fingerprint_category_created",
+            Collection: DbCollections.FeedbackTriage,
+            Name: "ix_feedbacktriage_source_fingerprint_category_created",
+            Keys: new BsonDocument
+            {
+                { "sourceKind", 1 },
+                { "fingerprint", 1 },
+                { "category", 1 },
+                { "sourceCreatedAtUtc", 1 }
+            }),
+        new(
+            Key: "feedbacktriage.state_createattempt",
+            Collection: DbCollections.FeedbackTriage,
+            Name: "ix_feedbacktriage_state_createattempt",
+            Keys: new BsonDocument { { "state", 1 }, { "createAttemptAtUtc", 1 } }),
+        new(
+            Key: "feedbacktriage.expiresat.ttl",
+            Collection: DbCollections.FeedbackTriage,
+            Name: "ix_feedbacktriage_expiresat_ttl",
             Keys: new BsonDocument("expiresAtUtc", 1),
             ExpireAfter: TimeSpan.Zero),
         .. WorkshopMongoIndexes.Manifest.Select(index => new MongoIndexManifestEntry(

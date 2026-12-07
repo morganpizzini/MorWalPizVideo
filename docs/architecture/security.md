@@ -35,6 +35,16 @@ confirmation, carry retention deadlines, and must not be enabled with real
 content until the applicable privacy/retention policy is approved. See
 [ADR-020](adr/ADR-020-backoffice-ai-prompt-orchestration.md).
 
+The optional BackOffice feedback/Booking triage workflow filters text locally
+before its dedicated Foundry call and creates only fixed-template GitHub issues
+without source text or model-generated content. The local filter is heuristic,
+not an anonymization guarantee; enabling it requires explicit data-owner
+approval of provider handling and a synthetic test against the configured
+deployment. GitHub credentials are a fine-grained token scoped to one
+repository's Issues read/write operations. Unknown POST outcomes are not
+replayed automatically. See
+[ADR-033](adr/ADR-033-feedback-report-ai-github-triage.md).
+
 ## Immediate Secret Incident
 
 Secret-bearing material exists in tracked BackOffice artifacts, VideoImporter migrations/settings, and development data. Assume exposed credentials are compromised until proven otherwise.
