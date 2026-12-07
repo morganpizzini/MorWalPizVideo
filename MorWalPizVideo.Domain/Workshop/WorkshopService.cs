@@ -646,7 +646,8 @@ public sealed partial class WorkshopService(
         {
             var updated = recipe with
             {
-                Name = next.Name, Caliber = next.Caliber, Oal = next.Oal, BulletWeight = next.BulletWeight,
+                Name = next.Name, Caliber = next.Caliber, Oal = next.Oal, Crimp = next.Crimp,
+                BulletWeight = next.BulletWeight,
                 BulletForm = next.BulletForm, Primer = next.Primer, Powder = next.Powder,
                 PrimerProductId = next.PrimerProductId, PowderProductId = next.PowderProductId,
                 PowderWeight = next.PowderWeight, Notes = next.Notes, Version = next.Version, UpdatedAt = Now()
@@ -974,7 +975,8 @@ public sealed partial class WorkshopService(
         var recipe = new AmmoRecipe
         {
             Id = NewId(), AccountId = accountId, Name = snapshot.Name.Trim(), Caliber = snapshot.Caliber.Trim(),
-            Oal = snapshot.Oal, BulletWeight = snapshot.BulletWeight, BulletForm = snapshot.BulletForm,
+            Oal = snapshot.Oal, Crimp = snapshot.Crimp, BulletWeight = snapshot.BulletWeight,
+            BulletForm = snapshot.BulletForm,
             Primer = snapshot.Primer, Powder = snapshot.Powder,
             PrimerProductId = snapshot.PrimerProductId, PowderProductId = snapshot.PowderProductId,
             PowderWeight = snapshot.PowderWeight, Notes = snapshot.Notes, UpdatedAt = Now(), CreationDateTime = Now()

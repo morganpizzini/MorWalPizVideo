@@ -1,5 +1,39 @@
 # Shooter Workshop Architecture Handoff
 
+## Verification follow-up — 2026-12-07 recipe Crimp field
+
+Recipe Crimp is now an optional numeric decimal carried from the create/update
+request through the recipe entity and immutable recipe/production snapshots. It
+is not normalized or rounded. The Workshop recipe form accepts a number and
+shows the saved value in recipe summaries, details, and the production view.
+Existing records remain valid with a missing Crimp value; no data migration is
+required.
+
+Changed files:
+
+- `MorWalPiz.Contracts/Contracts/Workshop/WorkshopContracts.cs`
+- `MorWalPizVideo.Models/Models/Workshop/WorkshopEntities.cs`
+- `MorWalPizVideo.ServerAPI/Controllers/Workshop/WorkshopController.cs`
+- `MorWalPizVideo.Domain/Workshop/WorkshopService.cs`
+- `MorWalPizVideo.Domain/Workshop/WorkshopInventoryService.cs`
+- `MorWalPizVideo.BackOffice.Tests/Features/WorkshopServiceTests.cs`
+- `frontend/fe-packages/models/src/workshop.ts`
+- `frontend/shooter-workshop.client/src/routes/Recipes/action.ts`
+- `frontend/shooter-workshop.client/src/routes/Recipes/component.tsx`
+- `frontend/shooter-workshop.client/src/routes/Recipes/component.test.tsx`
+- `frontend/shooter-workshop.client/src/routes/Recipes/route.test.ts`
+- `frontend/shooter-workshop.client/src/routes/RecipeProduction/component.tsx`
+- `frontend/shooter-workshop.client/src/i18n.tsx`
+- `docs/architecture/shooter-workshop.md`
+
+Validation:
+
+- `dotnet build MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore -m:1 -p:BuildInParallel=false` — passed; existing dependency vulnerability and nullable warnings remain.
+- `dotnet test MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore --no-build --filter "FullyQualifiedName~Recipe_writes_preserve_crimp_and_canonicalize_oal|FullyQualifiedName~Production_edit_preserves_the_original_recipe_snapshot_after_recipe_changes"` — 2 passed.
+- `yarn --cwd frontend workspace shooter-workshop.client test --run src/routes/Recipes/route.test.ts src/routes/Recipes/component.test.tsx` — 19 passed.
+- `yarn --cwd frontend workspace @morwalpizvideo/models build && yarn --cwd frontend workspace shooter-workshop.client build` — passed.
+- No browser screenshot was captured; the UI behavior is covered by the focused component tests.
+
 ## Verification follow-up — 2026-11-24 firearm detail history and readability
 
 Firearm detail now exposes paginated installation history through the existing

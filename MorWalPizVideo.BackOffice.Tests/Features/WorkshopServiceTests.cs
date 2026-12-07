@@ -432,16 +432,39 @@ public sealed class WorkshopServiceTests
     }
 
     [Fact]
-    public async Task Recipe_writes_canonicalize_oal_and_reject_precision_beyond_two_digits()
+    public async Task Recipe_writes_preserve_crimp_and_canonicalize_oal()
     {
-        var (service, _, _) = CreateService();
+        var (service, scenario, _) = CreateService();
         var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "recipe-primer");
         var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "recipe-powder");
 
         var recipe = await service.CreateRecipeAsync("account-1",
-            new("9mm", "9x19", "1.230", null, null, null, null, null, null, primer.Id, powder.Id));
+            new("9mm", "9x19", "1.230", null, null, null, null, null, null, primer.Id, powder.Id,
+                Crimp: 0.125m));
 
         Assert.Equal("1.23", recipe.Oal);
+        Assert.Equal(0.125m, recipe.Crimp);
+        Assert.Equal(0.125m, BsonSerializer.Deserialize<AmmoRecipe>(recipe.ToBsonDocument()).Crimp);
+        Assert.Equal(0.125m, scenario.Read<AmmoRecipeVersion>(DbCollections.WorkshopRecipeVersions)
+            .Single(version => version.Version == 1).Snapshot.Crimp);
+        var request = JsonSerializer.Deserialize<WorkshopRecipeRequest>(
+            """{"name":"9mm","caliber":"9x19","crimp":0.125}""",
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal(0.125m, request!.Crimp);
+        using var recipeJson = JsonDocument.Parse(
+            JsonSerializer.Serialize(recipe, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Assert.Equal(JsonValueKind.Number, recipeJson.RootElement.GetProperty("crimp").ValueKind);
+        Assert.Equal(0.125m, recipeJson.RootElement.GetProperty("crimp").GetDecimal());
+
+        var updated = await service.UpdateRecipeAsync("account-1", recipe.Id, recipe.Version,
+            new("9mm", "9x19", "1.23", null, null, null, null, null, null, primer.Id, powder.Id,
+                recipe.Version, 0.375m),
+            "recipe-update-with-crimp");
+
+        Assert.Equal(0.375m, updated.Crimp);
+        Assert.Equal(0.375m, scenario.Read<AmmoRecipeVersion>(DbCollections.WorkshopRecipeVersions)
+            .Single(version => version.Version == updated.Version).Snapshot.Crimp);
+
         await Assert.ThrowsAsync<WorkshopValidationException>(() => service.CreateRecipeAsync("account-1",
             new("invalid", "9x19", "1.234", null, null, null, null, null, null, null)));
     }
@@ -724,15 +747,17 @@ public sealed class WorkshopServiceTests
         var bulletPurchase = await service.RecordSupplyPurchaseAsync("account-1", bullet.Id,
             DateTime.UtcNow.AddDays(-1), 100, 20m, "USD", "snapshot-bullet-purchase");
         var recipe = await service.CreateRecipeAsync("account-1",
-            new("Original recipe", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id));
+            new("Original recipe", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id,
+                Crimp: 0.125m));
         var produced = await service.RecordProductionWithSuppliesAsync("account-1",
             new(recipe.Id, DateTime.UtcNow, 50, null, "snapshot-production", recipe.Version,
                 bullet.Id, [new(primerPurchase.Lots.Single().Id, 50)],
                 [new(bulletPurchase.Lots.Single().Id, 50)]));
+        Assert.Equal(0.125m, produced.Session.RecipeSnapshot.Crimp);
 
         var changedRecipe = await service.UpdateRecipeAsync("account-1", recipe.Id, recipe.Version,
             new("Revised recipe", "9mm", null, null, null, null, null, null, null,
-                primer.Id, powder.Id, recipe.Version),
+                primer.Id, powder.Id, recipe.Version, 0.375m),
             "snapshot-recipe-edit");
         var corrected = await service.UpdateProductionAsync("account-1", produced.Session.Id,
             new(new(recipe.Id, DateTime.UtcNow, 55, "corrected quantity", "snapshot-production-edit",
@@ -744,6 +769,7 @@ public sealed class WorkshopServiceTests
         Assert.Equal(recipe.Version + 1, changedRecipe.Version);
         Assert.Equal("Original recipe", corrected.Session.RecipeSnapshot.Name);
         Assert.Equal(recipe.Version, corrected.Session.RecipeSnapshot.Version);
+        Assert.Equal(0.125m, corrected.Session.RecipeSnapshot.Crimp);
         Assert.Equal("Revised recipe", changedRecipe.Name);
         Assert.Single(Assert.Single(await service.GetProductionRecordsAsync("account-1")).Corrections);
     }

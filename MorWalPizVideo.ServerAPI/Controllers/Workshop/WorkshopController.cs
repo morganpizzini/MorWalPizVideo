@@ -661,7 +661,7 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
     private static RecipeSnapshot Snapshot(WorkshopRecipeRequest request) =>
         new(request.Name, request.Caliber, request.Oal, request.BulletWeight, request.BulletForm,
             request.Primer, request.Powder, request.PowderWeight, request.Notes,
-            request.PrimerProductId, request.PowderProductId);
+            request.PrimerProductId, request.PowderProductId, Crimp: request.Crimp);
     private static WorkshopRecipeJournalEntryContract ToContract(WorkshopRecipeJournalEntry entry) =>
         new(entry.Id, entry.RecipeId, entry.EntryDate, entry.TimeOfDay, entry.Weather,
             entry.Temperature, entry.TemperatureUnit, entry.PowerFactor, entry.Notes, entry.CreationDateTime);

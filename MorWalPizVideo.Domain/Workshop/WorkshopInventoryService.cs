@@ -952,7 +952,8 @@ public sealed partial class WorkshopService
 
     private static RecipeSnapshot Snapshot(AmmoRecipe recipe) =>
         new(recipe.Name, recipe.Caliber, recipe.Oal, recipe.BulletWeight, recipe.BulletForm, recipe.Primer,
-            recipe.Powder, recipe.PowderWeight, recipe.Notes, recipe.PrimerProductId, recipe.PowderProductId, recipe.Version);
+            recipe.Powder, recipe.PowderWeight, recipe.Notes, recipe.PrimerProductId, recipe.PowderProductId,
+            recipe.Version, recipe.Crimp);
 
     private async Task<IReadOnlyList<WorkshopInventoryFact>> ProductionInventoryFactsAsync(
         string accountId, IReadOnlyList<WorkshopLotAllocation> primers,

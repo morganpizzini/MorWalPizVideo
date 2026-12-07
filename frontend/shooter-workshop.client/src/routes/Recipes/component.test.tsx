@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { transferableAbortController } from "node:util";
 import { URLSearchParams as NodeURLSearchParams } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WorkshopRecipe, WorkshopRecipeJournalEntry } from "@morwalpizvideo/models";
+import type { WorkshopInventory, WorkshopRecipe, WorkshopRecipeJournalEntry } from "@morwalpizvideo/models";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import type { LoaderFunctionArgs } from "react-router";
 import { I18nProvider } from "../../i18n";
@@ -31,6 +31,7 @@ const recipes: WorkshopRecipe[] = [
     accountId: "account-1",
     name: "Practice",
     caliber: "9x19",
+    crimp: 0.125,
     primerProductId: "primer-1",
     powderProductId: "powder-1",
     status: "Active",
@@ -38,6 +39,18 @@ const recipes: WorkshopRecipe[] = [
     updatedAt: "2026-11-15T00:00:00Z",
   },
 ];
+
+const inventory: WorkshopInventory = {
+  products: [
+    { id: "primer-1", type: "Primer", name: "Small pistol", brand: "Brand", archived: false, revision: 0 },
+    { id: "powder-1", type: "Powder", name: "Powder A", archived: false, revision: 0 },
+  ],
+  lots: [],
+  componentPurchases: [],
+  spending: [],
+  partialConsumptionCosts: [],
+  missingComponentPrices: [],
+};
 
 afterEach(() => {
   cleanup();
@@ -83,6 +96,48 @@ describe("Recipes", () => {
     expect(screen.getByRole("heading", { name: "Practice" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "+ New recipe" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Inventory must be available online to edit recipe products.")).toBeTruthy();
+  });
+
+  it("shows Crimp in the recipe summary and details", () => {
+    const router = createMemoryRouter([
+      {
+        path: "/ammunition",
+        element: <Recipes recipes={recipes} inventory={null} embedded />,
+      },
+      recipeJournalRoute(),
+    ], { initialEntries: ["/ammunition?recipeId=recipe-1"] });
+
+    render(
+      <I18nProvider>
+        <RouterProvider router={router} />
+      </I18nProvider>,
+    );
+
+    expect(document.querySelector(".record-card")?.textContent).toContain("Crimp: 0.125");
+    const dialog = screen.getByRole("dialog", { name: "Practice" });
+    expect(within(dialog).getByText("Crimp", { selector: "dt" })).toBeTruthy();
+    expect(within(dialog).getByText("0.125", { selector: "dd" })).toBeTruthy();
+  });
+
+  it("uses a numeric Crimp input and restores its saved value when editing", () => {
+    const router = createMemoryRouter([
+      {
+        path: "/ammunition",
+        element: <Recipes recipes={recipes} inventory={inventory} embedded />,
+      },
+      recipeJournalRoute(),
+    ], { initialEntries: ["/ammunition?recipeId=recipe-1"] });
+
+    render(
+      <I18nProvider>
+        <RouterProvider router={router} />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const crimp = screen.getByLabelText("Crimp") as HTMLInputElement;
+    expect(crimp.type).toBe("number");
+    expect(crimp.value).toBe("0.125");
   });
 
   it("keeps the selected recipe in search parameters and displays its journal", async () => {

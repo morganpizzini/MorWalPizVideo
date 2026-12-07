@@ -82,6 +82,7 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const name = text(form, "name");
   const caliber = text(form, "caliber");
+  const crimp = numberValue(form, "crimp");
   const bulletWeight = numberValue(form, "bulletWeight");
   const powderWeight = numberValue(form, "powderWeight");
   const primerProductId = text(form, "primerProductId");
@@ -90,6 +91,7 @@ export async function action({ request }: ActionFunctionArgs) {
   if (
     !name ||
     !caliber ||
+    crimp === undefined ||
     bulletWeight === undefined ||
     powderWeight === undefined ||
     !primerProductId ||
@@ -127,6 +129,7 @@ export async function action({ request }: ActionFunctionArgs) {
     name,
     caliber,
     oal: text(form, "oal"),
+    crimp,
     bulletWeight,
     bulletForm: text(form, "bulletForm"),
     primer: productLabel(primerProduct.brand, primerProduct.name),

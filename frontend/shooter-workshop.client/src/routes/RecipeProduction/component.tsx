@@ -14,6 +14,7 @@ import type { OnlineInventoryAvailability } from "../onlineInventory";
 const fields = [
   ["caliber", "Caliber"],
   ["oal", "OAL"],
+  ["crimp", "Crimp"],
   ["bulletWeight", "Bullet weight"],
   ["bulletForm", "Bullet form"],
   ["primer", "Primer"],

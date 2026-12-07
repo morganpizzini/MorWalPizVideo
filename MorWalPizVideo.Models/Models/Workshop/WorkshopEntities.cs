@@ -156,7 +156,7 @@ public sealed record RecipeSnapshot(
     string Name, string Caliber, [property: BsonSerializer(typeof(TolerantDecimalStringSerializer))] string? Oal, decimal? BulletWeight, string? BulletForm,
     string? Primer, string? Powder, decimal? PowderWeight, string? Notes,
     string? PrimerProductId = null, string? PowderProductId = null,
-    long Version = 1)
+    long Version = 1, [property: BsonElement("crimp")] decimal? Crimp = null)
 {
     [BsonExtraElements, JsonIgnore]
     public BsonDocument? LegacyFields { get; init; }
@@ -168,6 +168,7 @@ public sealed record AmmoRecipe : BaseEntity
     [BsonElement("name")] public string Name { get; init; } = string.Empty;
     [BsonElement("caliber")] public string Caliber { get; init; } = string.Empty;
     [BsonElement("oal"), BsonSerializer(typeof(TolerantDecimalStringSerializer))] public string? Oal { get; init; }
+    [BsonElement("crimp")] public decimal? Crimp { get; init; }
     [BsonElement("bulletWeight")] public decimal? BulletWeight { get; init; }
     [BsonElement("bulletForm")] public string? BulletForm { get; init; }
     [BsonElement("primer")] public string? Primer { get; init; }

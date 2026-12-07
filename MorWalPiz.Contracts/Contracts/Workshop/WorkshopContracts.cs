@@ -156,6 +156,7 @@ public class WorkshopRecipeRequest
     [Required, StringLength(160)] public string Name { get; init; } = string.Empty;
     [Required, StringLength(80)] public string Caliber { get; init; } = string.Empty;
     [StringLength(80)] public string? Oal { get; init; }
+    public decimal? Crimp { get; init; }
     public decimal? BulletWeight { get; init; }
     [StringLength(160)] public string? BulletForm { get; init; }
     [StringLength(160)] public string? Primer { get; init; }

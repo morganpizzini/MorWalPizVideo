@@ -13,6 +13,7 @@ const fields = [
   ["name", "Name", "text", true],
   ["caliber", "Caliber", "text", true],
   ["oal", "OAL", "text", false],
+  ["crimp", "Crimp", "number", false],
   ["bulletWeight", "Bullet weight", "number", false],
   ["bulletForm", "Bullet form", "text", false],
   ["powderWeight", "Powder weight", "number", false],
@@ -101,6 +102,7 @@ export default function Recipes({
               <p>
                 {recipe.primer || t("Primer not set")} ·{" "}
                 {recipe.oal || t("OAL not set")}
+                {recipe.crimp != null ? ` · ${t("Crimp")}: ${recipe.crimp}` : ""}
               </p>
               <p>
                 {recipe.powder || t("Powder not set")}

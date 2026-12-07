@@ -507,6 +507,7 @@ const italian: Record<string, string> = {
   "recipe details": "dettagli ricetta",
   "Bullet weight": "Peso ogiva",
   "Bullet form": "Forma ogiva",
+  "Crimp": "Crimpatura",
   "Primer": "Innesco",
   "OAL": "OAL",
   "Not set": "Non impostato",

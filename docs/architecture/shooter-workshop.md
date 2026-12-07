@@ -161,6 +161,8 @@ selected lot and purchase-price evidence. Editing an existing production record 
 product and lot effects and retains an auditable correction history. Recipe identity
 stays fixed so shooting-history links are not silently rewritten; the production's
 recipe snapshot also remains unchanged when the current recipe is later revised.
+Crimp is stored as a numeric recipe value and copied unchanged into version and
+production snapshots.
 Corrected quantity cannot be less than the amount already consumed.
 Primer and bullet purchase cost is attributed as recorded stock is consumed.
 Powder and case cost is recognized at purchase time without inferring their

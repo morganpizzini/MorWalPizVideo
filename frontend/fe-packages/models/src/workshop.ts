@@ -199,6 +199,7 @@ export interface WorkshopRecipe {
   name: string;
   caliber: string;
   oal?: string | null;
+  crimp?: number | null;
   bulletWeight?: number | null;
   bulletForm?: string | null;
   primer?: string | null;
@@ -270,6 +271,7 @@ export interface WorkshopRecipeSnapshot {
   name: string;
   caliber: string;
   oal?: string | null;
+  crimp?: number | null;
   bulletWeight?: number | null;
   bulletForm?: string | null;
   primer?: string | null;
