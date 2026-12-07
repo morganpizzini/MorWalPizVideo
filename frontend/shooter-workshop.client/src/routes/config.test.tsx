@@ -23,6 +23,7 @@ describe("Workshop route configuration", () => {
       "components",
       "maintenance",
       "ammunition",
+      "resources/recipes/:recipeId/journal",
       "recipes",
       "recipes/:recipeId/produce",
       "production",
@@ -50,6 +51,11 @@ describe("Workshop route configuration", () => {
     expect(inventoryRoute?.lazy).toBeTypeOf("function");
     expect(inventoryRoute?.loader).toBeUndefined();
     expect(inventoryRoute?.action).toBeUndefined();
+    const journalResourceRoute = shellRoute?.children?.find(
+      (route) => route.path === "resources/recipes/:recipeId/journal",
+    );
+    expect(journalResourceRoute?.lazy).toBeTypeOf("function");
+    expect(journalResourceRoute?.element).toBeUndefined();
     for (const path of ["firearms", "sessions/shooting", "history", "integrity"]) {
       const route = shellRoute?.children?.find((candidate) => candidate.path === path);
       expect(route?.lazy, `${path} lazy resolver`).toBeTypeOf("function");

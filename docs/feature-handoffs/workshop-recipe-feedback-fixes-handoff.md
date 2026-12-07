@@ -37,8 +37,10 @@ state remain for the user to verify manually.
   no longer passes journal data through the page loader.
 - [component.test.tsx](../../frontend/shooter-workshop.client/src/routes/Recipes/component.test.tsx)
   and [route.test.ts](../../frontend/shooter-workshop.client/src/routes/Ammunition/route.test.ts)
-  cover the intended UI and router regressions. Execution is currently blocked
-  by the Workshop app's Vitest mock-registration error (details below).
+  cover the intended UI and router regressions.
+- [config.test.tsx](../../frontend/shooter-workshop.client/src/routes/config.test.tsx)
+  includes the `resources/recipes/:recipeId/journal` resource route in the
+  protected-shell route list and asserts it is a lazy, element-less route.
 - [index.ts](../../frontend/fe-packages/models/src/index.ts) exports the
   existing `DeleteWorkshopShootingSessionRequest` type required by the
   in-progress shared service source, allowing the shared package build to
@@ -50,12 +52,18 @@ state remain for the user to verify manually.
   — passed, 17 tests.
 - `yarn --cwd frontend build:models && yarn --cwd frontend workspace @morwalpizvideo/services build && yarn --cwd frontend workspace shooter-workshop.client build`
   — passed.
-- `yarn --cwd frontend workspace shooter-workshop.client test src/routes/Recipes/component.test.tsx src/routes/Ammunition/route.test.ts`
-  — failed before test execution with `[vitest] Manual mocks require a factory function`.
-  The same error occurs in the unrelated existing
-  `routes/shared.test.tsx` and `routes/Recipes/route.test.tsx`, indicating a
-  broader app test-runner issue rather than a failure assertion from these
-  changes.
+- `npx vitest run` in `frontend/shooter-workshop.client` — passed, 31 files /
+  117 tests. `npx tsc -p tsconfig.app.json --noEmit` — passed.
+- The earlier `[vitest] Manual mocks require a factory function` error was a
+  stale local install only: `frontend/node_modules/vitest/node_modules/@vitest/mocker`
+  contained 2.1.9 instead of resolving the hoisted 3.2.6. A clean
+  `yarn install --frozen-lockfile` does not produce that folder, so CI is
+  unaffected. Local repair: delete `frontend/node_modules/vitest` and rerun
+  `yarn install --frozen-lockfile --check-files`.
+- CI's real failures were two test-only defects fixed here: the route-list
+  assertion missed the new journal resource route, and the no-reload test
+  queried the recipe button synchronously although its route loader renders
+  the element asynchronously (now `findByRole`).
 - No authenticated browser capture was run. The new route and rendering are
   build-verified, but visual behavior still needs browser verification.
 
@@ -227,9 +235,9 @@ redesigning the entire test infrastructure.
    values.
 2. **Done:** hide archived journal creation, omit blank recipe notes, and
    separate journal loading from the page loader.
-3. **Pending:** run route/component tests after the app's Vitest manual-mock
-   registration failure is resolved; verify the UI in an authenticated browser
-   at desktop and mobile sizes.
+3. **Done:** Workshop route/component tests pass (117/117).
+   **Pending:** verify the UI in an authenticated browser at desktop and
+   mobile sizes.
 4. **Deferred at user request:** inspect the supplied trace's server exception,
    verify the deployed Mongo provider/index state, and change the backend only
    if that evidence identifies a cause. Do not infer the 500 is an index issue.

@@ -165,7 +165,7 @@ describe("Recipes", () => {
       </I18nProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /recipe details/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /recipe details/i }));
     await waitFor(() => expect(router.state.location.search).toContain("recipeId=recipe-1"));
     expect(loaderCalls).toBe(1);
   });
