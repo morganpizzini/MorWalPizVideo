@@ -101,6 +101,13 @@ export const routes: RouteObject[] = [
           };
         },
       },
+      {
+        path: "resources/recipes/:recipeId/journal",
+        lazy: async () => {
+          const { recipeJournalResourceLoader } = await import("./recipeJournalResource");
+          return { loader: recipeJournalResourceLoader };
+        },
+      },
       { path: "recipes", element: <Navigate to="/ammunition?tab=recipes" replace /> },
       {
         path: "recipes/:recipeId/produce",

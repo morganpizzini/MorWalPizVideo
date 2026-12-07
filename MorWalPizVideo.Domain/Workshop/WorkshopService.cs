@@ -39,6 +39,7 @@ public sealed record WorkshopMaintenanceCommand(string? FirearmId, string? Compo
 public sealed record WorkshopShootingCommand(string FirearmId, DateTime Date, long TotalRounds, string? Notes,
     IReadOnlyList<ShootingRecipeConsumption> RecipeConsumptions, long UntrackedAmmunition,
     IReadOnlyList<ShootingUsageSegment> UsageSegments, string IdempotencyKey);
+public sealed record WorkshopDeleteShootingSessionCommand(string SessionId, string IdempotencyKey);
 public sealed record WorkshopProductionSelection(string LotId, long Quantity);
 public sealed record WorkshopRecipeJournalCommand(
     string EntryDate, string? TimeOfDay, string? Weather, string? Temperature,
@@ -226,6 +227,108 @@ public sealed partial class WorkshopService(
                 x.OperationId is not null && superseded.Contains(x.OperationId)))
             .ToArray();
     }
+
+    public async Task<ShootingSession> ArchiveShootingSessionAsync(
+        string accountId, string sessionId, CancellationToken ct = default)
+    {
+        RequireAccount(accountId);
+        var session = await repository.GetAsync<ShootingSession>(
+            DbCollections.WorkshopShootingSessions, accountId, sessionId, ct)
+            ?? throw new WorkshopValidationException("Shooting session was not found.");
+        if (session.Archived) return session;
+        var archived = session with { Archived = true };
+        if (!await repository.ReplaceAsync(DbCollections.WorkshopShootingSessions, archived, accountId,
+                cancellationToken: ct))
+            throw new WorkshopConflictException("Shooting session changed while it was being archived.");
+        return archived;
+    }
+
+    public async Task<WorkshopOperationResult> DeleteShootingSessionAsync(
+        string accountId, WorkshopDeleteShootingSessionCommand command, CancellationToken ct = default)
+    {
+        RequireAccount(accountId);
+        RequireText(command.SessionId, "Shooting session ID", 80);
+        RequireText(command.IdempotencyKey, "Idempotency key", 80);
+
+        var payload = JsonSerializer.Serialize(command);
+        var sourceIds = new[] { command.SessionId };
+        var expectedHash = PayloadHash(WorkshopOperationType.ShootingDeleted, [], sourceIds, payload, null);
+        var existingDeletion = await repository.FindOperationAsync(accountId, command.IdempotencyKey, ct);
+        if (existingDeletion is not null &&
+            (existingDeletion.OperationType != WorkshopOperationType.ShootingDeleted ||
+             existingDeletion.PayloadHash != expectedHash))
+            throw new WorkshopConflictException("Idempotency key was already used for a different operation.");
+
+        var session = await repository.GetAsync<ShootingSession>(
+            DbCollections.WorkshopShootingSessions, accountId, command.SessionId, ct);
+        if (session is null)
+        {
+            if (existingDeletion is null)
+                throw new WorkshopValidationException("Shooting session was not found.");
+            return new(existingDeletion, true);
+        }
+
+        if (existingDeletion is null)
+            await ReverseActiveShootingSessionAsync(accountId, session, command, ct);
+
+        var deletion = existingDeletion ?? (await CommitAsync(
+            accountId, command.IdempotencyKey, WorkshopOperationType.ShootingDeleted, Now(), [],
+            sourceIds, payload, ct)).Operation;
+        if (!await repository.DeleteAsync<ShootingSession>(
+                DbCollections.WorkshopShootingSessions, accountId, session.Id, cancellationToken: ct) &&
+            await repository.GetAsync<ShootingSession>(
+                DbCollections.WorkshopShootingSessions, accountId, session.Id, ct) is not null)
+            throw new WorkshopConflictException("Shooting session could not be deleted.");
+        return new(deletion, existingDeletion is not null);
+    }
+
+    private async Task ReverseActiveShootingSessionAsync(
+        string accountId, ShootingSession session, WorkshopDeleteShootingSessionCommand command,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(session.OperationId))
+            throw new WorkshopConflictException("This session has no ledger record and cannot be safely deleted.");
+
+        var operations = await repository.ListAsync<WorkshopOperation>(
+            DbCollections.WorkshopOperations, accountId, ct);
+        var operation = operations.FirstOrDefault(x => x.Id == session.OperationId)
+            ?? throw new WorkshopConflictException("This session's ledger record is unavailable.");
+        if (operations.Any(x => x.OriginalOperationId == operation.Id)) return;
+
+        var reversalKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            $"{accountId}:{session.Id}:{command.IdempotencyKey}:reverse"))).ToLowerInvariant();
+        if (operation.OperationType == WorkshopOperationType.ShootingRecorded)
+        {
+            await CorrectShootingAsync(accountId,
+                new WorkshopCorrectionCommand(operation.Id, null, reversalKey), ct);
+            return;
+        }
+
+        if (operation.OperationType != WorkshopOperationType.ShootingCorrected ||
+            string.IsNullOrWhiteSpace(operation.OriginalOperationId) ||
+            session.CorrectionOfId != operation.OriginalOperationId)
+            throw new WorkshopConflictException("This session's correction history cannot be safely deleted.");
+
+        var original = operations.FirstOrDefault(x => x.Id == operation.OriginalOperationId)
+            ?? throw new WorkshopConflictException("This session's original ledger record is unavailable.");
+        if (original.OperationType != WorkshopOperationType.ShootingRecorded)
+            throw new WorkshopConflictException("This session's correction history is inconsistent.");
+
+        var replacementReversal = operation.Deltas.Concat(original.Deltas)
+            .Select(NegateShootingDelta)
+            .ToArray();
+        await CommitAsync(accountId, reversalKey, WorkshopOperationType.ShootingCorrected, Now(),
+            replacementReversal, [session.Id], JsonSerializer.Serialize(command), ct, operation.Id);
+    }
+
+    private static WorkshopDelta NegateShootingDelta(WorkshopDelta delta) => delta with
+    {
+        RoundsDelta = -delta.RoundsDelta,
+        StockDelta = -delta.StockDelta,
+        AllocationDelta = -delta.AllocationDelta,
+        AllocationConsumedDelta = -delta.AllocationConsumedDelta,
+        AllocationReleasedDelta = -delta.AllocationReleasedDelta
+    };
 
     public async Task<IReadOnlyList<WorkshopActivity>> GetActivitiesAsync(string accountId, int page = 1,
         int pageSize = 100, WorkshopOperationType? type = null, CancellationToken ct = default)
@@ -1439,6 +1542,12 @@ public sealed partial class WorkshopService(
                     if (firearmLabel is not null) return firearmLabel;
                 }
                 return null;
+            case WorkshopOperationType.ShootingDeleted:
+                var deletedSession = await repository.GetAsync<ShootingSession>(
+                    DbCollections.WorkshopShootingSessions, accountId, ids.FirstOrDefault() ?? string.Empty, ct);
+                return deletedSession is null
+                    ? null
+                    : await FirearmLabelAsync(accountId, deletedSession.FirearmId, ct);
             case WorkshopOperationType.ComponentCreated:
             case WorkshopOperationType.ComponentUpdated:
             case WorkshopOperationType.ComponentArchived:
@@ -1687,6 +1796,7 @@ public sealed partial class WorkshopService(
         WorkshopOperationType.SupplyProductUpdated => "Supply product updated",
         WorkshopOperationType.SupplyProductArchived => "Supply product archived",
         WorkshopOperationType.SupplyProductDeleted => "Supply product deleted",
+        WorkshopOperationType.ShootingDeleted => "Shooting session deleted",
         _ => type.ToString()
     };
     private static void RequireAccount(string value) { if (string.IsNullOrWhiteSpace(value)) throw new WorkshopValidationException("Account is required."); }

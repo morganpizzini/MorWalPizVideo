@@ -123,9 +123,18 @@ public sealed class WorkshopRepository(IMongoDatabase database) : IWorkshopRepos
             .Find(x => x.AccountId == accountId && x.OperationType == operationType)
             .ToListAsync(cancellationToken);
 
-    public Task AddOperationAsync(WorkshopOperation operation, CancellationToken cancellationToken = default) =>
-        database.GetCollection<WorkshopOperation>(DbCollections.WorkshopOperations)
-            .InsertOneAsync(operation, cancellationToken: cancellationToken);
+    public async Task AddOperationAsync(WorkshopOperation operation, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await database.GetCollection<WorkshopOperation>(DbCollections.WorkshopOperations)
+                .InsertOneAsync(operation, cancellationToken: cancellationToken);
+        }
+        catch (MongoWriteException exception) when (exception.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            throw new WorkshopDuplicateOperationException();
+        }
+    }
 
     public Task<WorkshopReconciliationState?> GetReconciliationAsync(string accountId, CancellationToken cancellationToken = default) =>
         database.GetCollection<WorkshopReconciliationState>(DbCollections.WorkshopReconciliation)
@@ -243,7 +252,10 @@ public sealed class WorkshopMockRepository(IMockScenario scenario) : IWorkshopRe
         lock (gate)
         {
             if (scenario.Read<WorkshopOperation>(DbCollections.WorkshopOperations).Any(x =>
-                    x.AccountId == operation.AccountId && x.ClientIdempotencyKey == operation.ClientIdempotencyKey))
+                    x.AccountId == operation.AccountId &&
+                    (x.ClientIdempotencyKey == operation.ClientIdempotencyKey ||
+                     operation.OriginalOperationId is not null &&
+                     x.OriginalOperationId == operation.OriginalOperationId)))
                 throw new WorkshopDuplicateOperationException();
             scenario.Add(DbCollections.WorkshopOperations, operation);
         }
@@ -323,7 +335,9 @@ public sealed class WorkshopMockRepository(IMockScenario scenario) : IWorkshopRe
 public sealed class WorkshopDuplicateOperationException : Exception;
 public sealed class WorkshopDuplicateRecipeJournalException : Exception;
 
-public sealed record WorkshopMongoIndexDefinition(string Key, string Collection, string Name, BsonDocument Keys, bool Unique = false);
+public sealed record WorkshopMongoIndexDefinition(
+    string Key, string Collection, string Name, BsonDocument Keys, bool Unique = false,
+    BsonDocument? PartialFilter = null);
 
 public static class WorkshopMongoIndexes
 {
@@ -331,6 +345,10 @@ public static class WorkshopMongoIndexes
     [
         new("operations.account_idempotency.unique", DbCollections.WorkshopOperations, "ux_workshop_operations_account_idempotency",
             new BsonDocument { { "accountId", 1 }, { "clientIdempotencyKey", 1 } }, true),
+        new("operations.account_causal_source.unique", DbCollections.WorkshopOperations,
+            "ux_workshop_operations_account_causal_source",
+            new BsonDocument { { "accountId", 1 }, { "originalOperationId", 1 } }, true,
+            new BsonDocument("originalOperationId", new BsonDocument("$type", "string"))),
         new("operations.account_aggregate_order", DbCollections.WorkshopOperations, "ix_workshop_operations_account_aggregate_order",
             new BsonDocument { { "accountId", 1 }, { "deltas.aggregateKind", 1 }, { "deltas.aggregateId", 1 }, { "effectiveAt", 1 }, { "recordedAt", 1 } }),
         new("installations.account_component_active", DbCollections.WorkshopComponentInstallations, "ix_workshop_installations_account_component_active",

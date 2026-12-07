@@ -394,6 +394,11 @@ public sealed class CorrectWorkshopOperationRequest
     [Required, StringLength(80)] public string IdempotencyKey { get; init; } = string.Empty;
 }
 
+public sealed class DeleteWorkshopShootingSessionRequest
+{
+    [Required, StringLength(80)] public string IdempotencyKey { get; init; } = string.Empty;
+}
+
 public sealed class AdjustWorkshopCounterRequest
 {
     [Required] public WorkshopAggregateKind AggregateKind { get; init; }

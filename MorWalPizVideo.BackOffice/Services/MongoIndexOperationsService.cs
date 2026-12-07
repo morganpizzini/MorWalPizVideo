@@ -328,7 +328,8 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             index.Collection,
             index.Name,
             index.Keys,
-            index.Unique)),
+            index.Unique,
+            index.PartialFilter)),
         .. TravelMongoIndexes.Manifest.Select(index => new MongoIndexManifestEntry(
             index.Key,
             index.Collection,

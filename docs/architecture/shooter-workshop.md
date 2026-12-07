@@ -100,9 +100,13 @@ The shooting-session workflow now accepts recipe quantities rather than browser-
 batch or allocation IDs. ServerAPI resolves each recipe quantity into deterministic
 oldest-production-date-first batch facts before appending the immutable operation. New
 shooting-session documents retain the resolved recipe and batch evidence plus their
-ledger operation ID. The authenticated shooting route lists those sessions and uses
-inline positive corrections or confirmed zero/delete corrections; correction operations
-remain compensating ledger facts and are never physically deleted.
+ledger operation ID. Sessions can be archived without changing their history, totals,
+or ledger effects; archived sessions are read-only and remain included in counts.
+Deleting a session physically removes its session document and reverses its active
+ledger contribution, while immutable operations and deletion activity remain for audit
+and projection replay. Deleting a corrected replacement reverses only that replacement
+contribution. The authenticated route confirms archive or permanent removal separately.
+Missing optional archive state is interpreted as active for existing documents.
 
 Workshop route data uses React Router's deferred-data convention. Protected page
 loaders start their existing service requests and return raw promises without awaiting

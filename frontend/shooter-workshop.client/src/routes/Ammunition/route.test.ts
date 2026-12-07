@@ -18,6 +18,7 @@ import {
 } from "@morwalpizvideo/services";
 import { action } from "./action";
 import { ammunitionShouldRevalidate, loader } from "./loader";
+import { recipeJournalResourceLoader } from "../recipeJournalResource";
 
 vi.mock("@morwalpizvideo/services", () => ({
   ApiResponseError: class ApiResponseError extends Error {
@@ -114,6 +115,29 @@ describe("Ammunition route data functions", () => {
     ).toBe(true);
   });
 
+  it("skips route revalidation when only the selected recipe changes", () => {
+    const args = {
+      currentUrl: new URL("https://workshop.local/ammunition?tab=recipes&filter=active"),
+      nextUrl: new URL("https://workshop.local/ammunition?tab=recipes&filter=active&recipeId=recipe-1"),
+      defaultShouldRevalidate: true,
+    } as Parameters<typeof ammunitionShouldRevalidate>[0];
+
+    expect(ammunitionShouldRevalidate(args)).toBe(false);
+  });
+
+  it("skips route revalidation for journal submissions", () => {
+    const formData = new FormData();
+    formData.set("intent", "journal-create");
+    const args = {
+      currentUrl: new URL("https://workshop.local/ammunition?tab=recipes&recipeId=recipe-1"),
+      nextUrl: new URL("https://workshop.local/ammunition?tab=recipes&recipeId=recipe-1"),
+      formData,
+      defaultShouldRevalidate: true,
+    } as Parameters<typeof ammunitionShouldRevalidate>[0];
+
+    expect(ammunitionShouldRevalidate(args)).toBe(false);
+  });
+
   it("keeps revalidation for non-tab changes and action refreshes", () => {
     const args = {
       currentUrl: new URL("https://workshop.local/ammunition?tab=recipes"),
@@ -142,16 +166,15 @@ describe("Ammunition route data functions", () => {
     vi.mocked(getWorkshopRecipes).mockResolvedValue(recipes);
     vi.mocked(getWorkshopBatches).mockResolvedValue(batches);
 
-    const result = loader({ request: new Request("https://workshop.local/ammunition") } as never);
+    const result = loader();
     await expect(result.recipes).resolves.toEqual(recipes);
     await expect(result.batches).resolves.toEqual(batches);
-    await expect(result.recipeJournal).resolves.toBeNull();
     await expect(result.inventory).resolves.toEqual({ inventory, online: true });
     await expect(result.productionRecords).resolves.toEqual(productionRecords);
     await expect(result.productionPanel).resolves.toEqual([recipes, batches, productionRecords]);
   });
 
-  it("loads journal entries only for a recipe in the account recipe list", async () => {
+  it("loads journal entries through the isolated journal resource", async () => {
     const entries = [{
       id: "journal-1",
       recipeId: "recipe-1",
@@ -161,21 +184,18 @@ describe("Ammunition route data functions", () => {
       temperatureUnit: "C",
       createdAt: "2026-11-25T10:00:00Z",
     }] satisfies WorkshopRecipeJournalEntry[];
-    vi.mocked(getWorkshopRecipes).mockResolvedValue(recipes);
     vi.mocked(getWorkshopRecipeJournalEntries).mockResolvedValue(entries);
 
-    const selected = loader({
-      request: new Request("https://workshop.local/ammunition?tab=recipes&filter=active&recipeId=recipe-1"),
+    const selected = await recipeJournalResourceLoader({
+      params: { recipeId: "recipe-1" },
     } as never);
-    await expect(selected.recipeJournal).resolves.toEqual({ recipeId: "recipe-1", entries });
+    expect(selected).toEqual({ recipeId: "recipe-1", entries });
     expect(getWorkshopRecipeJournalEntries).toHaveBeenCalledWith("recipe-1");
 
-    vi.mocked(getWorkshopRecipeJournalEntries).mockClear();
-    const invalid = loader({
-      request: new Request("https://workshop.local/ammunition?recipeId=another-account-recipe"),
-    } as never);
-    await expect(invalid.recipeJournal).resolves.toBeNull();
-    expect(getWorkshopRecipeJournalEntries).not.toHaveBeenCalled();
+    vi.mocked(getWorkshopRecipeJournalEntries).mockRejectedValue(new Error("Journal unavailable"));
+    await expect(recipeJournalResourceLoader({
+      params: { recipeId: "recipe-1" },
+    } as never)).resolves.toEqual({ recipeId: "recipe-1", error: "Journal unavailable" });
   });
 
   it("dispatches recipe journal submissions through the recipes action", async () => {

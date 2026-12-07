@@ -140,6 +140,13 @@ dashboard from stale counters. Personal-account scale permits replaying affected
 streams synchronously for normal commands; full-account repair remains a bounded
 support/recovery operation.
 
+Shooting corrections and active-session deletion use a unique partial index on
+`(accountId, originalOperationId)` to prevent concurrent mutations from applying
+multiple causal reversals to the same operation. The index covers only operations
+with a string causal source ID; unrelated operations remain unaffected. Existing
+duplicate causal records must be audited and resolved before applying the index.
+Deletion may remove a session document, but it never removes its ledger facts.
+
 Ledger facts and correction chains increase durable storage and require schema-version
 compatibility discipline. Logs and metrics may include operation-safe correlation
 metadata, but must exclude account email, notes, recipe values, and firearm

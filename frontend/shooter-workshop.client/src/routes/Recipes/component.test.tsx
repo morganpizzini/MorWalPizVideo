@@ -3,9 +3,10 @@ import { transferableAbortController } from "node:util";
 import { URLSearchParams as NodeURLSearchParams } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkshopRecipe, WorkshopRecipeJournalEntry } from "@morwalpizvideo/models";
-import { ApiResponseError } from "@morwalpizvideo/services";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
+import type { LoaderFunctionArgs } from "react-router";
 import { I18nProvider } from "../../i18n";
+import { ammunitionShouldRevalidate } from "../Ammunition/loader";
 import Recipes from "./component";
 
 vi.mock("../../components/feedback/FeedbackProvider", () => ({
@@ -53,6 +54,17 @@ function SearchLocation() {
   return <output data-testid="search-location">{location.search}</output>;
 }
 
+function recipeJournalRoute(loader: (recipeId: string) => Record<string, unknown> = (recipeId) => ({
+  recipeId,
+  entries: [],
+})) {
+  return {
+    path: "/resources/recipes/:recipeId/journal",
+    loader: ({ params }: LoaderFunctionArgs) =>
+      loader(params.recipeId ?? ""),
+  };
+}
+
 describe("Recipes", () => {
   it("keeps recipe viewing available while online inventory is unavailable", () => {
     const router = createMemoryRouter([
@@ -94,13 +106,13 @@ describe("Recipes", () => {
             <Recipes
               recipes={recipes}
               inventory={null}
-              journal={Promise.resolve({ recipeId: "recipe-1", entries: [entry] })}
               embedded
             />
             <SearchLocation />
           </>
         ),
       },
+      recipeJournalRoute(() => ({ recipeId: "recipe-1", entries: [entry] })),
     ], { initialEntries: ["/ammunition?tab=recipes&filter=active"] });
 
     render(
@@ -132,14 +144,42 @@ describe("Recipes", () => {
     expect(closedParams.get("filter")).toBe("active");
   });
 
-  it("keeps recipe details open and shows a journal load error", async () => {
-    const journal = Promise.reject(new ApiResponseError({ status: 404, errors: ["Journal unavailable"] }));
-    void journal.catch(() => {});
+  it("does not reload the ammunition route when opening recipe details", async () => {
+    let loaderCalls = 0;
     const router = createMemoryRouter([
       {
         path: "/ammunition",
-        element: <Recipes recipes={recipes} inventory={null} journal={journal} embedded />,
+        loader: () => {
+          loaderCalls += 1;
+          return null;
+        },
+        shouldRevalidate: ammunitionShouldRevalidate,
+        element: <Recipes recipes={recipes} inventory={null} embedded />,
       },
+      recipeJournalRoute(),
+    ], { initialEntries: ["/ammunition?tab=recipes"] });
+
+    render(
+      <I18nProvider>
+        <RouterProvider router={router} />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /recipe details/i }));
+    await waitFor(() => expect(router.state.location.search).toContain("recipeId=recipe-1"));
+    expect(loaderCalls).toBe(1);
+  });
+
+  it("keeps recipe details open and shows a journal load error", async () => {
+    const router = createMemoryRouter([
+      {
+        path: "/ammunition",
+        element: <Recipes recipes={recipes} inventory={null} embedded />,
+      },
+      recipeJournalRoute((recipeId) => ({
+        recipeId,
+        error: "Journal unavailable",
+      })),
     ], { initialEntries: ["/ammunition?tab=recipes"] });
 
     render(
@@ -170,11 +210,11 @@ describe("Recipes", () => {
           <Recipes
             recipes={recipes}
             inventory={null}
-            journal={Promise.resolve({ recipeId: "recipe-1", entries: [] })}
             embedded
           />
         ),
       },
+      recipeJournalRoute(),
     ], { initialEntries: ["/ammunition?tab=recipes&recipeId=recipe-1"] });
 
     render(
@@ -196,8 +236,15 @@ describe("Recipes", () => {
     expect((screen.getByLabelText("Weather") as HTMLInputElement).value).toBe("Clear");
   });
 
-  it("does not allow adding journal entries to archived recipes", () => {
+  it("hides journal creation but keeps archived journal entries readable", async () => {
     const archivedRecipe = { ...recipes[0], status: "Archived" as const };
+    const archivedEntry: WorkshopRecipeJournalEntry = {
+      id: "journal-archived",
+      recipeId: "recipe-1",
+      entryDate: "2026-11-25",
+      notes: "Archived entry",
+      createdAt: "2026-11-25T10:00:00Z",
+    };
     const router = createMemoryRouter([
       {
         path: "/ammunition",
@@ -205,11 +252,11 @@ describe("Recipes", () => {
           <Recipes
             recipes={[archivedRecipe]}
             inventory={null}
-            journal={Promise.resolve({ recipeId: "recipe-1", entries: [] })}
             embedded
           />
         ),
       },
+      recipeJournalRoute((recipeId) => ({ recipeId, entries: [archivedEntry] })),
     ], { initialEntries: ["/ammunition?recipeId=recipe-1"] });
 
     render(
@@ -218,7 +265,50 @@ describe("Recipes", () => {
       </I18nProvider>,
     );
 
-    expect((screen.getByRole("button", { name: "Add journal entry" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Add journal entry" })).toBeNull();
     expect(screen.getByText("Archived recipes are read-only.")).toBeTruthy();
+    const journal = await screen.findByRole("region", { name: "Recipe journal entries" });
+    expect(within(journal).getByText("Archived entry")).toBeTruthy();
+  });
+
+  it.each([null, "", "   "])("does not show an empty recipe notes row for %s", (notes) => {
+    const recipe = { ...recipes[0], notes };
+    const router = createMemoryRouter([
+      {
+        path: "/ammunition",
+        element: <Recipes recipes={[recipe]} inventory={null} embedded />,
+      },
+      recipeJournalRoute(),
+    ], { initialEntries: ["/ammunition?recipeId=recipe-1"] });
+
+    render(
+      <I18nProvider>
+        <RouterProvider router={router} />
+      </I18nProvider>,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Practice" });
+    expect(within(dialog).queryByText("Notes", { selector: "dt" })).toBeNull();
+  });
+
+  it("shows a recipe notes row when notes contain text", () => {
+    const recipe = { ...recipes[0], notes: "Range record" };
+    const router = createMemoryRouter([
+      {
+        path: "/ammunition",
+        element: <Recipes recipes={[recipe]} inventory={null} embedded />,
+      },
+      recipeJournalRoute(),
+    ], { initialEntries: ["/ammunition?recipeId=recipe-1"] });
+
+    render(
+      <I18nProvider>
+        <RouterProvider router={router} />
+      </I18nProvider>,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Practice" });
+    expect(within(dialog).getByText("Notes", { selector: "dt" })).toBeTruthy();
+    expect(within(dialog).getByText("Range record")).toBeTruthy();
   });
 });

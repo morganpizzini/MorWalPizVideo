@@ -1,11 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { correctWorkshopShooting, recordWorkshopShooting } from "@morwalpizvideo/services";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountApiService } from "@morwalpizvideo/services";
 import { action } from "./action";
-
-vi.mock("@morwalpizvideo/services", () => ({
-  correctWorkshopShooting: vi.fn(),
-  recordWorkshopShooting: vi.fn(),
-}));
 
 const request = (values: Record<string, string>) =>
   new Request("https://workshop.local/sessions/shooting", {
@@ -14,21 +9,28 @@ const request = (values: Record<string, string>) =>
     body: new URLSearchParams(values),
   });
 
+let fetchMock: ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
-  vi.clearAllMocks();
   vi.stubGlobal("crypto", { randomUUID: () => "shooting-key" });
+  fetchMock = vi.fn((input: RequestInfo | URL) =>
+    Promise.resolve(
+      String(input).endsWith("/csrf")
+        ? Response.json({ token: "shooting-csrf" })
+        : Response.json({ id: "operation-1" }),
+    ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  accountApiService.resetCsrfToken();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  accountApiService.resetCsrfToken();
 });
 
 describe("Shooting sessions route action", () => {
   it("records recipe quantities and preserves the submitted idempotency key", async () => {
-    vi.mocked(recordWorkshopShooting).mockResolvedValue({
-      id: "operation-1",
-      operationType: "ShootingRecorded",
-      effectiveAt: "2026-11-15T10:00:00Z",
-      recordedAt: "2026-11-15T10:00:00Z",
-      contributionDigest: "digest",
-    });
-
     await expect(action({
       request: request({
         intent: "record",
@@ -42,7 +44,10 @@ describe("Shooting sessions route action", () => {
       }),
     } as never)).resolves.toEqual({ ok: true, intent: "record" });
 
-    expect(recordWorkshopShooting).toHaveBeenCalledWith({
+    const shootingCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).endsWith("/sessions/shooting"));
+    expect(shootingCall).toBeDefined();
+    expect(JSON.parse(String(shootingCall?.[1]?.body))).toEqual({
       firearmId: "firearm-1",
       date: "2026-11-15T10:00:00.000Z",
       totalRounds: 50,
@@ -55,13 +60,6 @@ describe("Shooting sessions route action", () => {
   });
 
   it("submits a correction with the original operation and replacement payload", async () => {
-    vi.mocked(correctWorkshopShooting).mockResolvedValue({
-      id: "operation-2",
-      operationType: "ShootingCorrected",
-      effectiveAt: "2026-11-15T10:00:00Z",
-      recordedAt: "2026-11-15T10:05:00Z",
-      contributionDigest: "digest",
-    });
     const replacement = {
       firearmId: "firearm-1",
       date: "2026-11-15T10:00:00Z",
@@ -81,7 +79,10 @@ describe("Shooting sessions route action", () => {
       }),
     } as never)).resolves.toEqual({ ok: true, intent: "correct" });
 
-    expect(correctWorkshopShooting).toHaveBeenCalledWith({
+    const correctionCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).endsWith("/sessions/shooting/correct"));
+    expect(correctionCall).toBeDefined();
+    expect(JSON.parse(String(correctionCall?.[1]?.body))).toEqual({
       originalOperationId: "operation-1",
       replacementShooting: replacement,
       idempotencyKey: "correction-key",
@@ -98,6 +99,32 @@ describe("Shooting sessions route action", () => {
         untrackedAmmunition: "0",
       }),
     } as never)).resolves.toEqual({ ok: false, error: "Please review the shooting form." });
-    expect(recordWorkshopShooting).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("archives the selected session", async () => {
+    await expect(action({
+      request: request({ intent: "archive", sessionId: "session-1" }),
+    } as never)).resolves.toEqual({ ok: true, intent: "archive" });
+
+    expect(fetchMock.mock.calls.some(([input]) =>
+      String(input).endsWith("/sessions/shooting/session-1/archive"))).toBe(true);
+  });
+
+  it("deletes the selected session with an idempotency key", async () => {
+    await expect(action({
+      request: request({ intent: "delete", sessionId: "session-1", idempotencyKey: "delete-key" }),
+    } as never)).resolves.toEqual({ ok: true, intent: "delete" });
+
+    const deletionCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).endsWith("/sessions/shooting/session-1/delete"));
+    expect(deletionCall).toBeDefined();
+    expect(JSON.parse(String(deletionCall?.[1]?.body))).toEqual({ idempotencyKey: "delete-key" });
+  });
+
+  it("rejects archive and delete requests without a session id", async () => {
+    await expect(action({ request: request({ intent: "delete" }) } as never))
+      .resolves.toEqual({ ok: false, error: "The shooting session is missing." });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

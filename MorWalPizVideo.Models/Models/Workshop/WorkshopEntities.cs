@@ -10,7 +10,7 @@ public enum WorkshopTrackingMode { Counter, Interval, Manual }
 public enum WorkshopComponentStatus { Inventory, Installed, Maintenance, Retired }
 public enum WorkshopRecipeStatus { Active, Archived }
 public enum WorkshopMaintenanceEventType { Inspection, Cleaning, ComponentMaintenance, Replacement, CounterAdjustment, General, Malfunction }
-public enum WorkshopOperationType { FirearmCreated, FirearmUpdated, FirearmArchived, ComponentDefinitionCreated, ComponentDefinitionUpdated, ComponentDefinitionArchived, ComponentDefinitionDeleted, ComponentCreated, ComponentUpdated, ComponentArchived, ComponentDeleted, ComponentInstalled, ComponentRemoved, MaintenanceRecorded, CounterAdjusted, RecipeCreated, RecipeUpdated, RecipeArchived, ProductionRecorded, AllocationRecorded, AllocationReleased, AllocationReallocated, ShootingRecorded, ShootingCorrected, StockAdjusted, ComponentSwapped, SupplyProductCreated, SupplyPurchaseRecorded, SupplyStockAdjusted, SupplyLotStatusChanged, ComponentPurchaseRecorded, ComponentPurchaseCorrected, ProductionEdited, SupplyProductUpdated, SupplyProductArchived, SupplyProductDeleted }
+public enum WorkshopOperationType { FirearmCreated, FirearmUpdated, FirearmArchived, ComponentDefinitionCreated, ComponentDefinitionUpdated, ComponentDefinitionArchived, ComponentDefinitionDeleted, ComponentCreated, ComponentUpdated, ComponentArchived, ComponentDeleted, ComponentInstalled, ComponentRemoved, MaintenanceRecorded, CounterAdjusted, RecipeCreated, RecipeUpdated, RecipeArchived, ProductionRecorded, AllocationRecorded, AllocationReleased, AllocationReallocated, ShootingRecorded, ShootingCorrected, StockAdjusted, ComponentSwapped, SupplyProductCreated, SupplyPurchaseRecorded, SupplyStockAdjusted, SupplyLotStatusChanged, ComponentPurchaseRecorded, ComponentPurchaseCorrected, ProductionEdited, SupplyProductUpdated, SupplyProductArchived, SupplyProductDeleted, ShootingDeleted }
 public enum WorkshopAggregateKind { Firearm, Component, Batch, Allocation, SupplyLot }
 public enum WorkshopProjectionState { Current, Pending, Inconsistent }
 public enum WorkshopSupplyType { Primer, Bullet, Powder, Case, CommercialAmmunition }
@@ -282,6 +282,7 @@ public sealed record ShootingSession : BaseEntity
     [BsonElement("untrackedAmmunition")] public long UntrackedAmmunition { get; init; }
     [BsonElement("correctionOfId")] public string? CorrectionOfId { get; init; }
     [BsonElement("operationId")] public string? OperationId { get; init; }
+    [BsonElement("archived")] public bool Archived { get; init; }
 }
 
 public sealed record WorkshopDelta(

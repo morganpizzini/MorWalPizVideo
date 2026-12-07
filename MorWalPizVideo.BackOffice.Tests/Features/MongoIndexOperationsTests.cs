@@ -59,6 +59,20 @@ public sealed class MongoIndexOperationsTests
                 manifestEntry.Unique == index.Unique));
     }
 
+    [Fact]
+    public void Workshop_causal_source_index_uniquely_guards_corrections_per_account()
+    {
+        var index = WorkshopMongoIndexes.Manifest.Single(item =>
+            item.Key == "operations.account_causal_source.unique");
+
+        Assert.True(index.Unique);
+        Assert.Equal(
+            new BsonDocument { { "accountId", 1 }, { "originalOperationId", 1 } },
+            index.Keys);
+        Assert.Equal(new BsonDocument("originalOperationId", new BsonDocument("$type", "string")),
+            index.PartialFilter);
+    }
+
     [Theory]
     [InlineData(26, "NamespaceNotFound", true)]
     [InlineData(26, null, true)]
@@ -100,7 +114,8 @@ public sealed class MongoIndexOperationsTests
                 manifestEntry.Name == index.Name &&
                 manifestEntry.Collection == index.Collection &&
                 manifestEntry.Keys.Equals(index.Keys) &&
-                manifestEntry.Unique == index.Unique));
+                manifestEntry.Unique == index.Unique &&
+                Equals(manifestEntry.PartialFilter, index.PartialFilter)));
     }
 
     [Fact]

@@ -111,6 +111,8 @@ export {
   recordWorkshopShooting,
   getWorkshopShootingSessions,
   correctWorkshopShooting,
+  archiveWorkshopShootingSession,
+  deleteWorkshopShootingSession,
   getWorkshopDashboard,
   getWorkshopAnalytics,
   getWorkshopHistory,

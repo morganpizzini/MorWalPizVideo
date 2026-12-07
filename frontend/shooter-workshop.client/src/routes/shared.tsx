@@ -140,6 +140,7 @@ const operationTitles: Record<string, string> = {
   SupplyProductUpdated: "Supply product updated",
   SupplyProductArchived: "Supply product archived",
   SupplyProductDeleted: "Supply product deleted",
+  ShootingDeleted: "Shooting session deleted",
 };
 
 const numericOperationTypes = [
@@ -179,6 +180,7 @@ const numericOperationTypes = [
   "SupplyProductUpdated",
   "SupplyProductArchived",
   "SupplyProductDeleted",
+  "ShootingDeleted",
 ] as const;
 
 function operationTypeName(type: unknown): string | null {

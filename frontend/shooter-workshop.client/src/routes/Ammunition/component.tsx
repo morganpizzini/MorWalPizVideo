@@ -78,7 +78,6 @@ function AmmunitionContent({ resources }: { resources: AmmunitionLoaderResources
                         recipes={recipes}
                         inventory={null}
                         inventoryLoading
-                        journal={resources.recipeJournal}
                         embedded
                       />
                     }
@@ -87,7 +86,6 @@ function AmmunitionContent({ resources }: { resources: AmmunitionLoaderResources
                       <Recipes
                         recipes={recipes}
                         inventory={availability.inventory}
-                        journal={resources.recipeJournal}
                         embedded
                       />
                     )}

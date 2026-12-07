@@ -30,6 +30,7 @@ import type {
   CreateWorkshopRecipeJournalEntryRequest,
   CreateWorkshopShootingRequest,
   CorrectWorkshopShootingRequest,
+  DeleteWorkshopShootingSessionRequest,
   WorkshopActivity,
   WorkshopAmmunitionBatch,
   WorkshopInventory,
@@ -79,6 +80,13 @@ function normalizeInventoryProduct(product: WorkshopInventoryProduct): WorkshopI
     type,
     revision: Number.isSafeInteger(product.revision) && product.revision >= 0 ? product.revision : 0,
   };
+}
+
+function normalizeWorkshopRecipe(recipe: WorkshopRecipe): WorkshopRecipe {
+  const status: unknown = recipe.status;
+  if (status === "Active" || status === 0) return { ...recipe, status: "Active" };
+  if (status === "Archived" || status === 1) return { ...recipe, status: "Archived" };
+  throw new Error(`Unsupported Workshop recipe status: ${String(status)}`);
 }
 
 /** Every Workshop call intentionally uses accountApiService (cookie + CSRF). */
@@ -228,27 +236,29 @@ export const recordWorkshopMaintenance = (
 ): Promise<WorkshopMaintenanceEvent> =>
   request(accountApiService.post(frontendEndpoints.WORKSHOP_MAINTENANCE, body));
 
-export const getWorkshopRecipes = (): Promise<WorkshopRecipe[]> =>
-  request(accountApiService.get(frontendEndpoints.WORKSHOP_RECIPES));
+export const getWorkshopRecipes = async (): Promise<WorkshopRecipe[]> =>
+  (await request<WorkshopRecipe[]>(accountApiService.get(frontendEndpoints.WORKSHOP_RECIPES)))
+    .map(normalizeWorkshopRecipe);
 
-export const getWorkshopRecipe = (recipeId: string): Promise<WorkshopRecipe> =>
-  request(accountApiService.get(
+export const getWorkshopRecipe = async (recipeId: string): Promise<WorkshopRecipe> =>
+  normalizeWorkshopRecipe(await request<WorkshopRecipe>(accountApiService.get(
     frontendEndpoints.WORKSHOP_RECIPE_DETAIL.replace("{recipeId}", encodeURIComponent(recipeId)),
-  ));
+  )));
 
 export const createWorkshopRecipe = (
   body: CreateWorkshopRecipeRequest,
 ): Promise<WorkshopRecipe> =>
-  request(accountApiService.post(frontendEndpoints.WORKSHOP_RECIPES, body));
+  request<WorkshopRecipe>(accountApiService.post(frontendEndpoints.WORKSHOP_RECIPES, body))
+    .then(normalizeWorkshopRecipe);
 
 export const updateWorkshopRecipe = (
   recipeId: string,
   body: UpdateWorkshopRecipeRequest,
 ): Promise<WorkshopRecipe> =>
-  request(accountApiService.put(
+  request<WorkshopRecipe>(accountApiService.put(
     `${frontendEndpoints.WORKSHOP_RECIPES}/${encodeURIComponent(recipeId)}`,
     body,
-  ));
+  )).then(normalizeWorkshopRecipe);
 
 export const getWorkshopRecipeJournalEntries = (
   recipeId: string,
@@ -394,6 +404,27 @@ export const correctWorkshopShooting = (
   body: CorrectWorkshopShootingRequest,
 ): Promise<WorkshopOperationContract> =>
   request(accountApiService.post(frontendEndpoints.WORKSHOP_SHOOTING_CORRECT, body));
+
+export const archiveWorkshopShootingSession = (sessionId: string): Promise<void> =>
+  request(accountApiService.post(
+    frontendEndpoints.WORKSHOP_SHOOTING_SESSION_ARCHIVE.replace(
+      "{sessionId}",
+      encodeURIComponent(sessionId),
+    ),
+    {},
+  ));
+
+export const deleteWorkshopShootingSession = (
+  sessionId: string,
+  body: DeleteWorkshopShootingSessionRequest,
+): Promise<WorkshopOperationContract> =>
+  request(accountApiService.post(
+    frontendEndpoints.WORKSHOP_SHOOTING_SESSION_DELETE.replace(
+      "{sessionId}",
+      encodeURIComponent(sessionId),
+    ),
+    body,
+  ));
 
 export const getWorkshopDashboard = (): Promise<WorkshopDashboard> =>
   request(accountApiService.get(frontendEndpoints.WORKSHOP_DASHBOARD));

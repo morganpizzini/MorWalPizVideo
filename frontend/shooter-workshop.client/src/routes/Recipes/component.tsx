@@ -1,20 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Dialog, EmptyState, PageTitle } from "@morwalpiz/layout";
-import type {
-  WorkshopInventory,
-  WorkshopRecipe,
-  WorkshopRecipeJournalEntry,
-} from "@morwalpizvideo/models";
+import type { WorkshopInventory, WorkshopRecipe, WorkshopRecipeJournalEntry } from "@morwalpizvideo/models";
 import { Link, useFetcher, useSearchParams } from "react-router";
 import { useI18n } from "../../i18n";
-import { DeferredRoute } from "../shared";
 import type { action } from "./action";
+import type { recipeJournalResourceLoader } from "../recipeJournalResource";
 
 type RecipeFetcher = ReturnType<typeof useFetcher<typeof action>>;
-type RecipeJournalLoaderData = {
-  recipeId: string;
-  entries: WorkshopRecipeJournalEntry[];
-} | null;
+type RecipeJournalFetcher = ReturnType<typeof useFetcher<typeof recipeJournalResourceLoader>>;
 
 const fields = [
   ["name", "Name", "text", true],
@@ -29,13 +22,11 @@ export default function Recipes({
   recipes,
   inventory,
   inventoryLoading = false,
-  journal,
   embedded = false,
 }: {
   recipes: WorkshopRecipe[];
   inventory: WorkshopInventory | null;
   inventoryLoading?: boolean;
-  journal?: Promise<RecipeJournalLoaderData>;
   embedded?: boolean;
 }) {
   const { t } = useI18n();
@@ -124,9 +115,9 @@ export default function Recipes({
       )}
       {selectedId && (
         <RecipeDetails
+          key={selectedId}
           recipe={recipes.find((item) => item.id === selectedId) ?? null}
           inventory={inventory}
-          journal={journal}
           onClose={() => selectRecipe(null)}
         />
       )}
@@ -244,17 +235,30 @@ function RecipeForm({
 function RecipeDetails({
   recipe,
   inventory,
-  journal,
   onClose,
 }: {
   recipe: WorkshopRecipe | null;
   inventory: WorkshopInventory | null;
-  journal?: Promise<RecipeJournalLoaderData>;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [addingJournalEntry, setAddingJournalEntry] = useState(false);
+  const journalFetcher: RecipeJournalFetcher = useFetcher<typeof recipeJournalResourceLoader>();
+  const recipeId = recipe?.id;
+  const loadJournal = useCallback(() => {
+    if (recipeId) {
+      journalFetcher.load(`/resources/recipes/${encodeURIComponent(recipeId)}/journal`);
+    }
+  }, [journalFetcher.load, recipeId]);
+
+  useEffect(loadJournal, [loadJournal]);
+
+  const onJournalSaved = useCallback(() => {
+    setAddingJournalEntry(false);
+    loadJournal();
+  }, [loadJournal]);
+
   if (!recipe) return null;
   const display = (value: string | number | null | undefined) =>
     value === null || value === undefined || value === "" ? t("Not set") : String(value);
@@ -299,10 +303,12 @@ function RecipeDetails({
                 <dt>{t("Updated")}</dt>
                 <dd>{display(recipe.updatedAt)}</dd>
               </div>
-              <div className="recipe-detail-wide">
-                <dt>{t("Notes")}</dt>
-                <dd>{display(recipe.notes)}</dd>
-              </div>
+              {recipe.notes?.trim() && (
+                <div className="recipe-detail-wide">
+                  <dt>{t("Notes")}</dt>
+                  <dd>{recipe.notes}</dd>
+                </div>
+              )}
             </dl>
             <div className="feedback-actions">
               {recipe.status === "Active" && (
@@ -329,39 +335,37 @@ function RecipeDetails({
               <div className="recipe-journal-heading">
                 <div>
                   <h3 id="recipe-journal-heading">{t("Recipe journal")}</h3>
-                  <p>{t("Keep a manual record of conditions and observations for this recipe.")}</p>
+                  <p>{t("Keep a record of conditions and observations for this recipe.")}</p>
                 </div>
-                <button
-                  type="button"
-                  className="button button-primary"
-                  disabled={recipe.status !== "Active"}
-                  onClick={() => setAddingJournalEntry(true)}
-                >
-                  {t("Add journal entry")}
-                </button>
+                {recipe.status === "Active" && (
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={() => setAddingJournalEntry(true)}
+                  >
+                    {t("Add journal entry")}
+                  </button>
+                )}
               </div>
-              <p className="status-note">{t("Journal entries are available online only.")}</p>
               {recipe.status !== "Active" && (
                 <p className="status-note">{t("Archived recipes are read-only.")}</p>
               )}
               {addingJournalEntry && recipe.status === "Active" && (
                 <RecipeJournalForm
                   recipeId={recipe.id}
-                  onSaved={() => setAddingJournalEntry(false)}
+                  onSaved={onJournalSaved}
                   onCancel={() => setAddingJournalEntry(false)}
                 />
               )}
-              {journal && (
-                <DeferredRoute
-                  data={journal}
-                  fallback={<p className="status-note" role="status">{t("Loading recipe journal...")}</p>}
-                >
-                  {(data) => data?.recipeId === recipe.id ? (
-                    <RecipeJournalList entries={data.entries} />
-                  ) : (
-                    <p className="status-note">{t("Recipe journal is unavailable for this recipe.")}</p>
-                  )}
-                </DeferredRoute>
+              {journalFetcher.state !== "idle" && journalFetcher.data?.recipeId !== recipe.id && (
+                <p className="status-note" role="status">{t("Loading recipe journal...")}</p>
+              )}
+              {journalFetcher.data?.recipeId === recipe.id && (
+                "error" in journalFetcher.data ? (
+                  <p className="form-error" role="alert">{t(journalFetcher.data.error)}</p>
+                ) : (
+                  <RecipeJournalList entries={journalFetcher.data.entries} />
+                )
               )}
             </section>
           </>

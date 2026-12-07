@@ -147,6 +147,7 @@ export type {
   WorkshopUsageSegmentRequest,
   CreateWorkshopShootingRequest,
   CorrectWorkshopShootingRequest,
+  DeleteWorkshopShootingSessionRequest,
   WorkshopActivity,
   WorkshopReconciliationStatus,
   WorkshopDashboard,

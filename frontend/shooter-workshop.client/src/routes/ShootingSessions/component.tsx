@@ -68,6 +68,7 @@ function ShootingSessionsContent({ data }: { data: ShootingSessionsLoaderData })
   const [records, setRecords] = useState<RecipeRow[]>([]);
   const [draftNotice, setDraftNotice] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [historyNotice, setHistoryNotice] = useState("");
   const { firearms, recipes, sessions } = data;
   const processedResult = useRef<unknown>(null);
   const trackedRounds = records.reduce((sum, record) => sum + Math.max(0, record.quantity), 0);
@@ -155,7 +156,15 @@ function ShootingSessionsContent({ data }: { data: ShootingSessionsLoaderData })
         </button>
       </fetcher.Form>
       </Dialog>
-      <ShootingHistory sessions={sessions} firearms={firearms} recipes={recipes} onRepeat={repeatSession} onRecord={() => setShowForm(true)} />
+      <ShootingHistory
+        sessions={sessions}
+        firearms={firearms}
+        recipes={recipes}
+        onRepeat={repeatSession}
+        onRecord={() => setShowForm(true)}
+        notice={historyNotice}
+        onNotice={setHistoryNotice}
+      />
             </>,
           },
           {
@@ -214,12 +223,16 @@ function ShootingHistory({
   recipes,
   onRepeat,
   onRecord,
+  notice,
+  onNotice,
 }: {
   sessions: WorkshopShootingSessionRecord[];
   firearms: WorkshopFirearm[];
   recipes: WorkshopRecipe[];
   onRepeat: (record: WorkshopShootingSessionRecord) => void;
   onRecord: () => void;
+  notice: string;
+  onNotice: (notice: string) => void;
 }) {
   const { t } = useI18n();
   const labels = useMemo(() => new Map(firearms.map((firearm) => [firearm.id, firearm.nickname || `${firearm.manufacturer} ${firearm.model}`])), [firearms]);
@@ -229,10 +242,18 @@ function ShootingHistory({
         <h2>{t("Recent shooting sessions")}</h2>
         <button className="button button-primary" type="button" onClick={onRecord}>+ {t("Record shooting")}</button>
       </div>
+      {notice && <p className="form-success" role="status">{notice}</p>}
       {sessions.length === 0 ? <p>{t("No shooting sessions recorded.")}</p> : (
         <div className="shooting-session-list">
           {sessions.map((session) => (
-            <ShootingRow key={session.session.id} record={session} recipes={recipes} firearmLabel={labels.get(session.session.firearmId) ?? t("Firearm")} onRepeat={onRepeat} />
+            <ShootingRow
+              key={session.session.id}
+              record={session}
+              recipes={recipes}
+              firearmLabel={labels.get(session.session.firearmId) ?? t("Firearm")}
+              onRepeat={onRepeat}
+              onNotice={onNotice}
+            />
           ))}
         </div>
       )}
@@ -245,16 +266,19 @@ function ShootingRow({
   recipes,
   firearmLabel,
   onRepeat,
+  onNotice,
 }: {
   record: WorkshopShootingSessionRecord;
   recipes: WorkshopRecipe[];
   firearmLabel: string;
   onRepeat: (record: WorkshopShootingSessionRecord) => void;
+  onNotice: (notice: string) => void;
 }) {
   const { culture, t } = useI18n();
   const { session } = record;
   const fetcher = useFetcher<typeof action>();
   const [editing, setEditing] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
   const [quantities, setQuantities] = useState<Record<string, number>>(() =>
     session.consumptionRecords.reduce<Record<string, number>>((result, item) => {
       if (item.recipeId) result[item.recipeId] = (result[item.recipeId] ?? 0) + item.quantity;
@@ -262,24 +286,43 @@ function ShootingRow({
     }, {}),
   );
   const [error, setError] = useState("");
+  const processedResult = useRef<unknown>(null);
   useEffect(() => {
-    if (fetcher.state !== "idle" || !fetcher.data) return;
-    if (fetcher.data.ok) setEditing(false);
-    else setError(fetcher.data.error);
-  }, [fetcher.state, fetcher.data]);
-  const editable = Boolean(session.operationId) && !record.superseded && !session.correctionOfId;
+    if (fetcher.state !== "idle" || !fetcher.data || fetcher.data === processedResult.current) return;
+    processedResult.current = fetcher.data;
+    if (!fetcher.data.ok) {
+      setError(fetcher.data.error);
+      return;
+    }
+    setError("");
+    if ("intent" in fetcher.data) {
+      if (fetcher.data.intent === "correct") setEditing(false);
+      if (fetcher.data.intent === "archive") {
+        setManageOpen(false);
+        onNotice(t("Shooting session archived. It remains visible and included in totals."));
+      }
+      if (fetcher.data.intent === "delete") {
+        setManageOpen(false);
+        onNotice(t("Shooting session deleted."));
+      }
+    }
+  }, [fetcher.state, fetcher.data, onNotice, t]);
+  const editable = Boolean(session.operationId) && !record.superseded && !session.correctionOfId && !session.archived;
   const trackedTotal = Object.values(quantities).reduce((sum, quantity) => sum + Math.max(0, quantity), 0);
   const correctedTotal = trackedTotal + session.untrackedAmmunition;
   const save = (nextQuantities = quantities) => {
     if (!session.operationId) return;
     const nextTrackedTotal = Object.values(nextQuantities).reduce((sum, quantity) => sum + Math.max(0, quantity), 0);
     const nextTotal = nextTrackedTotal + session.untrackedAmmunition;
-    if (nextTotal === 0 && !window.confirm(t("Delete this shooting session? Its audit history will be retained."))) return;
+    if (nextTotal <= 0) {
+      setError(t("A shooting session must include at least one round. Use Delete to remove it."));
+      return;
+    }
     setError("");
     fetcher.submit({
       intent: "correct",
       originalOperationId: session.operationId,
-      replacementShooting: nextTotal === 0 ? "" : JSON.stringify({
+      replacementShooting: JSON.stringify({
         firearmId: session.firearmId,
         date: session.date,
         totalRounds: nextTotal,
@@ -293,7 +336,17 @@ function ShootingRow({
       idempotencyKey: crypto.randomUUID(),
     }, { method: "post" });
   };
+  const manage = (intent: "archive" | "delete") => {
+    setError("");
+    onNotice("");
+    fetcher.submit({
+      intent,
+      sessionId: session.id,
+      idempotencyKey: crypto.randomUUID(),
+    }, { method: "post" });
+  };
   return (
+    <>
     <article className="shooting-session-row">
       <div className="shooting-session-details">
         <div className="shooting-session-meta">
@@ -317,28 +370,67 @@ function ShootingRow({
             <p>{t("Untracked ammunition")}: {session.untrackedAmmunition} ({t("unchanged")})</p>
             <strong>{t("Total rounds")}: {correctedTotal}</strong>
           </fieldset>
-        ) : <strong className="shooting-session-rounds">{session.totalRounds} {t("rounds")}</strong>}
+        ) : (
+          <div className="shooting-session-round-count">
+            <strong className="shooting-session-rounds">{session.totalRounds} {t("rounds")}</strong>
+            {session.archived && <span className="shooting-session-archived">{t("Archived")}</span>}
+          </div>
+        )}
         {error && <p className="form-error shooting-session-error" role="alert">{error}</p>}
       </div>
       <div className="shooting-session-actions">
-        <button type="button" className="button button-quiet" onClick={() => onRepeat(record)}>{t("Repeat as draft")}</button>
+        <button type="button" className="button button-quiet" disabled={fetcher.state !== "idle"} onClick={() => onRepeat(record)}>{t("Repeat as draft")}</button>
         {editing ? <>
           <button type="button" className="button" disabled={fetcher.state !== "idle"} onClick={() => save()}>{t("Save")}</button>
           <button type="button" className="button button-quiet" onClick={() => setEditing(false)}>{t("Cancel")}</button>
         </> : editable && <>
-            <button type="button" className="button button-quiet" onClick={() => {
+          <button type="button" className="button button-quiet" disabled={fetcher.state !== "idle"} onClick={() => {
             setQuantities(session.consumptionRecords.reduce<Record<string, number>>((result, item) => {
               if (item.recipeId) result[item.recipeId] = (result[item.recipeId] ?? 0) + item.quantity;
               return result;
             }, {}));
             setEditing(true);
           }}>{t("Edit")}</button>
-          <button type="button" className="button button-quiet" onClick={() => {
-            setQuantities({});
-            void save({});
-          }}>{t("Delete")}</button>
         </>}
+        {!editing && (
+          <button
+            type="button"
+            className="button button-quiet"
+            disabled={fetcher.state !== "idle"}
+            onClick={() => setManageOpen(true)}
+          >
+            {t(session.archived ? "Delete" : "Archive or delete")}
+          </button>
+        )}
       </div>
     </article>
+    <Dialog
+      open={manageOpen}
+      title={t(session.archived ? "Delete shooting session?" : "Archive or delete shooting session?")}
+      closeLabel={t("Close")}
+      onClose={() => {
+        if (fetcher.state === "idle") setManageOpen(false);
+      }}
+    >
+      <div className="form-panel">
+        <p>{t(session.archived
+          ? "Deleting permanently removes this session from the list. Its audit history remains."
+          : "Archive keeps this session in history and totals but prevents editing. Delete permanently removes it and reverses its active totals.")}</p>
+        <div className="shooting-session-actions">
+          {!session.archived && (
+            <button type="button" className="button button-quiet" disabled={fetcher.state !== "idle"} onClick={() => manage("archive")}>
+              {t("Archive")}
+            </button>
+          )}
+          <button type="button" className="button" disabled={fetcher.state !== "idle"} onClick={() => manage("delete")}>
+            {fetcher.state !== "idle" ? t("Saving…") : t("Delete permanently")}
+          </button>
+          <button type="button" className="button button-quiet" disabled={fetcher.state !== "idle"} onClick={() => setManageOpen(false)}>
+            {t("Cancel")}
+          </button>
+        </div>
+      </div>
+    </Dialog>
+    </>
   );
 }

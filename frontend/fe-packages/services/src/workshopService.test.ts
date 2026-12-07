@@ -14,6 +14,10 @@ import {
   recordWorkshopShooting,
   getWorkshopHistory,
   getWorkshopFirearmDetail,
+  getWorkshopRecipe,
+  getWorkshopRecipes,
+  createWorkshopRecipe,
+  updateWorkshopRecipe,
 } from "./workshopService";
 import { accountApiService } from "./apiTransport";
 
@@ -23,6 +27,61 @@ afterEach(() => {
 });
 
 describe("Workshop account transport", () => {
+  it("normalizes numeric and string recipe statuses at every response boundary", async () => {
+    const active = {
+      id: "recipe-active",
+      accountId: "account-1",
+      name: "Practice",
+      caliber: "9x19",
+      status: 0,
+      version: 1,
+      updatedAt: "2026-11-15T00:00:00Z",
+    };
+    const archived = { ...active, id: "recipe-archived", status: 1 };
+    const archivedString = { ...active, id: "recipe-archived-string", status: "Archived" };
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+      Promise.resolve(
+        String(input).endsWith("/csrf")
+          ? Response.json({ token: "recipe-status-csrf" })
+          : String(input).endsWith("/recipes") && (!init?.method || init.method === "GET")
+            ? Response.json([active, archived, archivedString])
+            : String(input).endsWith("/recipe-detail")
+              ? Response.json(archivedString)
+              : Response.json(active),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getWorkshopRecipes()).resolves.toMatchObject([
+      { id: "recipe-active", status: "Active" },
+      { id: "recipe-archived", status: "Archived" },
+      { id: "recipe-archived-string", status: "Archived" },
+    ]);
+    await expect(getWorkshopRecipe("recipe-detail")).resolves.toMatchObject({ status: "Archived" });
+    await expect(createWorkshopRecipe({ name: "Practice", caliber: "9x19" }))
+      .resolves.toMatchObject({ status: "Active" });
+    await expect(updateWorkshopRecipe("recipe-active", {
+      name: "Practice",
+      caliber: "9x19",
+      version: 1,
+      idempotencyKey: "recipe-update",
+    })).resolves.toMatchObject({ status: "Active" });
+  });
+
+  it("rejects unknown recipe status values instead of treating them as archived", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json([{
+      id: "recipe-invalid",
+      accountId: "account-1",
+      name: "Practice",
+      caliber: "9x19",
+      status: 2,
+      version: 1,
+      updatedAt: "2026-11-15T00:00:00Z",
+    }])));
+
+    await expect(getWorkshopRecipes()).rejects.toThrow("Unsupported Workshop recipe status: 2");
+  });
+
   it("uses the canonical batches route and account credentials without channel or bearer headers", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       Response.json([

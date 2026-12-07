@@ -532,6 +532,7 @@ export interface WorkshopShootingSessionRecord {
     usageSegments: WorkshopUsageSegmentRequest[];
     untrackedAmmunition: number;
     correctionOfId?: string | null;
+    archived?: boolean;
   };
   superseded: boolean;
 }
@@ -556,6 +557,10 @@ export interface CreateWorkshopShootingRequest {
 export interface CorrectWorkshopShootingRequest {
   originalOperationId: string;
   replacementShooting?: CreateWorkshopShootingRequest | null;
+  idempotencyKey: string;
+}
+
+export interface DeleteWorkshopShootingSessionRequest {
   idempotencyKey: string;
 }
 

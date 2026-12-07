@@ -1,4 +1,9 @@
-import { correctWorkshopShooting, recordWorkshopShooting } from "@morwalpizvideo/services";
+import {
+  archiveWorkshopShootingSession,
+  correctWorkshopShooting,
+  deleteWorkshopShootingSession,
+  recordWorkshopShooting,
+} from "@morwalpizvideo/services";
 import type { ActionFunctionArgs } from "react-router";
 import { action as maintenanceAction } from "../Maintenance/action";
 import { getRememberedAccountId, shootingSnapshot } from "../../services/offlineStore";
@@ -70,6 +75,19 @@ export async function action(args: ActionFunctionArgs) {
         replacementShooting: json(form, "replacementShooting", null),
         idempotencyKey: text(form, "idempotencyKey") || crypto.randomUUID(),
       });
+      return { ok: true as const, intent };
+    }
+
+    if (intent === "archive" || intent === "delete") {
+      const sessionId = text(form, "sessionId");
+      if (!sessionId) return { ok: false as const, error: "The shooting session is missing." };
+      if (intent === "archive") {
+        await archiveWorkshopShootingSession(sessionId);
+      } else {
+        await deleteWorkshopShootingSession(sessionId, {
+          idempotencyKey: text(form, "idempotencyKey") || crypto.randomUUID(),
+        });
+      }
       return { ok: true as const, intent };
     }
 

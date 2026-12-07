@@ -162,7 +162,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .shooting-session-meta { display: flex; min-width: 0; flex-wrap: wrap; align-items: baseline; gap: .35rem .75rem; }
 .shooting-session-firearm { margin: 0; color: var(--workshop-text); font-size: 1rem; font-weight: 800; }
 .shooting-session-meta time { color: var(--workshop-secondary); font-size: .84rem; }
+.shooting-session-round-count { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; }
 .shooting-session-rounds { color: var(--workshop-text); }
+.shooting-session-archived { padding: .1rem .5rem; border: 1px solid var(--workshop-border); border-radius: 999px; color: var(--workshop-secondary); font-size: .75rem; font-weight: 700; }
 .daily-activity-rounds { display: flex; flex-wrap: wrap; gap: .25rem .75rem; font-variant-numeric: tabular-nums; font-weight: 700; }
 .daily-activity-produced { color: var(--workshop-success); }
 .daily-activity-used { color: var(--workshop-error); }

@@ -274,6 +274,84 @@ public sealed class WorkshopServiceTests
     }
 
     [Fact]
+    public async Task Shooting_session_archive_preserves_history_and_round_totals()
+    {
+        var (service, scenario, firearm) = CreateService();
+        await service.RecordShootingAsync("account-1",
+            new(firearm.Id, DateTime.UtcNow, 25, null, [], 25, [], "archive-session-record"));
+        var session = Assert.Single(scenario.Read<ShootingSession>(DbCollections.WorkshopShootingSessions));
+
+        var archived = await service.ArchiveShootingSessionAsync("account-1", session.Id);
+
+        Assert.True(archived.Archived);
+        Assert.Equal(25, scenario.Read<Firearm>(DbCollections.WorkshopFirearms).Single().TotalRounds);
+        Assert.Single(await service.GetShootingSessionsAsync("account-1"));
+    }
+
+    [Fact]
+    public async Task Shooting_session_delete_reverses_rounds_and_physically_removes_the_session()
+    {
+        var (service, scenario, firearm) = CreateService();
+        await service.RecordShootingAsync("account-1",
+            new(firearm.Id, DateTime.UtcNow, 25, null, [], 25, [], "delete-session-record"));
+        var session = Assert.Single(scenario.Read<ShootingSession>(DbCollections.WorkshopShootingSessions));
+        var command = new WorkshopDeleteShootingSessionCommand(session.Id, "delete-session-key");
+
+        await service.DeleteShootingSessionAsync("account-1", command);
+        var retry = await service.DeleteShootingSessionAsync("account-1", command);
+
+        Assert.True(retry.Idempotent);
+        Assert.Empty(scenario.Read<ShootingSession>(DbCollections.WorkshopShootingSessions));
+        Assert.Equal(0, scenario.Read<Firearm>(DbCollections.WorkshopFirearms).Single().TotalRounds);
+        Assert.Contains(scenario.Read<WorkshopOperation>(DbCollections.WorkshopOperations),
+            operation => operation.OperationType == WorkshopOperationType.ShootingDeleted);
+    }
+
+    [Fact]
+    public async Task Deleting_a_replacement_session_reverses_only_its_replacement_contribution()
+    {
+        var (service, scenario, firearm) = CreateService();
+        var recorded = await service.RecordShootingAsync("account-1",
+            new(firearm.Id, DateTime.UtcNow, 25, null, [], 25, [], "delete-replacement-record"));
+        await service.CorrectShootingAsync("account-1", new(recorded.Operation.Id,
+            new(firearm.Id, DateTime.UtcNow, 15, null, [], 15, [], "delete-replacement-new-session"),
+            "delete-replacement-correction"));
+        var replacement = scenario.Read<ShootingSession>(DbCollections.WorkshopShootingSessions)
+            .Single(session => session.CorrectionOfId == recorded.Operation.Id);
+
+        await service.DeleteShootingSessionAsync("account-1",
+            new(replacement.Id, "delete-replacement-key"));
+
+        Assert.DoesNotContain(scenario.Read<ShootingSession>(DbCollections.WorkshopShootingSessions),
+            session => session.Id == replacement.Id);
+        Assert.Equal(0, scenario.Read<Firearm>(DbCollections.WorkshopFirearms).Single().TotalRounds);
+        Assert.Single(await service.GetShootingSessionsAsync("account-1"));
+    }
+
+    [Fact]
+    public async Task Workshop_repository_rejects_multiple_corrections_for_one_causal_source()
+    {
+        var scenario = new FakeScenario();
+        var repository = new WorkshopMockRepository(scenario);
+        var first = new WorkshopOperation
+        {
+            Id = "correction-1",
+            AccountId = "account-1",
+            ClientIdempotencyKey = "correction-key-1",
+            OriginalOperationId = "shooting-operation",
+            OperationType = WorkshopOperationType.ShootingCorrected
+        };
+        await repository.AddOperationAsync(first);
+
+        await Assert.ThrowsAsync<WorkshopDuplicateOperationException>(() =>
+            repository.AddOperationAsync(first with
+            {
+                Id = "correction-2",
+                ClientIdempotencyKey = "correction-key-2"
+            }));
+    }
+
+    [Fact]
     public async Task Shooting_derives_rounds_for_every_component_active_at_session_time()
     {
         var (service, scenario, firearm) = CreateService();

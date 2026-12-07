@@ -549,6 +549,33 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
         catch (WorkshopConflictException ex) { return Conflict(new ProblemDetails { Title = ex.Message }); }
     }
 
+    [HttpPost("sessions/shooting/{sessionId}/archive")]
+    public async Task<IActionResult> ArchiveShootingSession(string sessionId, CancellationToken ct)
+    {
+        if (!HasCsrf()) return CsrfFailure();
+        try
+        {
+            return Ok(await service.ArchiveShootingSessionAsync(AccountId(), sessionId, ct));
+        }
+        catch (WorkshopValidationException ex) { return ValidationProblem(ex.Message); }
+        catch (WorkshopConflictException ex) { return Conflict(new ProblemDetails { Title = ex.Message }); }
+    }
+
+    [HttpPost("sessions/shooting/{sessionId}/delete")]
+    public async Task<IActionResult> DeleteShootingSession(string sessionId,
+        DeleteWorkshopShootingSessionRequest request, CancellationToken ct)
+    {
+        if (!HasCsrf()) return CsrfFailure();
+        try
+        {
+            var result = await service.DeleteShootingSessionAsync(AccountId(),
+                new(sessionId, request.IdempotencyKey), ct);
+            return Ok(ToContract(result));
+        }
+        catch (WorkshopValidationException ex) { return ValidationProblem(ex.Message); }
+        catch (WorkshopConflictException ex) { return Conflict(new ProblemDetails { Title = ex.Message }); }
+    }
+
     [HttpGet("dashboard")]
     public async Task<IActionResult> Dashboard(CancellationToken ct)
     {
