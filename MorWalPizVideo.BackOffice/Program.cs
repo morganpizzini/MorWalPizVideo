@@ -251,6 +251,7 @@ else
 builder.Services.AddScoped<IPushSubscriptionService, PushSubscriptionService>();
 builder.Services.AddScoped<IPublicAccountService, PublicAccountService>();
 builder.Services.AddScoped<FeedbackService>();
+builder.Services.AddScoped<MongoIndexFeedbackReporter>();
 builder.Services.AddScoped<MorWalPizVideo.Domain.EmailHistory.EmailHistoryService>();
 builder.Services.AddScoped<Func<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository>>(provider =>
     () => provider.GetRequiredService<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository>());

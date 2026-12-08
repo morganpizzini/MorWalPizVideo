@@ -70,11 +70,25 @@ The existing BackOffice Mongo index operations surface remains operational
 governance only. It applies the feature-owned index definition without taking
 ownership of Workshop behavior.
 
+The shared query index is a correctness/availability prerequisite on providers
+that reject an ordered query without a usable composite index. In particular,
+the deployed Cosmos DB for MongoDB error shows that a missing or unusable index
+can fail journal reads; it is not merely a performance concern. The
+non-blocking startup policy remains unchanged, so a completed BackOffice
+initialization pass does not imply each index was successfully applied or that
+the provider can serve the query.
+
 ## Migration and rollback
 
 No backfill or schema migration is required. The API is deployed before the
 client; the central nonblocking index bootstrap attempts the additive query
-index and operators can verify it through the existing audit surface. Rollback
+index and operators can verify it through the existing audit surface. A failed
+or unverified startup index attempt is also recorded as a system feedback item
+with its manifest key and apply/verification context when the feedback write
+succeeds. The source-defined query index remains
+`{ accountId: 1, recipeId: 1, entryDate: -1, _id: -1 }`; no extra sort index is
+approved without reproducing the exact query against the deployed
+Cosmos-compatible provider. Rollback
 removes the UI first and may restore the API, but leaves journal documents
 intact. User-entered history must not be deleted as a rollback shortcut.
 
@@ -86,4 +100,7 @@ read/write behavior. ServerAPI integration tests cover authentication, CSRF,
 round-trip, retry, and cross-account concealment. Frontend tests cover
 route-owned loading, URL selection, input preservation, retry identity, and
 archived read-only behavior. Actual Mongo index application and deployed
-same-origin browser behavior remain operational verification gates.
+same-origin browser behavior remain operational verification gates. These
+source-level tests do not prove that the deployed Cosmos index was created,
+completed, or can serve the exact query; the reported provider failure requires
+that operational verification.

@@ -45,6 +45,21 @@ public sealed record FeedbackTriageSummaryContract(
     int? IssueNumber,
     string? IssueUrl);
 
+public sealed record FeedbackDiagnosticDetailsContract(
+    string Kind,
+    string? ExceptionType,
+    int? ErrorCode,
+    string? HttpMethod,
+    string? RouteTemplate,
+    string? TraceId,
+    string? AttemptId,
+    string? IndexKey,
+    string? IndexCollection,
+    string? IndexName,
+    string? IndexDefinition,
+    string? Phase,
+    string? Outcome);
+
 public sealed record FeedbackItemContract(
     string Id,
     string RequestId,
@@ -67,7 +82,9 @@ public sealed record FeedbackItemContract(
     DateTime ExpiresAtUtc,
     string? UpdatedByAccountId = null,
     string? UpdatedByUsername = null,
-    FeedbackTriageSummaryContract? Triage = null);
+    FeedbackTriageSummaryContract? Triage = null,
+    string? Source = null,
+    FeedbackDiagnosticDetailsContract? Diagnostic = null);
 
 public sealed record FeedbackPageContract(
     IReadOnlyList<FeedbackItemContract> Items,

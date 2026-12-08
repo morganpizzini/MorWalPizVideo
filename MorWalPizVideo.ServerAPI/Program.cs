@@ -267,6 +267,7 @@ builder.Services.AddScoped<MorWalPizVideo.Domain.Travel.TravelService>();
 builder.Services.AddScoped<WorkshopReconciliationService>();
 builder.Services.AddScoped<BlogInteractionService>();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<MongoFeedbackCaptureLimiter>();
 builder.Services.AddScoped<ISurveyService, SurveyService>();
 if (enableMock)
 {
@@ -548,6 +549,8 @@ else
         });
     });
 }
+
+app.UseMiddleware<ServerApiMongoFeedbackMiddleware>();
 
 app.MapDefaultEndpoints();
 

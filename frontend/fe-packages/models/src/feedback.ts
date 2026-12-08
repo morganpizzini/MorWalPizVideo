@@ -34,6 +34,22 @@ export interface FeedbackTriageSummary {
   issueUrl?: string | null;
 }
 
+export interface FeedbackDiagnosticDetails {
+  kind: string;
+  exceptionType?: string | null;
+  errorCode?: number | null;
+  httpMethod?: string | null;
+  routeTemplate?: string | null;
+  traceId?: string | null;
+  attemptId?: string | null;
+  indexKey?: string | null;
+  indexCollection?: string | null;
+  indexName?: string | null;
+  indexDefinition?: string | null;
+  phase?: string | null;
+  outcome?: string | null;
+}
+
 export interface FeedbackItem {
   id: string;
   requestId: string;
@@ -55,6 +71,8 @@ export interface FeedbackItem {
   updatedAtUtc: string;
   expiresAtUtc: string;
   triage?: FeedbackTriageSummary | null;
+  source?: string | null;
+  diagnostic?: FeedbackDiagnosticDetails | null;
 }
 
 export interface FeedbackPage {

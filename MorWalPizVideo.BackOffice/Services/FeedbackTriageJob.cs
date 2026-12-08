@@ -244,16 +244,7 @@ public sealed class FeedbackTriageJob(
     {
         var collection = database.GetCollection<Feedback>(DbCollections.Feedback);
         var cursor = await store.GetOrCreateCursorAsync("Feedback", cutoff, now, cancellationToken);
-        var lastAt = cursor.LastCreatedAtUtc;
-        var filter = Builders<Feedback>.Filter.And(
-            Builders<Feedback>.Filter.Gte(item => item.CreationDateTime, cursor.ActivationCutoffUtc),
-            Builders<Feedback>.Filter.Eq(item => item.Status, FeedbackStatus.New),
-            Builders<Feedback>.Filter.Gt(item => item.ExpiresAtUtc, now),
-            Builders<Feedback>.Filter.Or(
-                Builders<Feedback>.Filter.Gt(item => item.CreationDateTime, lastAt),
-                Builders<Feedback>.Filter.And(
-                    Builders<Feedback>.Filter.Eq(item => item.CreationDateTime, lastAt),
-                    Builders<Feedback>.Filter.Gt(item => item.Id, cursor.LastSourceId))));
+        var filter = BuildFeedbackDiscoveryFilter(cursor, now);
         var items = await collection.Find(filter).SortBy(item => item.CreationDateTime).ThenBy(item => item.Id)
             .Limit(settings.BatchSize).ToListAsync(cancellationToken);
         if (items.Count == 0)
@@ -269,6 +260,20 @@ public sealed class FeedbackTriageJob(
             await store.SaveCursorAsync(cursor, item.CreationDateTime, item.Id, now, cancellationToken);
         }
     }
+
+    internal static FilterDefinition<Feedback> BuildFeedbackDiscoveryFilter(
+        FeedbackTriageCursor cursor,
+        DateTime now) =>
+        Builders<Feedback>.Filter.And(
+            Builders<Feedback>.Filter.Gte(item => item.CreationDateTime, cursor.ActivationCutoffUtc),
+            Builders<Feedback>.Filter.Eq(item => item.Status, FeedbackStatus.New),
+            Builders<Feedback>.Filter.Gt(item => item.ExpiresAtUtc, now),
+            Builders<Feedback>.Filter.Ne(item => item.Source, FeedbackSources.System),
+            Builders<Feedback>.Filter.Or(
+                Builders<Feedback>.Filter.Gt(item => item.CreationDateTime, cursor.LastCreatedAtUtc),
+                Builders<Feedback>.Filter.And(
+                    Builders<Feedback>.Filter.Eq(item => item.CreationDateTime, cursor.LastCreatedAtUtc),
+                    Builders<Feedback>.Filter.Gt(item => item.Id, cursor.LastSourceId))));
 
     private async Task DiscoverTravelReportsAsync(DateTime cutoff, DateTime now, CancellationToken cancellationToken)
     {
@@ -582,6 +587,12 @@ public sealed class FeedbackTriageJob(
         {
             try
             {
+                if (item.SourceKind == "Feedback" && await IsSystemDiagnosticAsync(item.SourceId, cancellationToken))
+                {
+                    await store.DeleteAsync(item, cancellationToken);
+                    continue;
+                }
+
                 var match = await github.FindByMarkerAsync(item.OperationMarker, cancellationToken);
                 if (!match.HasValue) continue;
                 await store.SaveAsync(item with
@@ -612,12 +623,19 @@ public sealed class FeedbackTriageJob(
         }
     }
 
+    private async Task<bool> IsSystemDiagnosticAsync(string feedbackId, CancellationToken cancellationToken) =>
+        await database.GetCollection<Feedback>(DbCollections.Feedback)
+            .Find(source => source.Id == feedbackId && source.Source == FeedbackSources.System)
+            .AnyAsync(cancellationToken);
+
     private async Task<string?> GetSourceTextAsync(FeedbackTriageRecord item, CancellationToken cancellationToken)
     {
         if (item.SourceKind == "Feedback")
         {
             var feedback = await database.GetCollection<Feedback>(DbCollections.Feedback)
-                .Find(source => source.Id == item.SourceId && source.ExpiresAtUtc > timeProvider.GetUtcNow().UtcDateTime)
+                .Find(source => source.Id == item.SourceId &&
+                                source.Source != FeedbackSources.System &&
+                                source.ExpiresAtUtc > timeProvider.GetUtcNow().UtcDateTime)
                 .FirstOrDefaultAsync(cancellationToken);
             return feedback?.Description;
         }
@@ -637,7 +655,8 @@ public sealed class FeedbackTriageJob(
     {
         if (item.SourceKind == "Feedback")
             return await database.GetCollection<Feedback>(DbCollections.Feedback)
-                .Find(source => source.Id == item.SourceId && source.Status == FeedbackStatus.New &&
+                .Find(source => source.Id == item.SourceId && source.Source != FeedbackSources.System &&
+                                source.Status == FeedbackStatus.New &&
                                 source.ExpiresAtUtc > timeProvider.GetUtcNow().UtcDateTime)
                 .AnyAsync(cancellationToken);
 

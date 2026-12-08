@@ -43,6 +43,21 @@ existing moderation/revision behavior.
   remains with its report. The compact repeat-error group digest and confirmed
   issue receipt are retained for deduplication and require an approved
   retention policy.
+- System diagnostics are additive records in the feedback collection with an
+  explicit `System` source and the existing 90-day expiry. ServerAPI captures
+  unexpected Mongo-backed request failures with a process-local limit of five
+  reports per minute. BackOffice captures only terminal Mongo index
+  apply/verification failures and includes the source manifest key, index,
+  operation phase, outcome and attempt correlation. Both paths store only
+  allowlisted metadata; provider messages, commands, request values and stack
+  traces are not stored. Mongo-backed writes are best effort and have a
+  two-second timeout.
+- System diagnostics are not eligible for feedback triage. The discovery query
+  excludes new system records; source reads and eligibility checks reject
+  system records already present in triage storage, and uncertain-outcome
+  reconciliation removes system-feedback candidates before contacting
+  GitHub. They are visible only through the existing permission-protected
+  BackOffice feedback API and never receive public reporter attribution.
 - GitHub uses a factory-managed client fixed to `api.github.com`, a
   configured owner/repository, and a fine-grained repository token with Issues
   read/write access. Redirects and HTTP resilience replay are disabled for
@@ -76,6 +91,10 @@ existing moderation/revision behavior.
 - Feedback can expire or be deleted while a remote request is in flight.
   Source checks reduce but cannot eliminate this race, and an existing GitHub
   issue cannot be recalled by deleting the source report.
+- System diagnostics share the Mongo feedback store, so a database outage can
+  prevent the report from being stored. ServerAPI logs a bounded, sanitized
+  capture failure; BackOffice index startup remains non-blocking and logs the
+  affected index. No independent durable incident sink is introduced.
 
 ## Validation and rollout
 

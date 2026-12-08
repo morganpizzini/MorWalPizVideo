@@ -5,7 +5,9 @@ using MorWalPizVideo.BackOffice.Services;
 namespace MorWalPizVideo.BackOffice.Controllers;
 
 [ApiKeyAuth]
-public class MongoIndexesController(IMongoIndexOperationsService operationsService) : ApplicationControllerBase
+public class MongoIndexesController(
+    IMongoIndexOperationsService operationsService,
+    MongoIndexFeedbackReporter? feedbackReporter = null) : ApplicationControllerBase
 {
     public sealed class ApplyMongoIndexesRequest
     {
@@ -41,7 +43,8 @@ public class MongoIndexesController(IMongoIndexOperationsService operationsServi
 
         try
         {
-            var applied = await operationsService.ApplyAsync(request.ApprovedKeys, cancellationToken);
+            var attemptId = Guid.NewGuid().ToString("N");
+            var applied = await operationsService.ApplyAsync(request.ApprovedKeys, cancellationToken, attemptId);
             return Ok(applied);
         }
         catch (MongoIndexOperationValidationException exception)
@@ -50,6 +53,16 @@ public class MongoIndexesController(IMongoIndexOperationsService operationsServi
         }
         catch (MongoIndexOperationException exception)
         {
+            if (feedbackReporter is not null && exception.Entry is not null)
+            {
+                await feedbackReporter.RecordFailureAsync(
+                    exception.Entry,
+                    exception.Phase,
+                    "operation_failed",
+                    exception.AttemptId ?? "unavailable",
+                    exception,
+                    cancellationToken);
+            }
             return BadRequest(exception.Message);
         }
     }

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MorWalPizVideo.Domain.Interfaces;
+using MorWalPizVideo.Models.Models;
 using MorWalPizVideo.Server.Services.Interfaces;
 using FeedbackModel = MorWalPizVideo.Models.Models.Feedback;
 using FeedbackStatus = MorWalPizVideo.Models.Models.FeedbackStatus;
@@ -90,6 +91,70 @@ public sealed class FeedbackService(
         }
     }
 
+    public async Task<FeedbackModel> RecordSystemDiagnosticAsync(
+        FeedbackDiagnosticDetails details,
+        CancellationToken cancellationToken = default)
+    {
+        if (details.Kind is not ("ServerApiMongo" or "BackOfficeMongoIndex"))
+            throw new ArgumentException("Unsupported system feedback diagnostic kind.", nameof(details));
+
+        var boundedDetails = details with
+        {
+            ExceptionType = Limit(details.ExceptionType, 128),
+            HttpMethod = Limit(details.HttpMethod, 12),
+            RouteTemplate = Limit(details.RouteTemplate, 256),
+            TraceId = Limit(details.TraceId, 128),
+            AttemptId = Limit(details.AttemptId, 64),
+            IndexKey = Limit(details.IndexKey, 128),
+            IndexCollection = Limit(details.IndexCollection, 128),
+            IndexName = Limit(details.IndexName, 128),
+            IndexDefinition = Limit(details.IndexDefinition, 1024),
+            Phase = Limit(details.Phase, 32),
+            Outcome = Limit(details.Outcome, 64)
+        };
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var requestId = Guid.NewGuid().ToString("D");
+        var diagnosticIdentity = string.Join(
+            "\u001f",
+            boundedDetails.Kind,
+            boundedDetails.IndexKey ?? string.Empty,
+            boundedDetails.AttemptId ?? requestId);
+        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(diagnosticIdentity)));
+        var description = boundedDetails.Kind switch
+        {
+            "ServerApiMongo" => "ServerAPI encountered an unexpected MongoDB request failure.",
+            "BackOfficeMongoIndex" => "BackOffice could not verify a MongoDB index operation.",
+            _ => throw new ArgumentException("Unsupported system feedback diagnostic kind.", nameof(details))
+        };
+        var feedback = new FeedbackModel
+        {
+            Id = ObjectId.GenerateNewId().ToString(),
+            RequestId = requestId,
+            Fingerprint = fingerprint,
+            Application = "System",
+            Description = description,
+            PagePath = "https://morwalpiz.com/system-diagnostics",
+            ComponentKey = boundedDetails.Kind,
+            ReporterAccountId = null,
+            ReporterUsername = null,
+            Status = FeedbackStatus.New,
+            Revision = 1,
+            SeenRevision = 1,
+            CreationDateTime = now,
+            UpdatedAtUtc = now,
+            ExpiresAtUtc = now.AddDays(90),
+            Source = FeedbackSources.System,
+            Diagnostic = boundedDetails
+        };
+
+        var stored = await repository.AddAsync(feedback, cancellationToken);
+        logger.LogInformation(
+            "Stored system feedback diagnostic {DiagnosticKind} as {FeedbackId}",
+            boundedDetails.Kind,
+            stored.Id);
+        return stored;
+    }
+
     public Task<FeedbackModel?> GetAsync(string id, CancellationToken cancellationToken = default) =>
         repository.GetAsync(id, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
     public Task<IReadOnlyList<FeedbackModel>> ListAsync(FeedbackStatus? status, string? application, int page, int pageSize, CancellationToken cancellationToken = default) =>
@@ -118,6 +183,13 @@ public sealed class FeedbackService(
         repository.DeleteAsync(id, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
 
     private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static string? Limit(string? value, int maximumLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        var normalized = value.Trim();
+        return normalized.Length <= maximumLength ? normalized : normalized[..maximumLength];
+    }
     private static string ExistingFingerprint(FeedbackModel item) =>
         string.IsNullOrEmpty(item.Fingerprint) ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\u001f",
             item.RequestId, item.Application, item.PagePath, item.Description, item.ComponentKey ?? "", item.ClientRelease ?? "",

@@ -1,7 +1,7 @@
 # Workshop journal Mongo index and diagnostics handoff
 
-Status: investigation and proposed design; not implemented or verified in the
-deployed environment.
+Status: diagnostic capture and admin visibility are implemented and focused
+tests pass. The deployed Cosmos index state and exact query remain unverified.
 
 ## Outcome
 
@@ -10,11 +10,40 @@ MongoDB provider and make unexpected Mongo failures visible to administrators
 through feedback-like records. Preserve journal history, existing API responses,
 and feedback privacy boundaries.
 
-Assumptions pending owner confirmation: automatic reports should appear in the
-existing BackOffice feedback list, and the initial capture boundary is
-unhandled ServerAPI HTTP-request Mongo failures, not every handled duplicate,
-background job, or every service. The latter distinction matters: many Mongo
-exceptions are intentionally translated to domain conflicts.
+Owner-confirmed capture scope:
+
+- Unexpected ServerAPI HTTP-request Mongo failures, because ServerAPI is the
+  front office.
+- One explicit BackOffice exception: failures to apply or verify Mongo indexes,
+  so feedback identifies the index requiring attention. General BackOffice
+  request failures and unrelated background jobs are excluded.
+- Store these automatic reports in the existing feedback workflow. Handled
+  duplicates/domain conflicts are not unexpected incidents.
+
+## Delivered Implementation
+
+- ServerAPI records sanitized details for unhandled Mongo request failures,
+  rate-limited to five reports per process per minute, then rethrows the
+  original exception so existing response handling is preserved.
+- BackOffice records per-index apply/audit failures, including manifest key,
+  collection, name, definition, phase, outcome and attempt ID. Startup remains
+  non-blocking; manual apply preserves its existing response behavior.
+- System reports are excluded from feedback AI/GitHub triage and are visible
+  to authorized BackOffice users in the feedback list and detail views.
+- The existing `recipejournal.account_recipe_date` index remains unchanged:
+  its account/recipe filters and date/ID sort match the repository query, but
+  source-manifest coverage cannot prove Cosmos accepted or can serve it.
+- Validation: Release backend test project build succeeded; 40 focused backend
+  tests and 8 targeted feedback SPA tests passed. Build emitted existing
+  ImageSharp advisory and unrelated package/nullability warnings.
+- Remaining production gate: audit the deployed index and run the exact journal
+  filter/sort against the deployed Cosmos Mongo-compatible provider. Do not
+  claim the journal query is restored until that evidence exists.
+
+The owner confirms the BackOffice initialization pass has finished before the
+failing ServerAPI call. Treat incomplete startup execution as ruled out for
+this occurrence, but distinguish a completed pass from successful index
+application and from provider-level query usability.
 
 ## Current Evidence
 
@@ -22,7 +51,8 @@ exceptions are intentionally translated to domain conflicts.
   `find`; Cosmos reports that its multi-field order does not have a
   corresponding composite index. The live index inventory, deployed revision,
   BackOffice startup logs, provider configuration, and index build state have
-  not been inspected.
+  not been inspected. The owner confirms the BackOffice pass has completed;
+  that is operational context, not yet evidence of each apply/audit outcome.
 - [WorkshopController.cs](../../MorWalPizVideo.ServerAPI/Controllers/Workshop/WorkshopController.cs)
   invokes
   [WorkshopService.cs](../../MorWalPizVideo.Domain/Workshop/WorkshopService.cs),
@@ -46,11 +76,11 @@ exceptions are intentionally translated to domain conflicts.
   its returned `SpecJson` is the **expected** keys, not the live specification.
   A same-name mismatch is not automatically replaced. Startup can create a
   missing collection but never clears or replaces documents or drops indexes.
-- Hypotheses, in diagnostic order: (1) the deployed index is absent, failed,
-  still building, or the deployed BackOffice artifact/database differs;
+- Hypotheses, in diagnostic order: (1) BackOffice failed to apply or verify
+  the index, or the deployed artifact/database differs;
   (2) Cosmos cannot serve this two-key sort using the declared four-key
   index because its leading equality-filter keys are not in the sort;
-  (3) provider/index limitations or actual field/type differences. The error
+  (3) provider-side index build/limitations or actual field/type differences. The error
   supports a missing usable index, but does not distinguish these causes.
   A present, matching definition is not proof the actual query is usable.
 - [ADR-030](../architecture/adr/ADR-030-shooter-workshop-recipe-journal.md)
@@ -118,6 +148,14 @@ exceptions are intentionally translated to domain conflicts.
   exclude exception messages, stack traces, Mongo commands/replies, database
   hosts, request bodies, query strings, identifiers, cookies and credentials.
   Do not assume a generic redactor makes arbitrary provider text safe.
+- Distinguish ServerAPI request incidents from BackOffice index incidents.
+  Index reports additionally include the manifest key, collection name, index
+  name, source-defined ordered keys/options, operation phase (`apply` or
+  `audit`), outcome, and a per-attempt correlation identifier. These names
+  and definitions come from the source allowlist, not arbitrary request data
+  or provider exception text. Use safe classifications such as missing,
+  definition mismatch, provider rejection, or audit unavailable only when
+  supported by actual evidence; otherwise say unverified.
 - In the ServerAPI production exception pipeline, detect unhandled Mongo
   exceptions including a narrowly inspected inner exception chain. Attempt
   one bounded report write with a short independent timeout, without
@@ -126,10 +164,13 @@ exceptions are intentionally translated to domain conflicts.
   and never expose provider details or turn failures into success.
 - If persistence fails, is cancelled, or the database itself is unavailable,
   emit a structured, sanitized failure via existing logging/telemetry and
-  preserve the original error response. Mongo-backed storage is best effort,
+  preserve the original request or index-operation outcome. Mongo-backed storage is best effort,
   not guaranteed during an outage. Bound bursts and storage amplification
-  with an explicit process-local rate cap and log dropped counts; do not claim
-  this cap is cluster-wide. Do not introduce a queue or external service.
+  for ServerAPI with an explicit process-local rate cap and log dropped counts;
+  do not claim this cap is cluster-wide. Index initialization is already bounded
+  by its manifest: attempt one report per failed index per pass, independently
+  of the ServerAPI cap, so one bad index cannot suppress another index's report.
+  Do not introduce a queue or external service.
 - Exclude the explicit system source from AI/GitHub triage discovery and
   processing, including previously discovered records, without changing
   legacy user-feedback eligibility. Test discovery pagination and cursor
@@ -137,9 +178,39 @@ exceptions are intentionally translated to domain conflicts.
   Show a clear system origin in the existing admin list/detail; do not present
   system incidents as anonymous user submissions. Keep normal user feedback
   semantics and avoid exposing system incidents to public `mine` endpoints.
-- This captures unhandled HTTP exceptions only. Background initialization,
-  caught Mongo errors, authentication middleware and other applications need
-  their own explicit integration points; avoid promising universal capture.
+- ServerAPI capture covers unhandled request exceptions, including middleware
+  failures that reach its exception boundary. Do not add general BackOffice
+  exception capture or instrument unrelated jobs/services.
+
+### BackOffice index-failure feedback
+
+- Integrate explicitly with the central index apply path and startup's
+  follow-up verification, not the general BackOffice exception handler.
+  Cover both startup application and operator-approved manual apply failures.
+  Invalid approval tokens/unknown manifest keys are validation errors, not
+  Mongo index incidents.
+- Give each per-index attempt a correlation identifier shared by its apply,
+  follow-up audit and report. Report the terminal outcome once, avoiding one
+  incident for apply and another for its audit. An apply error followed by a
+  matching audited index is recovered, not an attention-needed failure; retain
+  the existing warning log. This is possible during concurrent initialization.
+- For startup, report each index still missing/mismatched or unverified after
+  apply/audit, even if apply did not throw. Include safe apply and audit
+  outcomes and available Mongo numeric codes. Continue later indexes,
+  preserve the verified/failed/unverified summary, and remain non-blocking.
+  Reporting errors must never change those counts or mark an index successful.
+- For manual apply, report the actual failing index and phase while preserving
+  the existing response and earlier partial successes. Carry manifest context
+  explicitly rather than parsing exception messages. Do not report every
+  requested key as failed when only one failed.
+- If initialization fails before any index is attempted, record one distinct
+  initialization incident when storage is available; do not invent per-index
+  failures. Host shutdown cancellation is not an incident.
+- Report persistence uses a direct bounded insert and no index-dependent
+  lookup/sort. A failure to create a feedback index must not recursively cause
+  index initialization or another feedback report. Same-database failures can
+  still prevent insertion: log the safe index context and capture failure
+  explicitly, with no promise of durable feedback during a Mongo outage.
 
 ## Impacted Projects
 
@@ -147,7 +218,8 @@ exceptions are intentionally translated to domain conflicts.
   possible additive Workshop query index.
 - ServerAPI: existing exception boundary and dependency registration.
 - BackOffice: feedback triage exclusion, feedback contract/presentation, and
-  optional index manifest consumption; no automatic destructive operations.
+  explicit index apply/startup-verification reporting and DI; no general
+  exception capture or automatic destructive operations.
 - MorWalPiz.Contracts and shared frontend models/services: additive origin
   field only if displayed in BackOffice; verify all consumers tolerate absence.
 - BackOffice SPA: small feedback list/detail refinement.
@@ -162,7 +234,14 @@ exceptions are intentionally translated to domain conflicts.
 - [WorkshopRepository.cs](../../MorWalPizVideo.Domain/Workshop/WorkshopRepository.cs):
   add a distinct sort index only if provider evidence requires it.
 - [MongoIndexOperationsTests.cs](../../MorWalPizVideo.BackOffice.Tests/Features/MongoIndexOperationsTests.cs):
+  index failure reporting, recovery, continuation and non-blocking startup;
   manifest and sort-definition coverage if a new index is required.
+- [MongoIndexOperationsService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexOperationsService.cs),
+  [MongoIndexStartupService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexStartupService.cs),
+  [MongoIndexesController.cs](../../MorWalPizVideo.BackOffice/Controllers/MongoIndexesController.cs)
+  and [BackOffice Program.cs](../../MorWalPizVideo.BackOffice/Program.cs):
+  bounded index-specific capture with explicit manifest/attempt context,
+  terminal apply/audit outcomes, manual-apply coverage and DI.
 - [Feedback.cs](../../MorWalPizVideo.Models/Models/Feedback.cs) and
   [FeedbackService.cs](../../MorWalPizVideo.Domain/Feedback/FeedbackService.cs):
   compatible origin and internal diagnostic creation, with safe fields.
@@ -204,8 +283,6 @@ no user document backfill or replacement.
 
 - [WorkshopService.cs](../../MorWalPizVideo.Domain/Workshop/WorkshopService.cs),
   [WorkshopController.cs](../../MorWalPizVideo.ServerAPI/Controllers/Workshop/WorkshopController.cs),
-  [MongoIndexStartupService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexStartupService.cs),
-  [MongoIndexesController.cs](../../MorWalPizVideo.BackOffice/Controllers/MongoIndexesController.cs),
   [Repository.cs](../../MorWalPizVideo.Domain/Interfaces/Repository.cs) and
   existing Workshop public-account tests: preserve ownership and current
   operational behavior.
@@ -214,7 +291,7 @@ no user document backfill or replacement.
 
 | Area | Impact |
 |---|---|
-| Backend/API | Preserve journal request and generic error responses; record unhandled ServerAPI Mongo request failures best-effort. |
+| Backend/API | Preserve journal and error responses; capture unhandled ServerAPI Mongo request failures and only index-operation failures in BackOffice. |
 | Frontend/UI | Small admin feedback refinement, not a redesign; no Workshop UI change. |
 | Database/Data | Possible additive non-unique index; optional feedback origin; no destructive document operation. |
 | Contracts/Models | Additive nullable origin, tolerant of old clients/documents. |
@@ -222,8 +299,8 @@ no user document backfill or replacement.
 | Validation | Whitelist diagnostic fields and bound sizes; retain existing feedback submission validation. |
 | Cache | No relevant journal or feedback cache changes identified. |
 | Configuration/Secrets | No secret values in records; use existing deployment and database configuration. |
-| Logging/Telemetry | Safe correlation and explicit write/drop failure; no raw provider response. |
-| Background Jobs | Existing AI triage must exclude system records; other job errors are outside the assumed boundary. |
+| Logging/Telemetry | Safe request/index-attempt correlation, failing index identity, explicit write/drop failure; no raw provider response. |
+| Background Jobs | Capture terminal startup index failures; AI triage excludes both diagnostic categories; unrelated jobs are excluded. |
 | Deployment/Operations | Audit and apply non-destructively; verify build completion and exact query on Cosmos. |
 | Backward Compatibility | Missing origin denotes user feedback; retain existing indexes and API behavior. |
 
@@ -243,6 +320,7 @@ Do not invoke the public submit route internally or reuse AI triage for incident
 | High | Database outage also prevents feedback writes; bounded best-effort capture with independent structured telemetry. | Simulated report-write failure preserves original 500 and emits a safe failure log. |
 | High | Provider errors may contain secrets or user data and can enter external AI triage; allowlist fields and exclude system origin. | Negative privacy tests and AI discovery/processing exclusion. |
 | Medium | Bursts flood feedback and overload Mongo; bounded per-process capture and visible dropped-count logging. | Repeated failure test shows cap and logging. |
+| Medium | Apply and follow-up audit can duplicate reports or mislabel recovered concurrent creates; correlate per-index attempts and report once after verification. | Recovered apply has no incident; failed/unverified index has exactly one. |
 | Medium | Multi-instance deployments, startup fail-open and index build delay can leave reads failing. | Per-environment post-build audit and exact endpoint smoke test. |
 | Low | Old feedback documents lack origin; default to user origin. | Legacy and new records render and triage correctly. |
 
@@ -258,7 +336,8 @@ Do not invoke the public submit route internally or reuse AI triage for incident
 
 ## Implementation Roadmap
 
-1. **Operator evidence gate:** inspect the deployed version, startup logs, audit
+1. **Operator evidence gate:** with the completed BackOffice pass confirmed,
+   inspect the deployed version, startup logs, audit
    result, actual provider index definitions/build status and exact query.
    Do not modify data. Capture sanitized evidence.
 2. **Provider reproduction gate:** verify the existing index against Cosmos;
@@ -270,17 +349,28 @@ Do not invoke the public submit route internally or reuse AI triage for incident
 4. **Diagnostics module:** add compatible origin and internal safe writer,
    hook unhandled ServerAPI Mongo errors, preserve the original response, and
    test write failure, recursion prevention and bounded capture.
-5. **Privacy and admin module:** exclude system origin from AI triage at
+5. **BackOffice index diagnostics module:** reuse the internal writer for
+   terminal startup apply/audit failures and manual apply failures. Include
+   safe manifest/phase/attempt context; avoid duplicates after recovered
+   apply errors, retain non-blocking startup and existing operation responses.
+   Prove report-write failure cannot stop later indexes or alter index counts.
+6. **Privacy and admin module:** exclude both diagnostic categories from AI triage at
    discovery and processing, expose origin to authorized BackOffice users and
    preserve legacy and public feedback behavior.
-6. **Documentation and gates:** update ADRs/runbook and this handoff with
+7. **Documentation and gates:** update ADRs/runbook and this handoff with
    results. Verify provider behavior and focused tests before rollout.
    Independent post-validation review is warranted for exception/privacy and
    triage boundaries; the owner chooses whether to request it.
 
-Implementation stops at journal index compatibility and assumed ServerAPI
-incident reporting. Cross-host or caught-error instrumentation, destructive
-repair, a new incident platform, and unrelated cleanup require approval.
+Steps 1-3 are the journal/provider track. Steps 4-6 are the reporting track:
+BackOffice capture depends on the shared writer, and both capture points must
+ship with the triage exclusions. Reporting can proceed independently of
+provider diagnosis; production query restoration still requires provider proof.
+
+Implementation stops at journal index compatibility, ServerAPI request incident
+reporting, and the explicit BackOffice index-failure exception. General
+BackOffice/cross-host capture, handled domain conflicts, unrelated jobs,
+destructive repair, a new incident platform, and unrelated cleanup are excluded.
 
 ## Testing Strategy
 
@@ -293,6 +383,14 @@ repair, a new incident platform, and unrelated cleanup require approval.
   classification and inner exceptions, report-write failure and timeout,
   recursion and burst handling, generic response preservation, authorization,
   `mine` isolation, feedback retention and AI exclusion including cursors.
+- BackOffice index behavior: failed apply plus failed audit produces one report
+  with the correct manifest key/name/collection; apply succeeds but audit
+  mismatches or fails also reports; apply error followed by verified index
+  produces no attention-needed report; cancellation produces none. Multiple
+  failed indexes each get their own report. Verify manual apply failure
+  identity, earlier partial success, initialization-level failure, feedback
+  index failure without recursion, and continued startup after report failure.
+  General BackOffice request errors must not create automatic feedback.
 - Component/contract: list/detail system label, legacy reports, permission
   boundaries, optional origin compatibility and narrow screens.
   Use the installed Impeccable workflow for a refinement of the admin
@@ -302,6 +400,8 @@ repair, a new incident platform, and unrelated cleanup require approval.
 - End-to-end: authenticated real journal read after index completion; trigger
   a synthetic Mongo failure in a non-production environment, confirm a
   sanitized authorized admin record and unaffected public/user feedback.
+  Simulate a rejected index application and confirm its feedback identifies
+  the exact index and terminal apply/audit result, with no external triage.
 - No migration or backfill test is needed beyond old BSON documents lacking
   the optional origin. Cancellation and backend failure must never return a
   success-shaped response.
@@ -320,13 +420,6 @@ lose incident records; rely on independent configured telemetry.
 
 ## Open Questions
 
-1. Should system-generated Mongo incidents appear in the existing feedback
-   list as proposed, or in a separate administrator-only incident store/view?
-2. Does “all Mongo errors” mean only unexpected ServerAPI request failures, or
-   also handled domain conflicts, BackOffice requests/startup, background jobs
-   and other services? Including those requires distinct capture boundaries.
-3. What is the approved per-process burst limit, and is best-effort Mongo
-   storage with telemetry acceptable during a database outage?
-4. What do the production audit, startup logs, deployed artifact versions,
+1. What do the production audit, startup logs, deployed artifact versions,
    actual index state and provider-level query test show? These decide whether
    the existing index needs application or a new sort-only index is required.

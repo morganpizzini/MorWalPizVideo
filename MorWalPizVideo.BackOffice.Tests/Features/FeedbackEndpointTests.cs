@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MorWalPiz.Contracts.Contracts;
 using MorWalPizVideo.BackOffice.Tests.Infrastructure;
 using MorWalPizVideo.Domain.Interfaces;
+using MorWalPizVideo.Domain.Feedback;
 using MorWalPizVideo.Models.Constraints;
 using MorWalPizVideo.Models.Models;
 using MorWalPizVideo.Server.Services.Interfaces;
@@ -40,6 +41,35 @@ public sealed class FeedbackEndpointTests : IClassFixture<ServerApiWebApplicatio
         var receipt = await accepted.Content.ReadFromJsonAsync<FeedbackReceiptContract>();
         Assert.NotNull(receipt);
         Assert.False(receipt.Authenticated);
+    }
+
+    [Fact]
+    public async Task System_diagnostic_is_stored_without_user_attribution_or_public_inbox_visibility()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var feedbackService = scope.ServiceProvider.GetRequiredService<FeedbackService>();
+        var repository = scope.ServiceProvider.GetRequiredService<IFeedbackRepository>();
+
+        var feedback = await feedbackService.RecordSystemDiagnosticAsync(new FeedbackDiagnosticDetails
+        {
+            Kind = "ServerApiMongo",
+            ExceptionType = "MongoCommandException",
+            ErrorCode = 2,
+            HttpMethod = "GET",
+            RouteTemplate = "api/v1/workshop/recipes/{recipeId}/journal",
+            TraceId = "trace-system-test"
+        });
+
+        Assert.Equal(FeedbackSources.System, feedback.Source);
+        Assert.Null(feedback.ReporterAccountId);
+        Assert.Null(feedback.ReporterUsername);
+        Assert.Equal("System", feedback.Application);
+        Assert.Equal(2, feedback.Diagnostic?.ErrorCode);
+        Assert.Empty(await repository.ListForReporterAsync(
+            "test-account",
+            1,
+            20,
+            DateTime.UtcNow));
     }
 
     [Fact]

@@ -44,3 +44,32 @@ describe('feedback detail triage summary', () => {
     );
   });
 });
+
+describe('system feedback diagnostics', () => {
+  it('shows the failed Mongo index context and omits the automated triage section', () => {
+    vi.mocked(useResolvedLoaderData).mockReturnValue({
+      ...feedback,
+      source: 'System',
+      application: 'System',
+      reporterUsername: undefined,
+      diagnostic: {
+        kind: 'BackOfficeMongoIndex',
+        indexKey: 'recipejournal.account_recipe_date',
+        indexCollection: 'workshopRecipeJournalEntries',
+        indexName: 'ix_workshop_recipejournal_account_recipe_date',
+        indexDefinition: '{ "accountId" : 1 }',
+        phase: 'verification',
+        outcome: 'index_not_verified',
+        attemptId: 'attempt-123',
+      },
+    });
+
+    render(<FeedbackDetailPage />);
+
+    expect(screen.getByText('System diagnostic')).toBeInTheDocument();
+    expect(screen.getByText('recipejournal.account_recipe_date')).toBeInTheDocument();
+    expect(screen.getByText('workshopRecipeJournalEntries')).toBeInTheDocument();
+    expect(screen.getByText('verification · index_not_verified')).toBeInTheDocument();
+    expect(screen.queryByText('Automated triage')).not.toBeInTheDocument();
+  });
+});

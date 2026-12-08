@@ -45,13 +45,25 @@ public sealed record MongoIndexRemovalResult(
 
 public sealed class MongoIndexOperationValidationException(string message) : Exception(message);
 
-public sealed class MongoIndexOperationException(string message, Exception innerException)
-    : Exception(message, innerException);
+public sealed class MongoIndexOperationException(
+    string message,
+    Exception innerException,
+    MongoIndexManifestEntry? entry = null,
+    string phase = "apply",
+    string? attemptId = null)
+    : Exception(message, innerException)
+{
+    public MongoIndexManifestEntry? Entry { get; } = entry;
+    public string Phase { get; } = phase;
+    public string? AttemptId { get; } = attemptId;
+}
 
 public interface IMongoIndexOperationsService
 {
-    Task<IList<MongoIndexAuditItem>> AuditAsync(IList<string>? keys = null, CancellationToken cancellationToken = default);
-    Task<IList<MongoIndexApplyResult>> ApplyAsync(IList<string> approvedKeys, CancellationToken cancellationToken = default);
+    Task<IList<MongoIndexAuditItem>> AuditAsync(
+        IList<string>? keys = null, CancellationToken cancellationToken = default, string? attemptId = null);
+    Task<IList<MongoIndexApplyResult>> ApplyAsync(
+        IList<string> approvedKeys, CancellationToken cancellationToken = default, string? attemptId = null);
     Task<IList<MongoIndexRemovalResult>> RemoveAsync(IList<string> approvedRemovalKeys, CancellationToken cancellationToken = default);
 }
 
@@ -395,7 +407,10 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             ReplacementKey: "pages_url.unique")
     ];
 
-    public async Task<IList<MongoIndexAuditItem>> AuditAsync(IList<string>? keys = null, CancellationToken cancellationToken = default)
+    public async Task<IList<MongoIndexAuditItem>> AuditAsync(
+        IList<string>? keys = null,
+        CancellationToken cancellationToken = default,
+        string? attemptId = null)
     {
         var selected = FilterManifest(keys, rejectUnknownKeys: false);
         var results = new List<MongoIndexAuditItem>(selected.Count);
@@ -403,7 +418,20 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
         foreach (var entry in selected)
         {
             var collection = database.GetCollection<BsonDocument>(entry.Collection);
-            var indexDocs = await ListIndexesAsync(collection, cancellationToken);
+            List<BsonDocument> indexDocs;
+            try
+            {
+                indexDocs = await ListIndexesAsync(collection, cancellationToken);
+            }
+            catch (MongoException exception)
+            {
+                throw CreateOperationException(
+                    $"Could not audit Mongo index '{entry.Key}'.",
+                    exception,
+                    entry,
+                    "audit",
+                    attemptId);
+            }
 
             var exists = indexDocs.Any(x =>
                 x.GetValue("name", string.Empty).AsString == entry.Name &&
@@ -414,10 +442,14 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
         return results;
     }
 
-    public async Task<IList<MongoIndexApplyResult>> ApplyAsync(IList<string> approvedKeys, CancellationToken cancellationToken = default)
+    public async Task<IList<MongoIndexApplyResult>> ApplyAsync(
+        IList<string> approvedKeys,
+        CancellationToken cancellationToken = default,
+        string? attemptId = null)
     {
         var selected = FilterManifest(approvedKeys, rejectUnknownKeys: true);
-        var audit = await AuditAsync(approvedKeys, cancellationToken);
+        var currentAttemptId = attemptId ?? Guid.NewGuid().ToString("N");
+        var audit = await AuditAsync(approvedKeys, cancellationToken, currentAttemptId);
         var auditMap = audit.ToDictionary(x => x.Key, StringComparer.OrdinalIgnoreCase);
         var results = new List<MongoIndexApplyResult>(selected.Count);
 
@@ -451,7 +483,20 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             {
                 // Multiple application instances may initialize the same index at
                 // startup. Re-audit before treating the concurrent create as a failure.
-                var currentIndexes = await ListIndexesAsync(collection, cancellationToken);
+                List<BsonDocument> currentIndexes;
+                try
+                {
+                    currentIndexes = await ListIndexesAsync(collection, cancellationToken);
+                }
+                catch (MongoException auditException)
+                {
+                    throw CreateOperationException(
+                        $"Could not verify Mongo index '{entry.Key}' after a concurrent create.",
+                        auditException,
+                        entry,
+                        "audit",
+                        currentAttemptId);
+                }
                 if (currentIndexes.Any(index =>
                     index.GetValue("name", string.Empty).AsString == entry.Name &&
                     HasExpectedDefinition(index, entry)))
@@ -460,11 +505,21 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
                     continue;
                 }
 
-                throw CreateOperationException($"Could not apply Mongo index '{entry.Key}'.", exception);
+                throw CreateOperationException(
+                    $"Could not apply Mongo index '{entry.Key}'.",
+                    exception,
+                    entry,
+                    "apply",
+                    currentAttemptId);
             }
             catch (MongoException exception)
             {
-                throw CreateOperationException($"Could not apply Mongo index '{entry.Key}'.", exception);
+                throw CreateOperationException(
+                    $"Could not apply Mongo index '{entry.Key}'.",
+                    exception,
+                    entry,
+                    "apply",
+                    currentAttemptId);
             }
 
             results.Add(new MongoIndexApplyResult(entry.Key, entry.Collection, entry.Name, "created"));
@@ -664,6 +719,11 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
     private static bool IsIndexNotFound(MongoCommandException exception) =>
         exception.Code == 27 || string.Equals(exception.CodeName, "IndexNotFound", StringComparison.OrdinalIgnoreCase);
 
-    private static MongoIndexOperationException CreateOperationException(string message, MongoException exception) =>
-        new($"{message} MongoDB rejected the operation: {exception.Message}", exception);
+    private static MongoIndexOperationException CreateOperationException(
+        string message,
+        MongoException exception,
+        MongoIndexManifestEntry? entry = null,
+        string phase = "apply",
+        string? attemptId = null) =>
+        new($"{message} MongoDB rejected the operation: {exception.Message}", exception, entry, phase, attemptId);
 }

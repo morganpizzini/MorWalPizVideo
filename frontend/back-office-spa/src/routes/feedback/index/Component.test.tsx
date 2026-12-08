@@ -44,11 +44,11 @@ const feedbackPage: FeedbackPage = {
 
 const routers: ReturnType<typeof createMemoryRouter>[] = [];
 
-function renderFeedbackPage(entry = '/?status=New&application=Workshop') {
+function renderFeedbackPage(entry = '/?status=New&application=Workshop', loaderData = feedbackPage) {
   const router = createMemoryRouter(
     [{
       path: '/',
-      loader: () => deferRouteData(Promise.resolve(feedbackPage)),
+      loader: () => deferRouteData(Promise.resolve(loaderData)),
       Component: createAsyncRouteComponent(FeedbackPageView),
     }],
     { initialEntries: [entry] },
@@ -75,6 +75,26 @@ describe('feedback index component', () => {
     expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
     expect(screen.queryByText('No feedback found.')).not.toBeInTheDocument();
     expect(screen.getByText('New', { selector: 'span' })).toHaveClass('bg-primary-subtle');
+  });
+
+  it('labels automatic diagnostics as system reports rather than anonymous user feedback', async () => {
+    renderFeedbackPage('/', {
+      ...feedbackPage,
+      items: [{
+        ...feedbackItem,
+        source: 'System',
+        application: 'System',
+        diagnostic: {
+          kind: 'BackOfficeMongoIndex',
+          indexKey: 'recipejournal.account_recipe_date',
+        },
+      }],
+    });
+
+    expect(await screen.findByText('System', { selector: 'span' })).toHaveClass('badge');
+    expect(screen.getAllByText('System', { selector: 'td' })).toHaveLength(2);
+    expect(screen.getByRole('option', { name: 'System diagnostics' })).toHaveValue('System');
+    expect(screen.queryByText('Anonymous')).not.toBeInTheDocument();
   });
 
   it('lets managers update status with the loaded revision and keeps active filters', async () => {

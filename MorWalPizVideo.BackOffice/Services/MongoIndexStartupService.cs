@@ -18,32 +18,67 @@ public sealed class MongoIndexStartupService(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var operations = scope.ServiceProvider.GetRequiredService<IMongoIndexOperationsService>();
+            var reporter = scope.ServiceProvider.GetService<MongoIndexFeedbackReporter>();
 
-            foreach (var entry in MongoIndexOperationsService.Manifest)
+            try
             {
-                if (stoppingToken.IsCancellationRequested)
-                    break;
+                var operations = scope.ServiceProvider.GetRequiredService<IMongoIndexOperationsService>();
 
-                try
+                foreach (var entry in MongoIndexOperationsService.Manifest)
                 {
-                    if (await InitializeIndexAsync(operations, entry, stoppingToken))
-                        verifiedCount++;
-                    else
+                    if (stoppingToken.IsCancellationRequested)
+                        break;
+
+                    try
+                    {
+                        if (await InitializeIndexAsync(operations, reporter, entry, stoppingToken))
+                            verifiedCount++;
+                        else
+                            failedCount++;
+                    }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+                    catch (Exception exception)
+                    {
                         failedCount++;
+                        logger.LogError(
+                            exception,
+                            "Could not initialize Mongo index {IndexKey} on {Collection}; startup will continue",
+                            entry.Key,
+                            entry.Collection);
+                        if (!stoppingToken.IsCancellationRequested && reporter is not null)
+                        {
+                            await reporter.RecordFailureAsync(
+                                entry,
+                                "initialization",
+                                "index_initialization_failed",
+                                Guid.NewGuid().ToString("N"),
+                                exception,
+                                stoppingToken);
+                        }
+                    }
                 }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning("Mongo index startup initialization was cancelled");
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(
+                    exception,
+                    "Could not start Mongo index initialization; the application will continue");
+                if (!stoppingToken.IsCancellationRequested && reporter is not null)
                 {
-                    break;
-                }
-                catch (Exception exception)
-                {
-                    failedCount++;
-                    logger.LogError(
+                    await reporter.RecordFailureAsync(
+                        null,
+                        "initialization",
+                        "initialization_failed",
+                        Guid.NewGuid().ToString("N"),
                         exception,
-                        "Could not initialize Mongo index {IndexKey} on {Collection}; startup will continue",
-                        entry.Key,
-                        entry.Collection);
+                        stoppingToken);
                 }
             }
         }
@@ -70,15 +105,17 @@ public sealed class MongoIndexStartupService(
 
     private async Task<bool> InitializeIndexAsync(
         IMongoIndexOperationsService operations,
+        MongoIndexFeedbackReporter? reporter,
         MongoIndexManifestEntry entry,
         CancellationToken cancellationToken)
     {
         Exception? applyFailure = null;
         string? action = null;
+        var attemptId = Guid.NewGuid().ToString("N");
 
         try
         {
-            var results = await operations.ApplyAsync([entry.Key], cancellationToken);
+            var results = await operations.ApplyAsync([entry.Key], cancellationToken, attemptId);
             action = results.SingleOrDefault()?.Action;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -92,7 +129,7 @@ public sealed class MongoIndexStartupService(
 
         try
         {
-            var audit = await operations.AuditAsync([entry.Key], cancellationToken);
+            var audit = await operations.AuditAsync([entry.Key], cancellationToken, attemptId);
             var item = audit.SingleOrDefault();
             if (item?.Exists == true)
             {
@@ -130,6 +167,16 @@ public sealed class MongoIndexStartupService(
                     entry.Key);
             }
 
+            if (reporter is not null && !cancellationToken.IsCancellationRequested)
+            {
+                await reporter.RecordFailureAsync(
+                    entry,
+                    "verification",
+                    applyFailure is null ? "index_not_verified" : "apply_failed_not_verified",
+                    attemptId,
+                    applyFailure,
+                    cancellationToken);
+            }
             return false;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -145,6 +192,19 @@ public sealed class MongoIndexStartupService(
                 failure,
                 "Could not verify Mongo index {IndexKey} after startup apply; startup will continue",
                 entry.Key);
+            if (reporter is not null && !cancellationToken.IsCancellationRequested)
+            {
+                var phase = auditFailure is MongoIndexOperationException operationFailure
+                    ? operationFailure.Phase
+                    : "audit";
+                await reporter.RecordFailureAsync(
+                    entry,
+                    phase,
+                    "audit_failed",
+                    attemptId,
+                    auditFailure,
+                    cancellationToken);
+            }
             return false;
         }
     }

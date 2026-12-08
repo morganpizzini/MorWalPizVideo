@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Form, Table } from 'react-bootstrap';
+import { Alert, Badge, Button, Form, Table } from 'react-bootstrap';
 import { Link, useLocation, useNavigate, useNavigation, useRevalidator } from 'react-router';
 import { useResolvedLoaderData } from '@/router/asyncData';
 import { ApiResponseError, updateFeedbackStatus } from '@morwalpizvideo/services';
@@ -85,7 +85,7 @@ export default function FeedbackPageView() {
       <div><h1 className="h3 mb-1">Feedback</h1><p className="text-secondary mb-0">Global reports from the public applications.</p></div>
       <div className="d-flex gap-2">
         <Form.Select aria-label="Filter by application" value={application} onChange={event => updateQuery('application', event.target.value)}>
-          <option value="">All applications</option><option value="Workshop">Workshop</option>
+          <option value="">All applications</option><option value="Workshop">Workshop</option><option value="System">System diagnostics</option>
         </Form.Select>
         <Form.Select aria-label="Filter by status" value={status} onChange={event => updateQuery('status', event.target.value)}>
           <option value="">All statuses</option>{statuses.map(value => <option key={value} value={value}>{value}</option>)}
@@ -138,8 +138,11 @@ export default function FeedbackPageView() {
                 >Reload</Button> : null}
               </div> : null}
             </td>
-            <td>{item.description.slice(0, 120)}</td>
-            <td>{item.reporterUsername ?? 'Anonymous'}</td>
+            <td>
+              {item.source === 'System' ? <Badge bg="secondary" className="me-2">System</Badge> : null}
+              {item.description.slice(0, 120)}
+            </td>
+            <td>{item.source === 'System' ? 'System' : item.reporterUsername ?? 'Anonymous'}</td>
             <td>{item.application}</td>
             <td>{new Date(item.createdAtUtc).toLocaleString()}</td>
             <td><Link className="btn btn-sm btn-outline-primary" to={`/feedback/${item.id}`}>Open</Link></td>

@@ -9,7 +9,12 @@ using MorWalPizVideo.BackOffice.Authentication;
 using MorWalPizVideo.BackOffice.Controllers;
 using MorWalPizVideo.BackOffice.Services;
 using MorWalPizVideo.Domain.BlogInteractions;
+using MorWalPizVideo.Domain.Feedback;
+using MorWalPizVideo.Domain.Interfaces;
+using MorWalPizVideo.Domain.Scenarios;
 using MorWalPizVideo.Domain.Workshop;
+using MorWalPizVideo.Models.Models;
+using MorWalPizVideo.Server.Services.Interfaces;
 
 namespace MorWalPizVideo.BackOffice.Tests.Features;
 
@@ -381,8 +386,16 @@ public sealed class MongoIndexOperationsTests
         {
             FailingApplyKey = MongoIndexOperationsService.Manifest[0].Key
         };
+        var feedbackRepository = new FeedbackMockRepository(new PrimaryScenario());
+        var feedbackService = new FeedbackService(
+            feedbackRepository,
+            TimeProvider.System,
+            NullLogger<FeedbackService>.Instance);
         using var provider = new ServiceCollection()
+            .AddLogging()
             .AddSingleton<IMongoIndexOperationsService>(service)
+            .AddSingleton(feedbackService)
+            .AddScoped<MongoIndexFeedbackReporter>()
             .BuildServiceProvider();
         var startup = new MongoIndexStartupService(
             provider.GetRequiredService<IServiceScopeFactory>(),
@@ -398,6 +411,13 @@ public sealed class MongoIndexOperationsTests
         Assert.Equal(
             MongoIndexOperationsService.Manifest.Select(index => index.Key),
             service.AuditedKeys);
+        var feedbackItems = await feedbackRepository.ListAsync(null, null, 1, 100, DateTime.UtcNow);
+        var diagnostic = Assert.Single(
+            feedbackItems,
+            item => item.Diagnostic?.IndexKey == MongoIndexOperationsService.Manifest[0].Key);
+        Assert.Equal(MongoIndexOperationsService.Manifest[0].Key, diagnostic.Diagnostic?.IndexKey);
+        Assert.Equal("verification", diagnostic.Diagnostic?.Phase);
+        Assert.Equal("apply_failed_not_verified", diagnostic.Diagnostic?.Outcome);
     }
 
     [Fact]
@@ -416,6 +436,41 @@ public sealed class MongoIndexOperationsTests
         await startup.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
     }
 
+    [Fact]
+    public async Task Manual_apply_failure_creates_feedback_for_only_the_failed_index()
+    {
+        var index = MongoIndexOperationsService.Manifest[0];
+        var service = new RecordingMongoIndexOperationsService
+        {
+            ApplyFailure = new MongoIndexOperationException(
+                "Could not apply index.",
+                new MongoException("provider details"),
+                index,
+                "apply",
+                "manual-attempt")
+        };
+        var feedbackRepository = new FeedbackMockRepository(new PrimaryScenario());
+        var reporter = new MongoIndexFeedbackReporter(
+            new FeedbackService(feedbackRepository, TimeProvider.System, NullLogger<FeedbackService>.Instance),
+            NullLogger<MongoIndexFeedbackReporter>.Instance);
+        var controller = new MongoIndexesController(service, reporter);
+
+        var result = await controller.Apply(
+            new MongoIndexesController.ApplyMongoIndexesRequest
+            {
+                ApprovalToken = "apply-approved-indexes",
+                ApprovedKeys = [index.Key]
+            },
+            CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        var feedback = Assert.Single(await feedbackRepository.ListAsync(null, null, 1, 10, DateTime.UtcNow));
+        Assert.Equal(index.Key, feedback.Diagnostic?.IndexKey);
+        Assert.Equal("manual-attempt", feedback.Diagnostic?.AttemptId);
+        Assert.Equal("operation_failed", feedback.Diagnostic?.Outcome);
+        Assert.DoesNotContain("provider details", feedback.Description);
+    }
+
     private sealed class RecordingMongoIndexOperationsService : IMongoIndexOperationsService
     {
         public IList<string> RemovalKeys { get; private set; } = [];
@@ -423,15 +478,19 @@ public sealed class MongoIndexOperationsTests
         public List<string> AppliedKeys { get; } = [];
         public List<string> AuditedKeys { get; } = [];
         public string? FailingApplyKey { get; set; }
+        public Exception? ApplyFailure { get; set; }
         public bool BlockApply { get; set; }
         public TaskCompletionSource ApplyStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource AllIndexesAudited { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task<IList<MongoIndexAuditItem>> AuditAsync(IList<string>? keys = null, CancellationToken cancellationToken = default)
+        public Task<IList<MongoIndexAuditItem>> AuditAsync(
+            IList<string>? keys = null,
+            CancellationToken cancellationToken = default,
+            string? attemptId = null)
         {
             if (keys is not null)
                 AuditedKeys.AddRange(keys);
-            if (AuditedKeys.Count == MongoIndexOperationsService.Manifest.Count)
+            if (AuditedKeys.Distinct(StringComparer.Ordinal).Count() == MongoIndexOperationsService.Manifest.Count)
                 AllIndexesAudited.TrySetResult();
 
             var results = keys?.Select(key =>
@@ -447,12 +506,17 @@ public sealed class MongoIndexOperationsTests
             return Task.FromResult<IList<MongoIndexAuditItem>>(results);
         }
 
-        public async Task<IList<MongoIndexApplyResult>> ApplyAsync(IList<string> approvedKeys, CancellationToken cancellationToken = default)
+        public async Task<IList<MongoIndexApplyResult>> ApplyAsync(
+            IList<string> approvedKeys,
+            CancellationToken cancellationToken = default,
+            string? attemptId = null)
         {
             AppliedKeys.AddRange(approvedKeys);
             ApplyStarted.TrySetResult();
             if (BlockApply)
                 await Task.Delay(Timeout.Infinite, cancellationToken);
+            if (ApplyFailure is not null)
+                throw ApplyFailure;
             if (approvedKeys.Contains(FailingApplyKey, StringComparer.Ordinal))
                 throw new InvalidOperationException("Simulated index creation failure.");
 
