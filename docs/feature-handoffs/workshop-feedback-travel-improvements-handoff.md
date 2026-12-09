@@ -36,8 +36,9 @@ Mongo documents. Authenticated Workshop submissions initialize it to revision
 unread until acknowledged. Acknowledgement uses a monotonic update constrained
 by the owner, Workshop application, expiry and current revision, so a later
 status update remains unread. The new owner/application/creation index is in
-the existing Mongo index manifest; startup index execution is non-blocking and
-must not be treated as proof the production index exists.
+the existing Mongo index manifest; post-deploy index execution is non-blocking
+to the pipeline and must not be treated as proof the production index exists.
+See [ADR-034](../architecture/adr/ADR-034-post-deploy-mongo-index-initialization.md).
 
 The user feedback endpoints are:
 

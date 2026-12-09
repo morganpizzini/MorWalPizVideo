@@ -1,16 +1,16 @@
 # Mongo index startup alignment handoff
 
-Status: implemented in source and focused tests; no live database changes or
-deployment have been made.
+Status: historical delivery record, superseded for initialization timing and
+failure reporting by [ADR-034](../architecture/adr/ADR-034-post-deploy-mongo-index-initialization.md).
+No live database changes or production deployment are proven by this record.
 
 ## Outcome
 
-BackOffice attempts every source-defined index in the shared platform Mongo
-database on Mongo-mode startup. It applies entries sequentially in a background
-service and audits the actual definition after every attempt. **Missing,
-incompatible or uncreatable indexes do not block application startup, readiness
-or traffic.** Failures are reported in structured logs; operators can inspect
-actual state through the existing authenticated audit/apply endpoints.
+At the time this handoff was completed, BackOffice attempted every
+source-defined index in the shared platform Mongo database on Mongo-mode
+startup. The current policy uses the post-deploy endpoint in ADR-034; startup
+does not create the shared-platform manifest and index errors are returned to
+the caller rather than recorded as feedback.
 
 Scope:
 
@@ -36,10 +36,10 @@ Scope:
   created two blog indexes lazily from repository calls; those definitions now
   live in the central manifest and repository calls do not create indexes.
 - The previous BlogInteraction, YouTube and Feedback hosted index services are
-  no longer registered by either API. Their feature definitions remain inputs
-  to the BackOffice manifest; BackOffice registers only
-  [MongoIndexStartupService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexStartupService.cs)
-  in Mongo mode.
+  not registered. Their feature definitions remain inputs to the BackOffice
+  manifest, now applied by
+  [MongoIndexInitializationService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexInitializationService.cs)
+  only when its protected endpoint is invoked.
 - [AppHost/Program.cs](../../MorWalPizVideo.AppHost/Program.cs) starts BackOffice
   and ServerAPI independently. The BackOffice, ServerAPI and ShortLinks
   deployment workflows are independent; their ZIP deployment jobs do not
@@ -166,9 +166,9 @@ Scope:
 - [MongoIndexOperationsService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexOperationsService.cs):
   add the blog index definitions while retaining existing manifest entries,
   exact comparison, operator contracts and safe concurrent-create handling.
-- [MongoIndexStartupService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexStartupService.cs):
-  run each manifest apply/audit attempt in a non-blocking BackOffice background
-  service and log verified, failed and unverified outcomes.
+- [MongoIndexInitializationService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexInitializationService.cs):
+  current replacement for startup initialization; it returns per-index apply
+  and audit outcomes to the protected endpoint.
 - [BackOffice/Program.cs](../../MorWalPizVideo.BackOffice/Program.cs):
   register the single non-blocking full-manifest background initializer;
   retain mock mode.
@@ -183,8 +183,7 @@ Scope:
   manifest inputs.
 - [MongoIndexOperationsTests.cs](../../MorWalPizVideo.BackOffice.Tests/Features/MongoIndexOperationsTests.cs)
   and [BlogServiceTests.cs](../../MorWalPizVideo.BackOffice.Tests/Features/BlogServiceTests.cs):
-  verify complete-manifest attempts, continuation after failure, non-blocking
-  startup and blog index definitions.
+  cover manifest continuation, endpoint error outcomes and blog index definitions.
 
 ### Generated/Migration
 

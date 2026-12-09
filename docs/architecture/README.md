@@ -56,12 +56,13 @@ Excluded:
 25. [VideoImporter channel settings](adr/ADR-021-video-importer-channel-settings.md)
 26. [Stable channel identity and YouTube binding](adr/ADR-026-stable-channel-identity-and-youtube-binding.md)
 27. [Shooter Workshop functional baseline](shooter-workshop.md)
-28. [Non-blocking shared Mongo index startup](adr/ADR-029-nonblocking-mongo-index-startup.md)
+28. [Non-blocking shared Mongo index startup (superseded)](adr/ADR-029-nonblocking-mongo-index-startup.md)
 29. [Shooter Workshop recipe journal](adr/ADR-030-shooter-workshop-recipe-journal.md)
 30. [Shared public-account recovery and confirmation](adr/ADR-031-public-account-mail-confirmation.md)
 31. [Best-effort platform email history](adr/ADR-032-platform-email-history.md)
 32. [Shooter Travel / Booking](shooter-travel.md)
 33. [Feedback and Booking AI/GitHub triage](adr/ADR-033-feedback-report-ai-github-triage.md)
+34. [Post-deploy Mongo index initialization](adr/ADR-034-post-deploy-mongo-index-initialization.md)
 
 ## Architectural Baseline
 

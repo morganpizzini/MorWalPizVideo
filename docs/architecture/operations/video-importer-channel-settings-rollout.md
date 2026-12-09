@@ -29,10 +29,10 @@ before an apply operation.
    `channelId` values.
 2. Resolve duplicates through a reviewed recovery decision; do not delete or
    overwrite documents automatically.
-3. BackOffice attempts the unique index at startup. Inspect the initialization
-   logs and authenticated audit result; this is not a startup or deployment
-   gate. If creation fails, use the approved manual audit/apply operation after
-   resolving duplicate `channelId` values.
+3. The BackOffice GitHub ZIP deployment attempts the unique index through the
+   post-deploy endpoint. Review its workflow summary and authenticated audit
+   result; this is not a deployment gate. If creation fails, use the approved
+   manual audit/apply operation after resolving duplicate `channelId` values.
 4. Confirm `ux_videoimportersettings_channelid` is unique on `{ "channelId": 1 }`
    before treating the uniqueness constraint as active.
 5. Record sanitized request/result evidence, environment, date, and operator

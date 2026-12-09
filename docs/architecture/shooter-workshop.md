@@ -22,9 +22,10 @@
 The current working tree contains the initial Workshop implementation baseline across
 ServerAPI, Domain, Models, Contracts, the standalone frontend workspace, account
 transport, AppHost, CI, and image-staging deployment metadata. The feature-owned Mongo index definitions are included in the executable central
-operations manifest, which BackOffice attempts through its non-blocking startup
-initializer. Index failures are logged but do not gate Workshop traffic; operators
-can inspect and remediate actual state through the existing audit/apply surface.
+operations manifest, which BackOffice attempts through its post-deploy endpoint.
+Index failures are returned to the caller but do not gate deployment or Workshop
+traffic; operators can inspect and remediate actual state through the existing
+audit/apply surface. See [ADR-034](adr/ADR-034-post-deploy-mongo-index-initialization.md).
 
 The 2026-11-14 refinement batch is now represented in source: component-definition
 compatibility tags are normalized and persisted; component creation can atomically

@@ -1,18 +1,31 @@
 # Mongo Index Audit Artifacts (Phase 4)
 
 This is the canonical operator guide for the source-owned Mongo index operation,
-aligned with ADR-008's retained data-safety rules and the non-blocking startup
-policy in ADR-029. The runtime
+aligned with ADR-008's retained data-safety rules and the post-deploy
+initialization policy in ADR-034. The runtime
 `MongoIndexOperationsService.Manifest` and the operational manifest are the source
 of truth. This guide intentionally does not create a separate index inventory.
 
-BackOffice attempts every executable manifest index at startup in Mongo mode,
-sequentially and independently. It audits after each attempt and logs verified,
-failed, and unverified outcomes without blocking application startup, readiness,
-or traffic. ServerAPI and ShortLinks do not create or verify indexes at startup.
-Startup never removes/replaces an index or cleans/backfills documents. A failed
-or successful startup is not proof of actual index state; use the audit endpoint.
-FreezerAnalysis's separate application database is outside this policy.
+BackOffice does not apply the shared executable manifest at startup. After a
+successful BackOffice ZIP deployment, the GitHub workflow calls the protected
+`POST /api/mongoindexes/initialize` endpoint. It processes entries sequentially,
+applies and audits each index, and continues after individual errors. The
+endpoint returns per-index verified, failed, or unverified outcomes and partial
+results with HTTP 500 when any expected index is not verified. The GitHub step
+summarizes failures without blocking the deployment pipeline; a green pipeline
+is not proof that every index exists. Use the authenticated audit endpoint to
+confirm actual state. ServerAPI and ShortLinks do not create or verify indexes
+at startup. Initialization never removes/replaces an index or cleans/backfills
+documents. FreezerAnalysis's separate application database is outside this
+policy.
+
+The endpoint requires a valid API key with the `mongoindexes.initialize` scope.
+The deployment workflow reads the key from the GitHub `production` environment
+secret `MONGO_INDEX_INITIALIZATION_API_KEY`; do not store the key in repository
+variables, workflow files, or logs. A missing secret, readiness timeout, or
+failed initialization produces a warning but does not fail deployment. Manual
+deployments must invoke initialization or follow the operator audit/apply
+procedure below.
 
 ## Required evidence per rollout
 
@@ -49,7 +62,7 @@ below with the configured key; never document or commit a real key.
 `approvalToken` must exactly equal `apply-approved-indexes`. It is a procedural
 approval guard, not a secret. `approvedKeys` must be non-empty and may contain
 only current manifest keys. The following example illustrates an explicit
-operator-selected subset; it is not a complete manifest or startup result:
+operator-selected subset; it is not a complete-manifest initialization result:
 
 ```bash
 curl -X POST "https://<BACKOFFICE_HOST>/api/mongoindexes/apply" \
@@ -104,9 +117,9 @@ ready for indexed ordering.
 
 The operator operation processes approved keys sequentially. Each result reports
 either `created` or `skipped_existing`. If a later key fails, earlier indexes may
-already have been applied; re-audit the environment before retrying. Startup
-processes manifest entries separately and logs failures; index failures do not
-block service startup.
+already have been applied; re-audit the environment before retrying. The
+post-deploy initializer processes manifest entries separately, audits each,
+and returns failures; the GitHub workflow does not fail on index errors.
 
 An index is `skipped_existing` only when its key pattern and declared uniqueness,
 partial filter, collation and expiration options match the manifest. A same-name
@@ -143,12 +156,13 @@ result reports `removed`; a missing legacy index reports `skipped_absent` and is
 idempotent. Unknown removal keys fail with HTTP 400. Mongo index conflicts and
 invalid operation errors are returned as clear bad-request responses.
 
-BackOffice attempts all shared-platform manifest indexes at startup. Use the
-reviewed audit/apply operations here to diagnose and remediate failures. Keep
-backups, rollback notes, audit/apply responses, and explain evidence with each
-environment-specific rollout record. A missing unique index can permit
-duplicates while the service continues; a newly created TTL index can expire
-existing records according to its declared retention.
+BackOffice attempts all shared-platform manifest indexes after a successful
+GitHub ZIP deployment through the initialize endpoint. Use the reviewed
+audit/apply operations here to diagnose and remediate failures. Keep backups,
+rollback notes, initialization/audit/apply responses, and explain evidence
+with each environment-specific rollout record. A missing unique index can
+permit duplicates while the service continues; a newly created TTL index can
+expire existing records according to its declared retention.
 
 Historical sample artifacts are not production evidence. Never record raw API keys,
 connection strings, or other connection details in documentation or operational

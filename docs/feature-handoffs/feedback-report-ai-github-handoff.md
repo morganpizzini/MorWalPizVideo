@@ -211,7 +211,7 @@ Reuse or extract applicable `DiagnosticsRedactor` credential patterns with expan
 - The Booking report route now uses the existing shared service and preserves numeric enum validation.
 - Booking moderation uses full replacement and its existing non-transactional target/report update boundary is documented as incomplete. Separate triage storage avoids expanding that debt; broader moderation repair is out of scope.
 - The general AI orchestration still has its existing Chat gateway and legacy fallback. Triage uses a separate routed deployment without migrating unrelated AI features.
-- Index startup is non-blocking; audit/apply correctness-critical indexes before enabling. The feature does not currently enforce index readiness at runtime.
+- The post-deploy index endpoint is non-blocking to deployment; audit/apply correctness-critical indexes before enabling. The feature does not currently enforce index readiness at runtime. See [ADR-034](../architecture/adr/ADR-034-post-deploy-mongo-index-initialization.md).
 
 ## Remaining rollout sequence
 

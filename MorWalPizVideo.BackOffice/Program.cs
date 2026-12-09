@@ -251,7 +251,6 @@ else
 builder.Services.AddScoped<IPushSubscriptionService, PushSubscriptionService>();
 builder.Services.AddScoped<IPublicAccountService, PublicAccountService>();
 builder.Services.AddScoped<FeedbackService>();
-builder.Services.AddScoped<MongoIndexFeedbackReporter>();
 builder.Services.AddScoped<MorWalPizVideo.Domain.EmailHistory.EmailHistoryService>();
 builder.Services.AddScoped<Func<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository>>(provider =>
     () => provider.GetRequiredService<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository>());
@@ -617,7 +616,6 @@ else
     builder.Services.AddScoped<IMongoDbService, MongoDbService>();
     builder.Services.AddScoped<IMongoDatabase>(provider =>
         provider.GetRequiredService<IMongoDbService>().GetDatabase());
-    builder.Services.AddHostedService<MongoIndexStartupService>();
 
     builder.Services.AddScoped<IYouTubeContentRepository, YouTubeContentRepository>();
     builder.Services.AddScoped<IPublicAccountRepository, PublicAccountRepository>();
@@ -727,6 +725,7 @@ else
     builder.Services.AddScoped<IImageGenerationService, ImageGenerationService>();
     builder.Services.AddScoped<IFaqCandidateAiProvider, SemanticKernelFaqCandidateAiProvider>();
     builder.Services.AddScoped<IMongoIndexOperationsService, MongoIndexOperationsService>();
+    builder.Services.AddScoped<MongoIndexInitializationService>();
 
     // Insight Agent Service (Production)
     builder.Services.AddScoped<IInsightAgentService, InsightAgentService>();

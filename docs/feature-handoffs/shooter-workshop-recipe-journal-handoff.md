@@ -3,6 +3,9 @@
 Status: implemented under the assumptions recorded below: append-only,
 online-only, and associated with the recipe rather than a historical version.
 
+The index lifecycle in this historical handoff is superseded by
+[ADR-034](../architecture/adr/ADR-034-post-deploy-mongo-index-initialization.md).
+
 ## Outcome
 
 Each recipe's details include a private, manual-entry journal table. Entries
@@ -181,7 +184,7 @@ the query index supports the expected read path, not authorization.
 | Configuration/Secrets | No new settings or secrets. |
 | Logging/Telemetry | Existing host error logging; no journal values, identifiers or notes in logs. |
 | Background Jobs | None. |
-| Deployment/Operations | API first; BackOffice attempts source-defined indexes at startup without blocking application availability. |
+| Deployment/Operations | API first; BackOffice attempts source-defined indexes post-deploy without blocking deployment. |
 | Backward Compatibility | Additive API and collection. Old clients and existing documents remain unchanged. |
 
 ## Reuse Opportunities

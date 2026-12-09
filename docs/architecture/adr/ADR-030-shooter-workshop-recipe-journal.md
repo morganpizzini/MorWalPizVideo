@@ -74,18 +74,17 @@ The shared query index is a correctness/availability prerequisite on providers
 that reject an ordered query without a usable composite index. In particular,
 the deployed Cosmos DB for MongoDB error shows that a missing or unusable index
 can fail journal reads; it is not merely a performance concern. The
-non-blocking startup policy remains unchanged, so a completed BackOffice
-initialization pass does not imply each index was successfully applied or that
-the provider can serve the query.
+post-deploy initialization policy in
+[ADR-034](ADR-034-post-deploy-mongo-index-initialization.md) does not block the
+deployment pipeline, so a completed deployment does not imply each index was
+successfully applied or that the provider can serve the query.
 
 ## Migration and rollback
 
-No backfill or schema migration is required. The API is deployed before the
-client; the central nonblocking index bootstrap attempts the additive query
-index and operators can verify it through the existing audit surface. A failed
-or unverified startup index attempt is also recorded as a system feedback item
-with its manifest key and apply/verification context when the feedback write
-succeeds. The source-defined query index remains
+No backfill or schema migration is required. The post-deploy endpoint attempts
+the additive query index and operators can verify it through the existing
+audit surface. Index failures are returned to the caller and are no longer
+recorded as feedback. The source-defined query index remains
 `{ accountId: 1, recipeId: 1, entryDate: -1, _id: -1 }`; no extra sort index is
 approved without reproducing the exact query against the deployed
 Cosmos-compatible provider. Rollback

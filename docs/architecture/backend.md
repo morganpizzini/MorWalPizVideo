@@ -114,10 +114,11 @@ status, and bounded replay. MongoDB transaction support is not assumed.
 
 Workshop feature-owned index definitions are included in the executable
 `MongoIndexOperationsService.Manifest`, which BackOffice attempts through its
-non-blocking startup initializer. BackOffice has no Workshop controller, service,
-repository, authorization, UI, or product workflow. Index failures are logged
-but do not gate Workshop traffic; operators can inspect and remediate actual
-state through the existing audit/apply surface.
+post-deploy initializer. BackOffice has no Workshop controller, service,
+repository, authorization, UI, or product workflow. Index failures are
+returned to the deployment caller but do not gate deployment or Workshop
+traffic; operators can inspect and remediate actual state through the existing
+audit/apply surface.
 
 ## FreezerAnalysis API
 
@@ -145,7 +146,7 @@ operational verification before permanent-erasure claims.
 - `BaseRepository<T>` implements generic CRUD.
 - Specialized repository interfaces identify collections and feature queries.
 - Updates commonly replace complete documents.
-- Source-managed Mongo index audit/apply operations exist via BackOffice (`MongoIndexesController`, `MongoIndexOperationsService`). In Mongo mode, BackOffice attempts the complete shared-platform manifest asynchronously at startup and logs failures without blocking startup or readiness. ServerAPI and ShortLinks do not create or verify indexes at startup; mock mode skips index initialization. See [ADR-029](adr/ADR-029-nonblocking-mongo-index-startup.md).
+- Source-managed Mongo index audit/apply operations exist via BackOffice (`MongoIndexesController`, `MongoIndexOperationsService`). BackOffice initializes the complete shared-platform manifest only through the API-key- and scope-protected post-deploy endpoint; the GitHub ZIP deployment calls it after deployment and reports failures without blocking the pipeline. Startup does not create shared-platform indexes; mock mode returns an explicit unavailable response. ServerAPI and ShortLinks do not create or verify indexes at startup. See [ADR-034](adr/ADR-034-post-deploy-mongo-index-initialization.md).
 - `BsonIgnoreExtraElements` supports additive compatibility for many entities.
 - QuickLinks link kinds are numeric persisted/API enum values. Preserve existing
   assignments and append new kinds only; the YouTube kind is `5`, while
@@ -174,7 +175,7 @@ VideoImporter uses EF Core SQLite for local settings, tenant state, and scheduli
 
 ### VideoImporter channel settings
 
-BackOffice owns the channel-authoritative `videoImporterChannelSettings` aggregate. Its versioned JSON payload is client-owned opaque data; the repository reads and atomically upserts by the channel resolved from `X-Channel-Id`. The unique `channelId` index is source-managed in `MongoIndexOperationsService` and attempted by BackOffice's non-blocking startup initializer; duplicate audit and actual index verification remain operational safeguards, not startup gates.
+BackOffice owns the channel-authoritative `videoImporterChannelSettings` aggregate. Its versioned JSON payload is client-owned opaque data; the repository reads and atomically upserts by the channel resolved from `X-Channel-Id`. The unique `channelId` index is source-managed in `MongoIndexOperationsService` and applied through the post-deploy endpoint described in [ADR-034](adr/ADR-034-post-deploy-mongo-index-initialization.md); duplicate audit and actual index verification remain operational safeguards, not deployment gates.
 
 The v1 importer snapshot allowlists application name, default hashtags, languages/disclaimers by language code, and publish schedules by value. SQLite remains a tenant-filtered working cache; the importer writes remotely before projecting acknowledged values in one local transaction. Bootstrap credentials, channel selection, social tokens, history, machine paths, and local row IDs are excluded. See [ADR-021](adr/ADR-021-video-importer-channel-settings.md).
 
@@ -308,7 +309,7 @@ Rules:
 - Public affiliate products use the single `YouTubeChannelId` configured by the
     ServerAPI host. Product and product-category mutations invalidate the local
     `products` cache and the ServerAPI `tag-product` output-cache tag.
-- The phase 4 Mongo manifest names the normalized unique compilation URL index and the global short-link code index. BackOffice now attempts the source manifest at startup; the operational JSON snapshot remains historical/review evidence and local source or startup logs do not prove deployed database state. Blog-interaction indexes are included in the broader policy in [ADR-029](adr/ADR-029-nonblocking-mongo-index-startup.md).
+- The phase 4 Mongo manifest names the normalized unique compilation URL index and the global short-link code index. BackOffice initializes the source manifest after GitHub ZIP deployment through the operation documented in [ADR-034](adr/ADR-034-post-deploy-mongo-index-initialization.md); the operational JSON snapshot remains historical/review evidence and local source or workflow success does not prove deployed database state. Blog-interaction indexes remain included in the broader manifest.
 
 ## Background Work
 

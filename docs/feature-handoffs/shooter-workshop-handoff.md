@@ -1,5 +1,9 @@
 # Shooter Workshop Architecture Handoff
 
+The index startup statements in this historical handoff are superseded by
+[ADR-034](../architecture/adr/ADR-034-post-deploy-mongo-index-initialization.md):
+BackOffice now attempts the shared manifest through the post-deploy endpoint.
+
 ## Verification follow-up — 2026-12-07 recipe Crimp field
 
 Recipe Crimp is now an optional numeric decimal carried from the create/update

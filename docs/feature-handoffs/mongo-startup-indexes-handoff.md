@@ -2,8 +2,8 @@
 
 > Historical delivery snapshot. Its narrow, fail-fast startup policy was
 > superseded by [ADR-029](../architecture/adr/ADR-029-nonblocking-mongo-index-startup.md),
-> which assigns complete shared-platform index attempts to BackOffice and does
-> not block application startup on index failures.
+> then superseded by [ADR-034](../architecture/adr/ADR-034-post-deploy-mongo-index-initialization.md),
+> which moves shared-platform attempts to the post-deploy endpoint.
 
 ## Outcome
 

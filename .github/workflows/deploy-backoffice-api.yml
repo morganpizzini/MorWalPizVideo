@@ -141,6 +141,81 @@ jobs:
           app-name: ${{ vars.BACKOFFICE_API_APP_NAME }}
           package: ./publish
 
+      - name: Initialize MongoDB indexes
+        if: success()
+        continue-on-error: true
+        env:
+          API_KEY: ${{ secrets.MONGO_INDEX_INITIALIZATION_API_KEY }}
+        shell: bash
+        run: |
+          set -u
+          api_url="https://morwalpiz-admin.azurewebsites.net"
+
+          if [ -z "$API_KEY" ]; then
+            echo "::warning::MONGO_INDEX_INITIALIZATION_API_KEY is not configured in the production environment."
+            {
+              echo "## MongoDB index initialization"
+              echo
+              echo "Initialization was skipped because the GitHub environment secret is missing."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+              --proto '=https' --connect-timeout 2 --max-time 2 --max-redirs 0 \
+              "$api_url/health/ready" 2>/dev/null)" || status="000"
+            if [ "$status" = "200" ]; then
+              ready=1
+              break
+            fi
+            sleep 8
+          done
+
+          if [ "$ready" -ne 1 ]; then
+            echo "::warning::BackOffice did not become ready within five minutes; initialization was not attempted."
+            {
+              echo "## MongoDB index initialization"
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+          http_status="$(printf 'X-API-Key: %s\nAccept: application/json\n' "$API_KEY" | curl \
+            --silent --output "$response_file" --write-out '%{http_code}' \
+            --request POST --proto '=https' --connect-timeout 10 --max-time 300 --max-redirs 0 \
+            --header @- \
+            "$api_url/api/mongoindexes/initialize" 2>/dev/null)" || curl_status=$?
+          curl_status="${curl_status:-0}"
+
+          if [ "$curl_status" = "0" ] && [ "$http_status" = "200" ] &&
+            jq -e '(.verifiedCount | type == "number") and
+                   (.failedCount == 0) and
+                   (.unverifiedCount == 0) and
+                   (.items | type == "array")' "$response_file" >/dev/null 2>&1; then
+            verified_count="$(jq -r '.verifiedCount' "$response_file")"
+            {
+              echo "## MongoDB index initialization"
+              echo
+              echo "Initialization completed successfully: ${verified_count} indexes verified."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "::warning::MongoDB index initialization did not complete successfully (HTTP ${http_status:-000}, curl exit ${curl_status}). The deployment pipeline will continue."
+          {
+            echo "## MongoDB index initialization"
+            echo
+            if jq -e '.items | type == "array"' "$response_file" >/dev/null 2>&1; then
+              jq -r '.items[] | select(.status != "verified") |
+                "- `\(.key)` - \(.phase // "unknown"): \(.errorCode // "no_error_code")"' "$response_file"
+            fi
+            echo "Run the authenticated index audit and resolve any reported failures before relying on indexes."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Azure logout
         if: always()
         run: az logout

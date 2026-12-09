@@ -63,6 +63,18 @@ Other Azure application names and custom bindings are environment-managed and mu
 
 Deployment workflows run validation first, then build and push a commit-SHA image and a mutable `latest` tag to the configured Azure Container Registry. Buildx imports and exports a per-image `buildcache` registry reference. BackOffice API, ServerAPI, and ShortLinks also retain their existing ZIP-package deployments to Azure Web Apps in separate jobs. Their test gates are prerequisites for both jobs. ServerAPI runs its anonymous account bootstrap smoke test after the package deployment. The Azure image-deployment step remains explicitly skipped in these workflows.
 
+After a successful BackOffice ZIP deployment, the workflow waits up to five
+minutes for `https://morwalpiz-admin.azurewebsites.net/health/ready`, then
+calls `POST /api/mongoindexes/initialize` once over HTTPS. The production
+GitHub environment must define the `MONGO_INDEX_INITIALIZATION_API_KEY` secret
+for an API key with the `mongoindexes.initialize` scope. Redirects are not
+followed. Missing secret, readiness timeout, HTTP/network error, or
+unverified indexes generate a workflow warning and summary but do not fail the
+pipeline; test, build, and deployment failures still block it. A green deploy
+does not prove indexes were created: review the step summary and use the
+authenticated audit endpoint after any warning. Calls outside this GitHub
+workflow require operator action.
+
 Shooting Range is an active exception: its workflow deploys the commit-SHA image after the mock and disposable SQL Server gates pass. Shooter Workshop's image deployment is also enabled in source, despite its workflow's stale image-only comment. Shooter Booking follows that active deployment pattern after nonempty client tests and a checked build. FreezerAnalysis image deployment remains skipped while image-only staging is prepared. Resuming any disabled deployment path requires verifying runtime configuration, health/readiness, and rollback. No image cleanup is performed by these workflows. The shop workflow follows image-only staging, but this does not lift its product or runtime hold.
 
 ### Shooter Booking delivery
@@ -212,7 +224,7 @@ The public MorWalPizVideo client container uses Node 26 Alpine, Buildx, and the 
 For cross-cutting changes:
 
 1. Deploy backward-compatible Models/Domain/Contracts behavior.
-2. Apply or verify Mongo indexes and production configuration separately; deployment workflows do not perform these operations.
+2. Verify Mongo indexes through the post-deploy initialization result and authenticated audit endpoint; the BackOffice GitHub ZIP workflow attempts initialization, but it does not make index failure a deployment gate.
 3. Deploy the Shooting Range API and verify `/health` and `/health/ready`.
 4. Before public exposure, verify deny-by-default authorization, the configured client origin, CSRF/login/session restoration, manually inserted administrator access, safe DTOs, and booking invariants.
 5. Deploy the Shooting Range client with its immutable image SHA and verify runtime `API_BASE_URL` against the API.

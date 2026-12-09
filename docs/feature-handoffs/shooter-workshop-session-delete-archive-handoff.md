@@ -181,10 +181,11 @@ introducing a new service or duplicating the ledger.
 ## Technical Debt
 
 The source index now guards causal uniqueness when applied; duplicate preflight
-and index readiness are operational prerequisites because startup index
-application is non-blocking. Broader correction editing, general offline
-mutation support, unrelated UI cleanup and permanent audit erasure are out of
-scope.
+and index readiness are operational prerequisites because post-deploy index
+application is non-blocking to the deployment. Broader correction editing,
+general offline mutation support, unrelated UI cleanup and permanent audit
+erasure are out of scope. See
+[ADR-034](../architecture/adr/ADR-034-post-deploy-mongo-index-initialization.md).
 
 ## Testing Strategy
 

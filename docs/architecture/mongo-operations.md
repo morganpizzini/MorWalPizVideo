@@ -7,8 +7,8 @@ MongoDB is owned and operated by the project owner.
 Source-owned index operations now exist:
 
 - BackOffice API exposes authenticated index operations at `GET /api/mongoindexes/audit`, `POST /api/mongoindexes/apply`, and the explicit legacy-removal route `POST /api/mongoindexes/remove`.
-- In Mongo mode, BackOffice attempts every index in its executable manifest at startup in a background service, including the blog, Workshop, YouTube, feedback, and blog-interaction definitions and the two BlogRepository indexes. Entries are applied sequentially and audited after each attempt. Failures are logged and do not block startup or readiness; unattempted entries are reported separately. Mock mode skips this path. ServerAPI and ShortLinks do not create or verify indexes at startup. See [ADR-029](adr/ADR-029-nonblocking-mongo-index-startup.md).
-- A BackOffice index attempt that remains missing, mismatched, or unverified after startup apply/audit is also written to the existing feedback collection as a `System` diagnostic when possible. The permission-protected feedback API includes the manifest key, collection, index name/definition, phase, outcome and attempt ID. An operator-approved apply request records its actual failed index. A concurrent apply error that is followed by a matching successful audit is logged as recovered and does not create an attention-needed report. Diagnostic write failure is sanitized in logs and does not block later indexes or alter startup's verified/failed/unverified accounting. General BackOffice exceptions are not captured as feedback.
+- BackOffice does not create shared-platform indexes at startup. After a successful ZIP deployment, the GitHub workflow invokes the API-key- and scope-protected `POST /api/mongoindexes/initialize` endpoint. It applies and audits every entry in the executable manifest, continues after individual failures, and returns verified, failed, and unverified outcomes. The workflow reports errors but does not fail deployment for index failures. Mock mode returns 503; ServerAPI and ShortLinks do not create or verify indexes at startup. See [ADR-034](adr/ADR-034-post-deploy-mongo-index-initialization.md).
+- Index failures from the post-deploy endpoint and manual apply are not recorded as feedback. The initialize response includes the manifest key, collection, index name, phase, safe error code, and verified/failed/unverified status; server logs include structured failure type and phase without provider exception text. Other BackOffice and ServerAPI diagnostic behavior is unchanged.
 - ServerAPI's exception boundary records unexpected Mongo exceptions from request execution as `System` diagnostics, best-effort, with safe route-template/trace metadata only. It is process-limited to five reports per minute and uses a two-second write timeout. The original generic 500 response is preserved. Request bodies, query values, exception messages and stack traces are not stored. System diagnostics are excluded from feedback triage and are not exposed through public reporter inboxes. See [ADR-033](adr/ADR-033-feedback-report-ai-github-triage.md).
 - Feedback triage adds `feedback.status_createdat_id`,
   `travelreports.reviewstatus_createdat_id`,
@@ -16,14 +16,14 @@ Source-owned index operations now exist:
   `feedbacktriage.source_fingerprint_category_created`, and
   `feedbacktriage.state_createattempt`, and
   `feedbacktriage.expiresat.ttl`. These are included in the executable
-  manifest. Audit/apply them before enabling triage; non-blocking startup is
-  not proof that the required query indexes exist. The TTL index expires
+  manifest. Initialize after deployment and audit before enabling triage; the
+  non-blocking GitHub workflow is not proof that the required query indexes exist. The TTL index expires
   feedback triage records with their source; repeat-group receipts have no TTL.
   See
   [ADR-033](adr/ADR-033-feedback-report-ai-github-triage.md).
 - The executable allowlist in `MongoIndexOperationsService` is the runtime authority for audit/apply/remove operations. The operational file `docs/architecture/operations/mongo-index-manifest.phase4.json` is a phase-4 review snapshot, is not loaded dynamically at runtime, and must not be used for an apply request until it has been reconciled against the executable allowlist.
-- Automatic startup creation is fail-open. A startup log, health response or API response does not prove that every index exists; use the authenticated audit operation to inspect actual state. Existing Mongo connectivity health checks remain independent and may still report a database outage.
-- The source manifest includes unique and TTL indexes. Missing unique indexes can permit duplicate writes before creation; TTL creation can expire already-expired documents. The owner accepts these risks and will manage logged failures. Review duplicates and TTL effects before a real rollout; startup does not clean data or remove/replace indexes. Missing query indexes may fail requests on Cosmos DB for MongoDB, not only reduce performance; index feedback indicates apply/verification outcomes but does not prove that the provider can serve a particular query.
+- The post-deploy attempt is non-blocking to GitHub deployment. A successful deployment or HTTP response alone does not prove every index exists; inspect the endpoint result and use the authenticated audit operation to confirm actual state. Existing Mongo connectivity health checks remain independent and may still report a database outage.
+- The source manifest includes unique and TTL indexes. Missing unique indexes can permit duplicate writes before creation; TTL creation can expire already-expired documents. Review duplicates and TTL effects before a real rollout; initialization does not clean data or remove/replace indexes. Missing query indexes may fail requests on Cosmos DB for MongoDB, not only reduce performance; the endpoint reports apply/audit outcomes but does not prove that the provider can serve a particular query.
 - The canonical operator contract, complete approved request example, authentication requirements, and response handling are documented in `docs/architecture/operations/mongo-index-audits/README.md`.
 - The `videoimportersettings.channelid.unique` index is an additional manual
   rollout prerequisite for VideoImporter synchronization. Follow the
@@ -62,10 +62,11 @@ For manually managed indexes or structural migrations:
 10. Monitor duplicate-key failures, lock/load impact, and storage growth.
 11. Retain compatibility reads until deployed consumers are verified.
 
-Never apply a legacy unique index before duplicate analysis. ADR-029 makes
-BackOffice attempt the complete shared-platform manifest at startup without
-blocking application traffic. A duplicate-data conflict is logged and requires
-manual review; startup never drops/rebuilds indexes or cleans data.
+Never apply a legacy unique index before duplicate analysis. ADR-034 makes
+BackOffice attempt the complete shared-platform manifest after its GitHub ZIP
+deployment without blocking the pipeline. A duplicate-data conflict is
+returned by the endpoint and requires manual review; initialization never
+drops/rebuilds indexes or cleans data.
 
 For `BaseEntity` string IDs, use the repository `GetItemAsync`/`DeleteItemAsync`/`UpdateItemAsync` paths, which select an ObjectId or string `_id` filter. Do not translate an entity `Id` equality expression for externally supplied values because non-ObjectId values can fail BSON serialization before other predicates are evaluated.
 
@@ -122,11 +123,12 @@ BackOffice's personal dashboard actions add the empty
 `ux_quickactionpreferences_user_channel`, unique on `{ "userId": 1, "channelId": 1 }`
 with binary/case-preserving identifiers and no partial filter or TTL.
 
-BackOffice attempts this index through its complete non-blocking startup
-initializer. Use the existing approved API-key audit/apply process and backup/
-duplicate-review sequence above to inspect or remediate it. Verify the actual
-unique definition and record redacted environment-specific evidence; startup
-does not prove MongoDB/Cosmos applied it or that first writes are protected.
+BackOffice attempts this index through its post-deploy initializer. Use the
+existing approved API-key audit/apply process and backup/duplicate-review
+sequence above to inspect or remediate it. Verify the actual
+unique definition and record redacted environment-specific evidence; a
+successful workflow does not prove MongoDB/Cosmos applied it or that first
+writes are protected.
 Mock tests and a source manifest do not prove provider behavior.
 
 No existing User/channel document or preference backfill is required. Duplicate
@@ -149,8 +151,9 @@ remain operational verification, not application startup or release gates.
 4. Create canonical standalone records containing internal references and full validated destinations.
 5. Seed aggregate click totals without double counting.
 6. Deploy canonical-only resolution and management. Embedded YouTube links are not a runtime fallback.
-7. BackOffice attempts the unique normalized-code index at startup; audit actual
-   state and use approved manual apply only if remediation is needed.
+7. BackOffice attempts the unique normalized-code index after successful ZIP
+   deployment; audit actual state and use approved manual apply only if
+   remediation is needed.
 8. Switch all management writes to the canonical collection.
 9. Observe failed legacy-code requests and reconcile any canonical records that were not created.
 10. Remove or archive embedded YouTube fields only after backup, backfill verification, and rollback approval.
@@ -216,8 +219,8 @@ When a match has no usable video publication date, `latestPublishedAt` is its
 recomputed by the YouTube content Mongo and mock repository write boundaries;
 it is not part of the public response contract.
 
-The public reader sorts on the following exact compound index, which ServerAPI
-and BackOffice verify/create during Mongo-mode startup:
+The public reader sorts on the following exact compound index, which is part
+of the BackOffice post-deploy manifest operation:
 
 ```text
 key:        youtubecontent_latestpublished_creation_desc

@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.AspNetCore.Mvc;
@@ -13,6 +15,7 @@ using MorWalPizVideo.Domain.Feedback;
 using MorWalPizVideo.Domain.Interfaces;
 using MorWalPizVideo.Domain.Scenarios;
 using MorWalPizVideo.Domain.Workshop;
+using MorWalPizVideo.Models.Constraints;
 using MorWalPizVideo.Models.Models;
 using MorWalPizVideo.Server.Services.Interfaces;
 
@@ -329,6 +332,46 @@ public sealed class MongoIndexOperationsTests
     }
 
     [Fact]
+    public async Task Initialize_route_requires_api_key_scope_and_initializes_the_manifest()
+    {
+        var service = new RecordingMongoIndexOperationsService();
+        var initialization = new MongoIndexInitializationService(
+            service,
+            NullLogger<MongoIndexInitializationService>.Instance);
+        var controller = new MongoIndexesController(service, initialization);
+
+        var action = typeof(MongoIndexesController).GetMethod(nameof(MongoIndexesController.Initialize));
+        Assert.NotNull(typeof(MongoIndexesController)
+            .GetCustomAttributes(typeof(ApiKeyAuthAttribute), inherit: true)
+            .SingleOrDefault());
+        Assert.Equal("initialize", action?.GetCustomAttributes<HttpPostAttribute>().Single().Template);
+
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext()
+        };
+        var denied = await controller.Initialize(CancellationToken.None);
+        Assert.IsType<ForbidResult>(denied);
+
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim("scope", AuthorizationPermissionKeys.MongoIndexesInitialize)
+                ], "ApiKey"))
+            }
+        };
+        var allowed = await controller.Initialize(CancellationToken.None);
+
+        var response = Assert.IsType<OkObjectResult>(allowed);
+        var result = Assert.IsType<MongoIndexInitializationResult>(response.Value);
+        Assert.Equal(MongoIndexOperationsService.Manifest.Count, result.VerifiedCount);
+        Assert.Equal(MongoIndexOperationsService.Manifest.Count, service.AppliedKeys.Count);
+    }
+
+    [Fact]
     public async Task Remove_route_requires_approval_token_and_non_empty_removal_keys()
     {
         var service = new RecordingMongoIndexOperationsService();
@@ -380,30 +423,17 @@ public sealed class MongoIndexOperationsTests
     }
 
     [Fact]
-    public async Task Startup_attempts_all_manifest_indexes_after_an_individual_apply_failure()
+    public async Task Initialization_attempts_all_manifest_indexes_after_an_individual_apply_failure()
     {
         var service = new RecordingMongoIndexOperationsService
         {
             FailingApplyKey = MongoIndexOperationsService.Manifest[0].Key
         };
-        var feedbackRepository = new FeedbackMockRepository(new PrimaryScenario());
-        var feedbackService = new FeedbackService(
-            feedbackRepository,
-            TimeProvider.System,
-            NullLogger<FeedbackService>.Instance);
-        using var provider = new ServiceCollection()
-            .AddLogging()
-            .AddSingleton<IMongoIndexOperationsService>(service)
-            .AddSingleton(feedbackService)
-            .AddScoped<MongoIndexFeedbackReporter>()
-            .BuildServiceProvider();
-        var startup = new MongoIndexStartupService(
-            provider.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<MongoIndexStartupService>.Instance);
+        var initialization = new MongoIndexInitializationService(
+            service,
+            NullLogger<MongoIndexInitializationService>.Instance);
 
-        await startup.StartAsync(CancellationToken.None);
-        await service.AllIndexesAudited.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await startup.StopAsync(CancellationToken.None);
+        var result = await initialization.InitializeAsync(CancellationToken.None);
 
         Assert.Equal(
             MongoIndexOperationsService.Manifest.Select(index => index.Key),
@@ -411,33 +441,106 @@ public sealed class MongoIndexOperationsTests
         Assert.Equal(
             MongoIndexOperationsService.Manifest.Select(index => index.Key),
             service.AuditedKeys);
-        var feedbackItems = await feedbackRepository.ListAsync(null, null, 1, 100, DateTime.UtcNow);
-        var diagnostic = Assert.Single(
-            feedbackItems,
-            item => item.Diagnostic?.IndexKey == MongoIndexOperationsService.Manifest[0].Key);
-        Assert.Equal(MongoIndexOperationsService.Manifest[0].Key, diagnostic.Diagnostic?.IndexKey);
-        Assert.Equal("verification", diagnostic.Diagnostic?.Phase);
-        Assert.Equal("apply_failed_not_verified", diagnostic.Diagnostic?.Outcome);
+        Assert.Equal(1, result.FailedCount);
+        Assert.Equal(MongoIndexOperationsService.Manifest.Count - 1, result.VerifiedCount);
+        Assert.Equal(0, result.UnverifiedCount);
+        Assert.Equal("mongo_operation_failed", result.Items[0].ErrorCode);
     }
 
     [Fact]
-    public async Task Startup_returns_without_waiting_for_index_operations()
+    public async Task Initialization_reports_apply_failure_when_follow_up_audit_verifies_the_index()
     {
-        var service = new RecordingMongoIndexOperationsService { BlockApply = true };
-        using var provider = new ServiceCollection()
-            .AddSingleton<IMongoIndexOperationsService>(service)
-            .BuildServiceProvider();
-        var startup = new MongoIndexStartupService(
-            provider.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<MongoIndexStartupService>.Instance);
+        var failedKey = MongoIndexOperationsService.Manifest[0].Key;
+        var service = new RecordingMongoIndexOperationsService
+        {
+            FailingApplyKey = failedKey,
+            AuditExistsOverride = _ => true
+        };
+        var initialization = new MongoIndexInitializationService(
+            service,
+            NullLogger<MongoIndexInitializationService>.Instance);
 
-        await startup.StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
-        await service.ApplyStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await startup.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+        var result = await initialization.InitializeAsync(CancellationToken.None);
+
+        Assert.Equal(MongoIndexOperationsService.Manifest.Count, result.VerifiedCount);
+        Assert.Equal("verified", result.Items[0].Status);
+        Assert.Equal("verified_after_apply_error", result.Items[0].Action);
+        Assert.Equal("apply_failed_but_verified", result.Items[0].WarningCode);
     }
 
     [Fact]
-    public async Task Manual_apply_failure_creates_feedback_for_only_the_failed_index()
+    public async Task Initialization_continues_after_an_audit_failure_and_marks_the_index_unverified()
+    {
+        var service = new RecordingMongoIndexOperationsService
+        {
+            FailingAuditKey = MongoIndexOperationsService.Manifest[0].Key
+        };
+        var initialization = new MongoIndexInitializationService(
+            service,
+            NullLogger<MongoIndexInitializationService>.Instance);
+
+        var result = await initialization.InitializeAsync(CancellationToken.None);
+
+        Assert.Equal(1, result.UnverifiedCount);
+        Assert.Equal(MongoIndexOperationsService.Manifest.Count - 1, result.VerifiedCount);
+        Assert.Equal("unverified", result.Items[0].Status);
+        Assert.Equal("mongo_operation_failed", result.Items[0].ErrorCode);
+        Assert.Equal(MongoIndexOperationsService.Manifest.Count, service.AppliedKeys.Count);
+    }
+
+    [Fact]
+    public async Task Initialize_endpoint_returns_partial_results_with_failure_status()
+    {
+        var service = new RecordingMongoIndexOperationsService
+        {
+            FailingApplyKey = MongoIndexOperationsService.Manifest[0].Key
+        };
+        var initialization = new MongoIndexInitializationService(
+            service,
+            NullLogger<MongoIndexInitializationService>.Instance);
+        var controller = new MongoIndexesController(service, initialization);
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim("scope", AuthorizationPermissionKeys.MongoIndexesInitialize)
+                ], "ApiKey"))
+            }
+        };
+
+        var response = Assert.IsType<ObjectResult>(
+            await controller.Initialize(CancellationToken.None));
+
+        Assert.Equal(StatusCodes.Status500InternalServerError, response.StatusCode);
+        var result = Assert.IsType<MongoIndexInitializationResult>(response.Value);
+        Assert.Equal(1, result.FailedCount);
+        Assert.Equal(MongoIndexOperationsService.Manifest.Count, result.Items.Count);
+    }
+
+    [Fact]
+    public async Task Initialize_endpoint_is_explicitly_unavailable_without_mongo_operations()
+    {
+        var controller = new MongoIndexesController();
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim("scope", AuthorizationPermissionKeys.MongoIndexesInitialize)
+                ], "ApiKey"))
+            }
+        };
+
+        var response = await controller.Initialize(CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, Assert.IsType<ObjectResult>(response).StatusCode);
+    }
+
+    [Fact]
+    public async Task Manual_apply_failure_returns_error_without_feedback_reporting()
     {
         var index = MongoIndexOperationsService.Manifest[0];
         var service = new RecordingMongoIndexOperationsService
@@ -449,11 +552,7 @@ public sealed class MongoIndexOperationsTests
                 "apply",
                 "manual-attempt")
         };
-        var feedbackRepository = new FeedbackMockRepository(new PrimaryScenario());
-        var reporter = new MongoIndexFeedbackReporter(
-            new FeedbackService(feedbackRepository, TimeProvider.System, NullLogger<FeedbackService>.Instance),
-            NullLogger<MongoIndexFeedbackReporter>.Instance);
-        var controller = new MongoIndexesController(service, reporter);
+        var controller = new MongoIndexesController(service);
 
         var result = await controller.Apply(
             new MongoIndexesController.ApplyMongoIndexesRequest
@@ -464,11 +563,6 @@ public sealed class MongoIndexOperationsTests
             CancellationToken.None);
 
         Assert.IsType<BadRequestObjectResult>(result);
-        var feedback = Assert.Single(await feedbackRepository.ListAsync(null, null, 1, 10, DateTime.UtcNow));
-        Assert.Equal(index.Key, feedback.Diagnostic?.IndexKey);
-        Assert.Equal("manual-attempt", feedback.Diagnostic?.AttemptId);
-        Assert.Equal("operation_failed", feedback.Diagnostic?.Outcome);
-        Assert.DoesNotContain("provider details", feedback.Description);
     }
 
     private sealed class RecordingMongoIndexOperationsService : IMongoIndexOperationsService
@@ -478,10 +572,9 @@ public sealed class MongoIndexOperationsTests
         public List<string> AppliedKeys { get; } = [];
         public List<string> AuditedKeys { get; } = [];
         public string? FailingApplyKey { get; set; }
+        public string? FailingAuditKey { get; set; }
         public Exception? ApplyFailure { get; set; }
-        public bool BlockApply { get; set; }
-        public TaskCompletionSource ApplyStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource AllIndexesAudited { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Func<string, bool>? AuditExistsOverride { get; set; }
 
         public Task<IList<MongoIndexAuditItem>> AuditAsync(
             IList<string>? keys = null,
@@ -490,8 +583,8 @@ public sealed class MongoIndexOperationsTests
         {
             if (keys is not null)
                 AuditedKeys.AddRange(keys);
-            if (AuditedKeys.Distinct(StringComparer.Ordinal).Count() == MongoIndexOperationsService.Manifest.Count)
-                AllIndexesAudited.TrySetResult();
+            if (keys?.Contains(FailingAuditKey, StringComparer.Ordinal) == true)
+                throw new MongoException("provider details");
 
             var results = keys?.Select(key =>
             {
@@ -500,31 +593,28 @@ public sealed class MongoIndexOperationsTests
                     entry.Key,
                     entry.Collection,
                     entry.Name,
-                    Exists: entry.Key != FailingApplyKey,
+                    Exists: AuditExistsOverride?.Invoke(key) ?? entry.Key != FailingApplyKey,
                     entry.Keys.ToJson());
             }).ToList() ?? [];
             return Task.FromResult<IList<MongoIndexAuditItem>>(results);
         }
 
-        public async Task<IList<MongoIndexApplyResult>> ApplyAsync(
+        public Task<IList<MongoIndexApplyResult>> ApplyAsync(
             IList<string> approvedKeys,
             CancellationToken cancellationToken = default,
             string? attemptId = null)
         {
             AppliedKeys.AddRange(approvedKeys);
-            ApplyStarted.TrySetResult();
-            if (BlockApply)
-                await Task.Delay(Timeout.Infinite, cancellationToken);
             if (ApplyFailure is not null)
                 throw ApplyFailure;
             if (approvedKeys.Contains(FailingApplyKey, StringComparer.Ordinal))
                 throw new InvalidOperationException("Simulated index creation failure.");
 
-            return approvedKeys.Select(key =>
+            return Task.FromResult<IList<MongoIndexApplyResult>>(approvedKeys.Select(key =>
             {
                 var entry = MongoIndexOperationsService.Manifest.Single(index => index.Key == key);
                 return new MongoIndexApplyResult(entry.Key, entry.Collection, entry.Name, "created");
-            }).ToList();
+            }).ToList());
         }
 
         public Task<IList<MongoIndexRemovalResult>> RemoveAsync(IList<string> approvedRemovalKeys, CancellationToken cancellationToken = default)

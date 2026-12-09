@@ -29,11 +29,12 @@ Architecture Decision Records live in `docs/architecture/adr`. Accepted ADRs gov
 | [ADR-026](adr/ADR-026-stable-channel-identity-and-youtube-binding.md) | Keep channel tenancy stable while allowing its external YouTube binding to change | Accepted |
 | [ADR-027](adr/ADR-027-shooter-workshop-immutable-ledger-reconciliation.md) | Use an immutable Workshop operation ledger with independently rebuildable projections and reconciliation | Accepted for the Workshop delivery baseline |
 | [ADR-028](adr/ADR-028-startup-reader-indexes.md) | Startup bootstrap for active-reader indexes | Superseded by ADR-029 |
-| [ADR-029](adr/ADR-029-nonblocking-mongo-index-startup.md) | BackOffice attempts all shared-platform indexes at startup without blocking application availability | Accepted |
+| [ADR-029](adr/ADR-029-nonblocking-mongo-index-startup.md) | BackOffice attempts all shared-platform indexes at startup without blocking application availability | Superseded for initialization timing and failure reporting by ADR-034 |
 | [ADR-030](adr/ADR-030-shooter-workshop-recipe-journal.md) | Keep descriptive recipe journal entries in a separate account-owned collection | Accepted |
 | [ADR-031](adr/ADR-031-public-account-mail-confirmation.md) | Shared public-account recovery and confirmation with site-specific links and configured SMTP | Accepted; deployed delivery unverified |
 | [ADR-032](adr/ADR-032-platform-email-history.md) | Record best-effort platform email outcomes without retrying delivery | Accepted |
 | [ADR-033](adr/ADR-033-feedback-report-ai-github-triage.md) | Triage feedback and Booking reports through a privacy-filtered AI workflow and controlled GitHub issue integration | Accepted; production activation gated |
+| [ADR-034](adr/ADR-034-post-deploy-mongo-index-initialization.md) | Initialize shared Mongo indexes through an authenticated post-deploy endpoint without blocking deployment | Accepted |
 
 ## ADR Process
 

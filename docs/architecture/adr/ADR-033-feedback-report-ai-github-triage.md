@@ -2,6 +2,9 @@
 
 - Status: Accepted; production activation remains gated
 - Date: 2026-12-07
+- The BackOffice Mongo index diagnostic-capture statement below is superseded
+  by [ADR-034](ADR-034-post-deploy-mongo-index-initialization.md). ServerAPI
+  diagnostic capture and feedback-triage behavior remain unchanged.
 
 ## Context
 
@@ -93,8 +96,10 @@ existing moderation/revision behavior.
   issue cannot be recalled by deleting the source report.
 - System diagnostics share the Mongo feedback store, so a database outage can
   prevent the report from being stored. ServerAPI logs a bounded, sanitized
-  capture failure; BackOffice index startup remains non-blocking and logs the
-  affected index. No independent durable incident sink is introduced.
+  capture failure; BackOffice index failures are returned by its
+  post-deploy initialization endpoint and are not written as feedback. No
+  independent durable incident sink is introduced. See
+  [ADR-034](ADR-034-post-deploy-mongo-index-initialization.md).
 
 ## Validation and rollout
 

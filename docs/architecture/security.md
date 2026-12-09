@@ -211,6 +211,15 @@ duration, and outcome, never the payload or credentials. The key's endpoint and
 secret remain local/protected bootstrap configuration, not remote channel data.
 See [ADR-021](adr/ADR-021-video-importer-channel-settings.md).
 
+The BackOffice Mongo index initialization endpoint requires a valid API key
+with the dedicated `mongoindexes.initialize` scope. The GitHub `production`
+environment supplies its key through the `MONGO_INDEX_INITIALIZATION_API_KEY`
+secret. This scope gates only the new initialization action; existing
+`/api/mongoindexes/audit`, `/apply`, and `/remove` routes retain their previous
+API-key authorization behavior. Treat the GitHub key as privileged, keep it in
+the protected environment, and rotate or revoke it through existing API-key
+controls.
+
 The effective impersonated target identity is used for ordinary content/channel authorization, while the primary actor remains the audit and CSRF identity. Administrators can select any channel; normal users can select only owned channels. Video collaborators can read but not mutate shared videos. Compilation management and other BackOffice resources remain scoped, but public compilation URLs and short-link redirects are anonymous global lookups. Scoped responses and caches must include channel and effective-identity authorization inputs; public URL caches must remain global.
 
 ## Public And Cart Security (Target, On Hold)

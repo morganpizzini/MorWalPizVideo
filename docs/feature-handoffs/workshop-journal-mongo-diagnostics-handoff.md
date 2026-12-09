@@ -3,6 +3,11 @@
 Status: diagnostic capture and admin visibility are implemented and focused
 tests pass. The deployed Cosmos index state and exact query remain unverified.
 
+The BackOffice Mongo index feedback-capture exception described below was
+superseded by [ADR-034](../architecture/adr/ADR-034-post-deploy-mongo-index-initialization.md):
+index failures are returned by the post-deploy endpoint and no longer create
+feedback records. ServerAPI diagnostic capture remains unchanged.
+
 ## Outcome
 
 Restore account-isolated recipe journal reads on the deployed Cosmos DB for
@@ -68,11 +73,11 @@ application and from provider-level query usability.
   [MongoIndexOperationsService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexOperationsService.cs).
   [MongoIndexOperationsTests.cs](../../MorWalPizVideo.BackOffice.Tests/Features/MongoIndexOperationsTests.cs)
   asserts the source manifest, not Cosmos query execution.
-- [MongoIndexStartupService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexStartupService.cs)
-  applies and audits each manifest item once in a background task. The Mongo
-  branch of [BackOffice Program.cs](../../MorWalPizVideo.BackOffice/Program.cs)
-  registers it; ServerAPI does not. Failures do not block readiness or cause
-  an automatic retry. Audit compares name, ordered keys, and relevant options;
+- [MongoIndexInitializationService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexInitializationService.cs)
+  now applies and audits each manifest item through the protected post-deploy
+  endpoint, continuing after failures. BackOffice no longer initializes these
+  indexes at startup or records their failures as feedback. Audit compares
+  name, ordered keys, and relevant options;
   its returned `SpecJson` is the **expected** keys, not the live specification.
   A same-name mismatch is not automatically replaced. Startup can create a
   missing collection but never clears or replaces documents or drops indexes.
@@ -237,11 +242,11 @@ application and from provider-level query usability.
   index failure reporting, recovery, continuation and non-blocking startup;
   manifest and sort-definition coverage if a new index is required.
 - [MongoIndexOperationsService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexOperationsService.cs),
-  [MongoIndexStartupService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexStartupService.cs),
+  [MongoIndexInitializationService.cs](../../MorWalPizVideo.BackOffice/Services/MongoIndexInitializationService.cs),
   [MongoIndexesController.cs](../../MorWalPizVideo.BackOffice/Controllers/MongoIndexesController.cs)
   and [BackOffice Program.cs](../../MorWalPizVideo.BackOffice/Program.cs):
-  bounded index-specific capture with explicit manifest/attempt context,
-  terminal apply/audit outcomes, manual-apply coverage and DI.
+  post-deploy index initialization with explicit manifest/attempt context,
+  per-index outcomes, no index feedback capture and scoped DI.
 - [Feedback.cs](../../MorWalPizVideo.Models/Models/Feedback.cs) and
   [FeedbackService.cs](../../MorWalPizVideo.Domain/Feedback/FeedbackService.cs):
   compatible origin and internal diagnostic creation, with safe fields.

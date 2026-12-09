@@ -1,13 +1,14 @@
 using Microsoft.AspNetCore.Mvc;
 using MorWalPizVideo.BackOffice.Authentication;
 using MorWalPizVideo.BackOffice.Services;
+using MorWalPizVideo.Models.Constraints;
 
 namespace MorWalPizVideo.BackOffice.Controllers;
 
 [ApiKeyAuth]
 public class MongoIndexesController(
-    IMongoIndexOperationsService operationsService,
-    MongoIndexFeedbackReporter? feedbackReporter = null) : ApplicationControllerBase
+    IMongoIndexOperationsService? operationsService = null,
+    MongoIndexInitializationService? initializationService = null) : ApplicationControllerBase
 {
     public sealed class ApplyMongoIndexesRequest
     {
@@ -24,6 +25,9 @@ public class MongoIndexesController(
     [HttpGet("audit")]
     public async Task<IActionResult> Audit([FromQuery] string[]? keys, CancellationToken cancellationToken)
     {
+        if (operationsService is null)
+            return OperationsUnavailable();
+
         var audit = await operationsService.AuditAsync(keys, cancellationToken);
         return Ok(audit);
     }
@@ -31,6 +35,9 @@ public class MongoIndexesController(
     [HttpPost("apply")]
     public async Task<IActionResult> Apply([FromBody] ApplyMongoIndexesRequest request, CancellationToken cancellationToken)
     {
+        if (operationsService is null)
+            return OperationsUnavailable();
+
         if (!string.Equals(request.ApprovalToken, "apply-approved-indexes", StringComparison.Ordinal))
         {
             return BadRequest("ApprovalToken must be 'apply-approved-indexes'.");
@@ -53,23 +60,38 @@ public class MongoIndexesController(
         }
         catch (MongoIndexOperationException exception)
         {
-            if (feedbackReporter is not null && exception.Entry is not null)
-            {
-                await feedbackReporter.RecordFailureAsync(
-                    exception.Entry,
-                    exception.Phase,
-                    "operation_failed",
-                    exception.AttemptId ?? "unavailable",
-                    exception,
-                    cancellationToken);
-            }
             return BadRequest(exception.Message);
         }
+    }
+
+    [HttpPost("initialize")]
+    public async Task<IActionResult> Initialize(CancellationToken cancellationToken)
+    {
+        if (!User.Claims.Any(claim =>
+                claim.Type == "scope" &&
+                string.Equals(
+                    claim.Value,
+                    AuthorizationPermissionKeys.MongoIndexesInitialize,
+                    StringComparison.OrdinalIgnoreCase)))
+        {
+            return Forbid();
+        }
+
+        if (initializationService is null)
+            return OperationsUnavailable();
+
+        var result = await initializationService.InitializeAsync(cancellationToken);
+        return result.FailedCount == 0 && result.UnverifiedCount == 0
+            ? Ok(result)
+            : StatusCode(StatusCodes.Status500InternalServerError, result);
     }
 
     [HttpPost("remove")]
     public async Task<IActionResult> Remove([FromBody] RemoveMongoIndexesRequest request, CancellationToken cancellationToken)
     {
+        if (operationsService is null)
+            return OperationsUnavailable();
+
         if (!string.Equals(request.ApprovalToken, "apply-approved-indexes", StringComparison.Ordinal))
         {
             return BadRequest("ApprovalToken must be 'apply-approved-indexes'.");
@@ -94,4 +116,11 @@ public class MongoIndexesController(
             return BadRequest(exception.Message);
         }
     }
+
+    private ObjectResult OperationsUnavailable() =>
+        StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+        {
+            Status = StatusCodes.Status503ServiceUnavailable,
+            Title = "Mongo index operations are unavailable in this host configuration."
+        });
 }
