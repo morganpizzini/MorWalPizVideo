@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { ToastProvider } from './index';
@@ -72,6 +73,8 @@ describe('ToastProvider', () => {
   });
 
   it('keeps a single page success toast visible after real router navigation', async () => {
+    const user = userEvent.setup();
+    const loader = vi.fn(() => null);
     const action = vi.fn(async () => ({ success: true }));
     const router = createMemoryRouter(
       [
@@ -83,7 +86,7 @@ describe('ToastProvider', () => {
           ),
           hydrateFallbackElement: <span>Loading</span>,
           children: [
-            { path: '/pages/new', loader: () => null, action, element: <PageForm /> },
+            { path: '/pages/new', loader, action, element: <PageForm /> },
             { path: '/pages', element: <h1>Pages destination</h1> },
           ],
         },
@@ -91,20 +94,16 @@ describe('ToastProvider', () => {
       { initialEntries: ['/pages/new'] }
     );
     try {
-      router.initialize();
       const { container } = render(
         <StrictMode>
           <RouterProvider router={router} />
         </StrictMode>
       );
       await screen.findByRole('button', { name: 'Save page' });
-      fireEvent.change(container.querySelector('input[name="title"]')!, {
-        target: { value: 'About' },
-      });
-      fireEvent.change(container.querySelector('input[name="url"]')!, {
-        target: { value: 'about' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Save page' }));
+      expect(loader).toHaveBeenCalledTimes(1);
+      await user.type(container.querySelector('input[name="title"]')!, 'About');
+      await user.type(container.querySelector('input[name="url"]')!, 'about');
+      await user.click(screen.getByRole('button', { name: 'Save page' }));
       await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
       await screen.findByRole('heading', { name: 'Pages destination' });
       expect(action).toHaveBeenCalledTimes(1);

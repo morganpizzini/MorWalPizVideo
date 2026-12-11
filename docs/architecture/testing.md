@@ -146,6 +146,12 @@ yarn --cwd frontend workspace back-office-spa test --passWithNoTests=false --run
 yarn --cwd frontend workspace back-office-spa test --passWithNoTests=false --run -t "renders the expected state"
 ```
 
+For real-router component tests, `createMemoryRouter` initializes the router;
+do not call `router.initialize()` again. Await form interactions with
+Testing Library `userEvent` before checking actions and navigation. The toast
+navigation regression checks that initial loading occurs once and that one
+successful action leaves exactly one notification after navigation.
+
 Useful local variants defined by the workspace manifest are:
 
 ```powershell
