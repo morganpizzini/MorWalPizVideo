@@ -16,6 +16,10 @@ moderation. Public responses are no-store, private state loads only after
 browser-session restoration, and the Hangfire cleanup retains lifetime counters
 while removing expired request data.
 
+BackOffice reservation endpoints are included in the shared admin transport's
+channel-scoped route families, so reservation requests carry the selected
+`X-Channel-Id` header.
+
 Public discovery now computes available future slots in the Mongo aggregation,
 joins only same-channel live calendar events, sorts by the next available slot,
 and limits returned records to 20. This avoids the prior fixed 100-document
@@ -38,6 +42,7 @@ Focused validation performed:
 - `yarn --cwd frontend workspace morwalpizvideo.client test src/routes/reservations/Component.test.tsx src/routes/account/ReservationHistory.test.tsx` — 4 passed.
 - Focused public reservation route, profile, question, and homepage loader tests — 12 passed.
 - BackOffice reservation editor component tests — 2 passed.
+- `yarn --cwd frontend workspace @morwalpizvideo/services test src/apiTransport.readiness.test.ts` — 23 passed, including channel-header injection for reservation list and request-management routes.
 - `yarn --cwd frontend workspace back-office-spa build` — passed.
 - `yarn --cwd frontend workspace morwalpizvideo.client build` — passed.
 - Shared models/services/layout build passed.

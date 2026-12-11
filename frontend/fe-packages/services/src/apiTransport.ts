@@ -73,6 +73,7 @@ const scopedBackOfficePrefixes = [
   "/api/sponsors",
   "/api/customforms",
   "/api/galleries",
+  "/api/v1/reservation-events",
   "/api/partners",
   "/api/campaigns",
   "/api/script-studio",

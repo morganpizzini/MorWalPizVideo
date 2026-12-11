@@ -67,6 +67,8 @@ describe("channel bootstrap readiness", () => {
     "/api/script-studio/generate",
     "/api/script-studio/prompts/global",
     "/api/v1/dashboard/quick-actions",
+    "/api/v1/reservation-events?cursor=next",
+    "/api/v1/reservation-events/event-1/requests/request-1/status",
   ])("waits for readiness and scopes %s", async url => {
     const fetchMock = vi
       .fn()
