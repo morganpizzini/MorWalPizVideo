@@ -98,13 +98,12 @@ build, Playwright discovery (1 test), focused TypeScript checks, and mock
 scenario regression tests (5) passed. A clean Dev Container provision installed
 Playwright 1.65.1 Chromium and its Linux dependencies. After generating the
 local HTTPS certificate, the authenticated browser flow passed end to end and
-wrote `/tmp/workshop-authenticated-firearm.png`. Chromium installation does
-not itself make a Copilot or Impeccable browser integration available; that
-remains a separate remote-session check.
+wrote `/tmp/workshop-authenticated-firearm.png`. Chromium does not establish
+Copilot or Impeccable browser-tool availability; verify that separately in the
+remote session.
 
-See the [runbook](../architecture/testing.md#shooter-workshop-browser-test)
-and [implementation handoff](../feature-handoffs/devcontainer-browser-auth-handoff.md)
-for the exact commands and residual integration limitation.
+See the [browser-test runbook](../architecture/testing.md#shooter-workshop-browser-test)
+for exact commands and local limitations.
 
 ## Public-client BuildKit cache
 

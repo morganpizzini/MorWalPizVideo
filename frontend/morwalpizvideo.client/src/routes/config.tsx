@@ -39,6 +39,8 @@ import galleryLoader from './gallery/loader';
 import { Login, Profile, Register } from './account/Components';
 import AccountMail from './account/Mail';
 import { Component as Compilations, loader as compilationsLoader } from './compilations';
+import ReservationEventPage from './reservations/Component';
+import reservationEventLoader from './reservations/loader';
 
 export const routes: RouteObject[] = [
   {
@@ -74,6 +76,11 @@ export const routes: RouteObject[] = [
             path: 'forms/:formUrl',
             loader: customFormLoader,
             element: <CustomForm />,
+          },
+          {
+            path: 'reservations/:eventId',
+            loader: reservationEventLoader,
+            element: <ReservationEventPage />,
           },
           {
             path: 'survey/:surveyUrl',

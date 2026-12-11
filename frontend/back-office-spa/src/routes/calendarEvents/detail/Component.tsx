@@ -77,6 +77,12 @@ const CalendarEventDetail: React.FC = () => {
               >
                 Edit
               </Link>
+              <Link
+                to={`/reservationevents/${encodeURIComponent(calendarEvent.id)}`}
+                className="btn btn-outline-primary me-2"
+              >
+                Attendance
+              </Link>
               <Button variant="danger" onClick={handleDelete}>
                 Delete
               </Button>

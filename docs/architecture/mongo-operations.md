@@ -35,6 +35,14 @@ Source-owned index operations now exist:
   all three before rollout. The 90-day expiration is enforced on reads even
   before asynchronous TTL deletion; backups and database access need separate
   privacy review. See [ADR-032](adr/ADR-032-platform-email-history.md).
+- Public event reservations add the unique
+  `reservationevents_channel_calendar.unique` index and the
+  `reservationevents_channel_published_slotstart`,
+  `reservationevents_account_slotstart_request`, and
+  `reservationevents_retention_deadline` query indexes. Audit the actual
+  provider definitions before enabling reservations; no production index
+  application is implied by these source definitions. See
+  [ADR-035](adr/ADR-035-public-event-reservations.md).
 
 Operational evidence is now recorded for the Phase 4 verification baseline under `docs/architecture/operations/mongo-index-audits/`:
 
@@ -299,5 +307,23 @@ retrying. Same-name existing indexes are skipped without full key/options
 reconciliation; compare their actual specifications separately.
 
 ## Operational Monitoring
+
+### Public Event Reservations
+
+The `(channelId, calendarEventId)` unique index enforces one reservation
+aggregate per channel event and is a prerequisite for enabling admission.
+The three query indexes support public discovery, account history and bounded
+retention candidate lookup. All four definitions are in the executable
+BackOffice index manifest. The non-blocking post-deploy initializer does not
+make them a release gate; inspect its per-index result and run an authenticated
+audit against the target database before setting
+`FeatureManagement:EnablePublicEventReservations=true`.
+
+The Hangfire cleanup job physically removes expired request records with
+revision-CAS updates and preserves lifetime counters. Alert on job failures
+and overdue expired requests. A one-calendar-month application deadline does
+not erase database backups or previously restored snapshots; verify backup
+expiry and restore-time cleanup separately. See the
+[reservation delivery record](../feature-handoffs/public-event-reservations-handoff.md).
 
 Track slow queries, collection/document growth, index size, replication/backup health, connection saturation, duplicate-key errors, and failed backfill batches. Do not log connection strings or sensitive document contents.

@@ -131,6 +131,27 @@ third-party widgets. See [ADR-031](adr/ADR-031-public-account-mail-confirmation.
 
 Production activation is blocked: `GET https://morwalpiz-serverapi.azurewebsites.net/api/v1/account/csrf` currently returns `401`, while current controller metadata and in-process endpoint tests allow it anonymously. Verify the deployed ServerAPI revision and App Service/gateway authentication before changing application authorization. Do not weaken the host fallback policy to compensate for release skew or pre-application authentication. Workshop's client image now supports a same-origin `/api` reverse-proxy mode so its account cookie is first-party; deployed proxy, CSRF, and hard-reload browser evidence remains required.
 
+### Public Event Reservations
+
+Reservation requests are owned by the authenticated public-account claim; the
+client cannot select an account or channel. Anonymous discovery is limited to
+the configured public channel. Private own-request/history reads are
+account-filtered; administrator attendee data is available only through the
+selected channel and `calendar.view`/`calendar.update` permissions (or
+`calendar.manage`). Reservation endpoints disable response caching, and
+private account data is fetched after browser session restoration rather than
+being embedded in shared SSR output. Unsafe account mutations require the
+existing double-submit CSRF contract.
+
+Logs and reservation telemetry must never include attendee names, email
+addresses, answers, tokens, or request bodies. The Hangfire cleanup removes
+request and answer records after the slot-end-plus-one-calendar-month
+deadline, while backups and restore-time redaction remain operator-owned
+privacy gates. Admission limiting is process-local and is not equivalent to
+distributed abuse protection. Production activation remains blocked on the
+deployed public-account CSRF/authentication gate above, real-browser origin
+proof, and verified Mongo indexes; see [ADR-035](adr/ADR-035-public-event-reservations.md).
+
 ### Shooter Workshop account boundary
 
 Workshop is private to the authenticated public account. Every identifier lookup and

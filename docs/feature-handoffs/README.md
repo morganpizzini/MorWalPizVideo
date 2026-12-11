@@ -29,8 +29,8 @@ Documentation cleanup must not move or delete it.
 ## Former handoff map
 
 The task records below were consolidated in documentation-cleanup batches on
-2026-11-09 and 2026-11-17. Their filenames are retained here for discovery; use
-the linked topic as the continuing record.
+2026-11-09, 2026-11-17, and 2026-12-11. Their filenames are retained here for
+discovery; use the linked topic as the continuing record.
 Reported implementation and test results were not rerun during this
 documentation-only change. Earlier plans do not override newer delivery records,
 and no pending rollout gate is closed by this move.
@@ -38,6 +38,7 @@ and no pending rollout gate is closed by this move.
 | Former filename | Continuing record |
 | --- | --- |
 | `ai-prompt-orchestration-handoff.md` | [Editorial and AI](../features/editorial-and-ai.md) |
+| `article-quick-shortlink-handoff.md` | [Blog authoring](../features/blog-authoring.md) |
 | `back-office-spa-deployment-diagnostics-handoff.md` | [Delivery and tooling](../features/delivery-and-tooling.md) |
 | `backoffice-blog-routing-shell-remediation-handoff.md` | [Blog authoring](../features/blog-authoring.md) |
 | `backoffice-blog-save-media-remediation-handoff.md` | [Blog authoring](../features/blog-authoring.md) |
@@ -49,10 +50,12 @@ and no pending rollout gate is closed by this move.
 | `blog-cover-explicit-upload-remediation-handoff.md` | [Blog authoring](../features/blog-authoring.md) |
 | `blog-cover-image-crop-handoff.md` | [Blog authoring](../features/blog-authoring.md) |
 | `blog-reader-interactions-handoff.md` | [Public experience](../features/public-experience.md) |
+| `blog-revision-display-remediation-handoff.md` | [Blog authoring](../features/blog-authoring.md) |
 | `blog-social-preview-remediation-handoff.md` | [Public experience](../features/public-experience.md) |
 | `channel-public-social-links-handoff.md` | [Accounts and channels](../features/accounts-and-channels.md) |
 | `channel-terminology-null-compatibility-handoff.md` | [Accounts and channels](../features/accounts-and-channels.md) |
 | `creator-partnership-campaign-workspace-handoff.md` | [Editorial and AI](../features/editorial-and-ai.md) |
+| `devcontainer-browser-auth-handoff.md` | [Delivery and tooling](../features/delivery-and-tooling.md) |
 | `docker-image-ci-gate-handoff.md` | [Delivery and tooling](../features/delivery-and-tooling.md) |
 | `editorial-production-workflow-handoff.md` | [Editorial and AI](../features/editorial-and-ai.md) |
 | `freezer-analysis-handoff.md` | [FreezerAnalysis](../features/freezer-analysis.md) |
@@ -95,3 +98,4 @@ and no pending rollout gate is closed by this move.
 | `shooter-workshop-shooting-session-fifo-inline-correction-handoff.md` | [Shooter Workshop](../architecture/shooter-workshop.md) |
 | `shooter-workshop-ui-feedback-handoff.md` | [Shooter Workshop](../architecture/shooter-workshop.md) |
 | `video-importer-startup-schema-gate-handoff.md` | [Windows applications](../architecture/windows-apps.md) |
+| `workshop-password-recovery-handoff.md` | [Password recovery and email confirmation](../features/accounts-and-channels.md#password-recovery-and-email-confirmation) |

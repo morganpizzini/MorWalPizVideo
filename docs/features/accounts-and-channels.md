@@ -1,7 +1,8 @@
 # Accounts and channels
 
-Consolidated 2026-11-09. These are **reported delivery records**, not fresh source
-or deployed verification. See the [handoff map](../feature-handoffs/README.md#former-handoff-map),
+Consolidated 2026-11-09 and updated 2026-12-11. These are **reported delivery
+records**, not fresh source or deployed verification. See the
+[handoff map](../feature-handoffs/README.md#former-handoff-map),
 [ADR-018](../architecture/adr/ADR-018-public-account-boundary.md),
 [ADR-017](../architecture/adr/ADR-017-anonymous-web-push.md), and
 [transport isolation](../architecture/transport-isolation.md).
@@ -61,8 +62,9 @@ and admin builds passed. ImageSharp advisories remained.
 Gates: real Mongo/concurrent/startup-provider compatibility, shared deployed
 account store across three hosts, browser/crawler/cookies, directory permission
 assignment, named moderation/retention/privacy owner. No activation flag was
-added. Replies, notifications, recovery/verification/deletion/global admin and
-share analytics remain deferred.
+added. Replies, notifications, account deletion, global admin and share analytics
+remain deferred. Password recovery and email confirmation are implemented
+locally; their separate deployment gates are recorded below.
 Rollback disables API capability and UI together, retains restrictions/data,
 and must never restore endpoints ignoring retained restrictions.
 
@@ -111,7 +113,54 @@ supersede an old 401, not credentialed login proof.
 Still required: exact-origin synthetic browser preflight/cookie/GET-session,
 legal-owner review, deployed artifacts, persistent Data Protection keys, approved
 index/duplicate audits, telemetry. Bundle rollback cannot undo accounts;
-session-less registration needs separate shared-protocol approval.
+preserve the policy-aware registration requirement described below.
+
+## Password recovery and email confirmation
+
+Implemented locally for ServerAPI public accounts, Shooter Workshop, and the
+public site. New ServerAPI registrations create no session until the user
+confirms their email; an unconfirmed new account cannot log in. Legacy accounts
+without confirmation state remain usable and receive a confirmation prompt
+after online login. Freezer retains its separate registration/session behavior.
+Shooter Booking also consumes the shared capability using the separately
+configured `travel` site identifier; its host and rollout remain documented in
+the [deployment record](../architecture/deployment.md).
+
+ServerAPI exposes purpose-separated request and redemption endpoints for reset
+and confirmation. Requests require account CSRF, have no-store responses,
+bounded input and mandatory per-IP rate limits independent of login throttling.
+Closed site identifiers select configured HTTPS origins and fixed paths; callers
+cannot supply redirect URLs. Requests return queue admission, not proof of
+delivery. A bounded in-process worker may lose queued mail on restart, so
+durable delivery is not claimed. SMTP configuration and credentials remain
+deployment-managed; none are stored in source.
+
+Reset and confirmation use separate 32-byte random tokens stored only as hashes.
+Reset tokens expire after 30 minutes and confirmation tokens after 24 hours;
+latest issuance supersedes earlier links, and redemption is single-use. The
+token fragment is captured before routing and kept in memory only. Sensitive
+pages use no-store/no-referrer protections and avoid SSR hydration or third-party
+initialization. Reset changes the password and security version, invalidating
+existing server sessions; it does not erase prepared offline snapshots.
+Confirmation binds the current normalized email without creating a session or
+changing the password. Email changes invalidate both token purposes and the
+confirmation binding.
+
+Historical local evidence (not rerun here): a Release backend selection passed
+43 tests with zero skips, including disposable-Mongo atomicity coverage; shared
+mail transport/token tests passed 10; Workshop mail UI tests passed 4; public
+site mail UI tests passed 1. Layout, Workshop, public/SSR builds and the focused
+Freezer compatibility check passed. Controlled desktop/mobile Chromium flows
+covered both sites with API calls intercepted; they do not prove live API,
+SMTP, or deployed-origin behavior.
+
+Pending release gates: provide protected SMTP settings, verify authenticated
+TLS and controlled mailbox delivery, verify deployed-origin CSRF/cookie
+behavior, and complete the coordinated registration cutover. No real SMTP,
+Key Vault, production database write, or deployment was performed. Keep a
+policy-aware backend during rollback; queue loss on restart remains an accepted
+limitation. See [ADR-031](../architecture/adr/ADR-031-public-account-mail-confirmation.md)
+for the accepted boundary and transport decision.
 
 ## Public channel social links
 

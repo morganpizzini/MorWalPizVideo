@@ -1,7 +1,12 @@
 import { Link, useLoaderData, useRevalidator, useSearchParams } from 'react-router';
 import { useEffect, useRef, useState } from 'react';
 import { FacebookShareButton, FacebookIcon, WhatsappShareButton, WhatsappIcon } from 'react-share';
-import type { BlogSummary, ChannelNews, Survey } from '@morwalpizvideo/models';
+import type {
+  BlogSummary,
+  ChannelNews,
+  PublicReservationEvent,
+  Survey,
+} from '@morwalpizvideo/models';
 import SEO from '@utils/seo';
 import configKeys from '@utils/configKeys';
 import { trackPageView } from '../../analytics/consent';
@@ -36,6 +41,8 @@ export interface IndexData {
   articlesUnavailable: boolean;
   configuration: Record<string, boolean>;
   surveys: Survey[];
+  reservationEvents: PublicReservationEvent[];
+  reservationEventsUnavailable: boolean;
   channelNews: ChannelNews[];
   sponsors: SponsorItem[];
   error: boolean;
@@ -185,6 +192,49 @@ export default function Index() {
               <WorkshopCard />
             </aside>
           </section>
+          {data.reservationEventsUnavailable ? (
+            <p className="home-section-message" role="status">
+              Gli eventi aperti alle prenotazioni non sono disponibili al momento.{' '}
+              <button type="button" className="editorial-text-link" onClick={() => revalidate()}>
+                Riprova
+              </button>
+            </p>
+          ) : (
+            data.reservationEvents.length > 0 && (
+              <section className="reservation-announcements" aria-labelledby="reservation-heading">
+                <h2 id="reservation-heading" className="editorial-heading">
+                  Prossimi eventi aperti
+                </h2>
+                <ul>
+                  {data.reservationEvents.map((event) => {
+                    const slot = event.slots
+                      .filter((candidate) => candidate.remaining > 0)
+                      .slice()
+                      .sort((left, right) => left.startUtc.localeCompare(right.startUtc))[0];
+                    if (!slot) return null;
+                    const date = new Intl.DateTimeFormat('it-IT', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                      timeZone: event.timeZone,
+                    }).format(new Date(slot.startUtc));
+                    return (
+                      <li key={event.id}>
+                        <Link to={`/reservations/${encodeURIComponent(event.id)}`}>
+                          <span>{event.title}</span>
+                          <span>
+                            {date} · {slot.remaining} posti disponibili
+                          </span>
+                          <span className="editorial-text-link">
+                            Scopri l'evento <i className="fas fa-arrow-right" aria-hidden="true" />
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )
+          )}
           {data.channelNews[0] && <ChannelNewsBanner item={data.channelNews[0]} />}
           <section id="latest-content" className="latest-content" aria-labelledby="latest-heading">
             <div className="section-toolbar">

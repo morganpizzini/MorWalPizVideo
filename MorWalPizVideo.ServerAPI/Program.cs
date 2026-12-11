@@ -220,6 +220,12 @@ builder.Services.AddScoped<IGenericDataService, MinimalDataService>();
 builder.Services.AddScoped<IContentService, ContentService>();
 builder.Services.AddScoped<ICatalogService, CatalogService>();
 builder.Services.AddScoped<ICalendarService, CalendarService>();
+builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+builder.Services.AddSingleton<
+    MorWalPizVideo.ServerAPI.Security.ReservationAdmissionRateLimitFilter>();
+builder.Services.AddScoped<
+    MorWalPizVideo.Server.Services.IReservationEventService,
+    MorWalPizVideo.Server.Services.ReservationEventService>();
 builder.Services.AddScoped<IShopService, ShopService>();
 builder.Services.AddScoped<IShopCustomerSessionService, ShopCustomerSessionService>();
 builder.Services.AddScoped<IFormsService, FormsService>();
@@ -284,6 +290,9 @@ if (enableMock)
     builder.Services.AddSingleton<IBlogRepository, BlogMockRepository>();
     builder.Services.AddScoped<IChannelNavigationRepository, ChannelNavigationMockRepository>();
     builder.Services.AddScoped<ICalendarEventRepository, CalendarEventMockRepository>();
+    builder.Services.AddScoped<
+        MorWalPizVideo.Server.Services.Interfaces.IReservationEventRepository,
+        MorWalPizVideo.Server.Services.Interfaces.ReservationEventMockRepository>();
     builder.Services.AddScoped<ISponsorApplyRepository, SponsorApplyMockRepository>();
     builder.Services.AddScoped<IShortLinkRepository, ShortLinkMockRepository>();
     builder.Services.AddScoped<IQuickLinksRepository, QuickLinksMockRepository>();
@@ -348,6 +357,9 @@ else
     builder.Services.AddScoped<IBlogRepository, BlogRepository>();
     builder.Services.AddScoped<IChannelNavigationRepository, ChannelNavigationRepository>();
     builder.Services.AddScoped<ICalendarEventRepository, CalendarEventRepository>();
+    builder.Services.AddScoped<
+        MorWalPizVideo.Server.Services.Interfaces.IReservationEventRepository,
+        MorWalPizVideo.Server.Services.Interfaces.ReservationEventRepository>();
     builder.Services.AddScoped<IShortLinkRepository, ShortLinkRepository>();
     builder.Services.AddScoped<IQuickLinksRepository, QuickLinksRepository>();
     builder.Services.AddScoped<IChannelNewsRepository, ChannelNewsRepository>();
@@ -570,6 +582,23 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseRateLimiter();
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path;
+    if (path.StartsWithSegments("/api/v1/reservation-events") ||
+        path.StartsWithSegments("/api/v1/profile/reservations"))
+    {
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.Pragma = "no-cache";
+            context.Response.Headers.Expires = "0";
+            return Task.CompletedTask;
+        });
+    }
+
+    await next();
+});
 
 // ADR-002 follow-up (TD-007): fail closed outside Development instead of falling back to an open policy.
 app.UseCors();

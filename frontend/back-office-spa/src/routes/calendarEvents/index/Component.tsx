@@ -138,6 +138,11 @@ const CalendarEvents: React.FC = () => {
   return (
     <>
       <PageHeader title="Calendar Events" createLink="./create" />
+      <p className="mb-3">
+        <Link className="btn btn-outline-primary" to="/reservationevents">
+          Event attendance and deleted-event requests
+        </Link>
+      </p>
       <GenericErrorList errors={errors?.generics} />
       {fetcher.data?.conflict && (
         <Button

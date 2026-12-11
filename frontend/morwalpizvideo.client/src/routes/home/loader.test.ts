@@ -3,7 +3,11 @@ import { getMatches } from '@services/matches';
 import { getConfiguration } from '@services/stream';
 import { getPublicSurveys } from '@services/surveys';
 import { getSponsors } from '@services/sponsors';
-import { getPublicBlog, getPublicChannelNews } from '@morwalpizvideo/services';
+import {
+  getPublicBlog,
+  getPublicChannelNews,
+  getPublicReservationEvents,
+} from '@morwalpizvideo/services';
 import loader, { homeShouldRevalidate } from './loader';
 
 vi.mock('@services/matches', () => ({ getMatches: vi.fn() }));
@@ -14,6 +18,7 @@ vi.mock('@morwalpizvideo/services', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@morwalpizvideo/services')>()),
   getPublicBlog: vi.fn(),
   getPublicChannelNews: vi.fn(),
+  getPublicReservationEvents: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -22,6 +27,10 @@ beforeEach(() => {
   vi.mocked(getConfiguration).mockResolvedValue({});
   vi.mocked(getPublicSurveys).mockResolvedValue([]);
   vi.mocked(getPublicChannelNews).mockResolvedValue([]);
+  vi.mocked(getPublicReservationEvents).mockResolvedValue({
+    items: [],
+    nextCursor: undefined,
+  });
   vi.mocked(getSponsors).mockResolvedValue([]);
 });
 
@@ -47,6 +56,7 @@ describe('editorial homepage loader', () => {
     expect(data.articles[0].slug).toBe('published');
     expect(data.error).toBe(false);
     expect(data.articlesUnavailable).toBe(false);
+    expect(data.reservationEventsUnavailable).toBe(false);
   });
 
   it('keeps videos available when the optional article endpoint fails', async () => {
@@ -62,6 +72,18 @@ describe('editorial homepage loader', () => {
     vi.mocked(getPublicBlog).mockRejectedValue(new Error('Unavailable'));
     vi.mocked(getMatches).mockRejectedValue(new Error('Unavailable'));
     expect(await loader()).toMatchObject({ matches: [], articles: [], error: true });
+  });
+
+  it('keeps existing homepage content when reservation discovery fails', async () => {
+    vi.mocked(getPublicBlog).mockRejectedValue(new Error('Unavailable'));
+    vi.mocked(getPublicReservationEvents).mockRejectedValue(new Error('Unavailable'));
+
+    const data = await loader();
+
+    expect(data.error).toBe(false);
+    expect(data.matches).toHaveLength(1);
+    expect(data.reservationEvents).toEqual([]);
+    expect(data.reservationEventsUnavailable).toBe(true);
   });
 
   it('handles transport error envelopes instead of passing them to components', async () => {

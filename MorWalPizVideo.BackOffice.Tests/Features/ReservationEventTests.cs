@@ -1,0 +1,483 @@
+using MongoDB.Bson;
+using MorWalPizVideo.Domain.Scenarios;
+using MorWalPizVideo.Models.Constraints;
+using MorWalPizVideo.Server.Models;
+using MorWalPizVideo.Server.Services;
+using MorWalPizVideo.Server.Services.Interfaces;
+
+namespace MorWalPizVideo.BackOffice.Tests.Features;
+
+[Trait("Category", "TestGroup:BackOffice")]
+public sealed class ReservationEventTests
+{
+    [Fact]
+    public async Task History_pages_are_account_filtered_ordered_and_bounded()
+    {
+        var scenario = new ReservationScenario();
+        var repository = new ReservationEventMockRepository(scenario);
+        var start = DateTime.UtcNow.AddDays(3);
+        var first = Event("event-1", [
+            Request("request-b", "account-a", "slot-b", start.AddDays(1)),
+            Request("request-a", "account-a", "slot-a", start),
+            Request("other-user", "account-b", "slot-c", start.AddDays(2))
+        ]);
+        var second = Event("event-2", [
+            Request("request-c", "account-a", "slot-c", start.AddDays(2))
+        ]);
+        await repository.TryInsertAsync(first);
+        await repository.TryInsertAsync(second);
+
+        var page1 = await repository.GetHistoryPageAsync(
+            "account-a", DateTime.UtcNow, null, null, 2);
+        var page2 = await repository.GetHistoryPageAsync(
+            "account-a", DateTime.UtcNow, page1[1].Slot.StartUtc, page1[1].Request.Id, 2);
+
+        Assert.Equal(["request-a", "request-b"], page1.Select(item => item.Request.Id));
+        Assert.Equal(["request-c"], page2.Select(item => item.Request.Id));
+        Assert.All(page1, item =>
+        {
+            Assert.Single(item.Event.Requests);
+            Assert.Equal("account-a", item.Event.Requests[0].AccountId);
+            Assert.Single(item.Event.Slots);
+        });
+    }
+
+    [Fact]
+    public async Task Cleanup_removes_expired_request_data_but_keeps_lifetime_counts()
+    {
+        var scenario = new ReservationScenario();
+        var repository = new ReservationEventMockRepository(scenario);
+        var now = DateTime.UtcNow;
+        var expiredRequest = Request("expired", "account-a", "slot-a", now.AddDays(-40)) with
+        {
+            RetainedUntilUtc = now.AddTicks(-1),
+            Answers = []
+        };
+        var retainedRequest = Request("retained", "account-b", "slot-a", now.AddDays(3)) with
+        {
+            RetainedUntilUtc = now.AddDays(34)
+        };
+        var item = Event("event-1", [
+            expiredRequest,
+            retainedRequest
+        ]) with
+        {
+            LifetimeRequestCount = 2,
+            Slots = [new ReservationEventSlot
+            {
+                Id = "slot-a",
+                StartUtc = now.AddDays(-40),
+                EndUtc = now.AddDays(-39),
+                Capacity = 2,
+                LifetimeRequestCount = 2
+            }]
+        };
+        await repository.TryInsertAsync(item);
+        var service = new ReservationEventService(
+            repository,
+            calendarService: null!,
+            formRepository: null!,
+            new FixedTimeProvider(now));
+
+        var removed = await service.CleanupExpiredAsync();
+        var current = await repository.GetByCalendarEventIdAsync("channel-1", "event-1");
+
+        Assert.Equal(1, removed);
+        Assert.NotNull(current);
+        Assert.Equal(2, current.LifetimeRequestCount);
+        Assert.Equal(2, current.Slots.Single().LifetimeRequestCount);
+        Assert.Equal(["retained"], current.Requests.Select(request => request.Id));
+        Assert.DoesNotContain("account-a", current.ToJson());
+    }
+
+    [Fact]
+    public async Task Mock_compare_and_swap_allows_only_one_writer_for_a_revision()
+    {
+        var scenario = new ReservationScenario();
+        var repository = new ReservationEventMockRepository(scenario);
+        var item = Event("event-1", []);
+        await repository.TryInsertAsync(item);
+
+        var result = await Task.WhenAll(
+            repository.TryReplaceAsync(item with { Published = true }, 1),
+            repository.TryReplaceAsync(item with { TimeZone = "Europe/London" }, 1));
+
+        Assert.Single(result, written => written);
+        Assert.Equal(2, (await repository.GetByCalendarEventIdAsync("channel-1", "event-1"))!.Revision);
+    }
+
+    [Fact]
+    public async Task Published_discovery_does_not_skip_available_events_after_full_candidates()
+    {
+        var scenario = new ReservationScenario();
+        var repository = new ReservationEventMockRepository(scenario);
+        var now = DateTime.UtcNow;
+        var start = now.AddDays(10);
+        for (var index = 0; index < 100; index++)
+        {
+            var id = $"event-{index:D3}";
+            var request = Request($"request-{index}", "account-a", "slot-a", start);
+            await repository.TryInsertAsync(Event(id, [request]) with
+            {
+                Published = true,
+                Slots = [new ReservationEventSlot
+                {
+                    Id = "slot-a",
+                    StartUtc = start,
+                    EndUtc = start.AddHours(1),
+                    Capacity = 1,
+                    LifetimeRequestCount = 1
+                }]
+            });
+        }
+
+        var available = Event("event-100", []) with
+        {
+            Published = true,
+            Slots = [new ReservationEventSlot
+            {
+                Id = "slot-available",
+                StartUtc = start.AddDays(1),
+                EndUtc = start.AddDays(1).AddHours(1),
+                Capacity = 1
+            }]
+        };
+        await repository.TryInsertAsync(available);
+        scenario.Add(DbCollections.CalendarEvents, new CalendarEvent(
+            "Available event",
+            "Description",
+            start,
+            start.AddHours(1),
+            []) { Id = available.CalendarEventId, ChannelId = "channel-1" });
+
+        var events = await repository.GetAvailablePublishedEventsAsync("channel-1", now, 20);
+
+        Assert.Single(events);
+        Assert.Equal("event-100", events[0].CalendarEventId);
+        Assert.Equal("Available event", events[0].SourceTitleSnapshot);
+    }
+
+    [Fact]
+    public async Task Creation_replays_idempotently_and_rejects_full_slots()
+    {
+        var (service, eventId, _) = CreateService();
+        var configured = await ConfigureAndPublishAsync(service, eventId, capacity: 1, slotCount: 1);
+        var slotId = configured.Slots[0].Id;
+        var command = CreateCommand(slotId, "request-key-000001");
+
+        var created = await service.CreateRequestAsync("channel-1", eventId, "account-a", command);
+        var replay = await service.CreateRequestAsync("channel-1", eventId, "account-a", command);
+
+        Assert.False(created.WasReplay);
+        Assert.True(replay.WasReplay);
+        Assert.Equal(created.Request.Id, replay.Request.Id);
+        var exception = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.CreateRequestAsync(
+                "channel-1",
+                eventId,
+                "account-b",
+                CreateCommand(slotId, "request-key-000002")));
+        Assert.Equal("slot_full", exception.Code);
+    }
+
+    [Fact]
+    public async Task Account_limit_applies_across_slots()
+    {
+        var (service, eventId, _) = CreateService();
+        var configured = await ConfigureAndPublishAsync(service, eventId, capacity: 2, slotCount: 2);
+        await service.CreateRequestAsync(
+            "channel-1",
+            eventId,
+            "account-a",
+            CreateCommand(configured.Slots[0].Id, "request-key-000001"));
+
+        var exception = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.CreateRequestAsync(
+                "channel-1",
+                eventId,
+                "account-a",
+                CreateCommand(configured.Slots[1].Id, "request-key-000002")));
+
+        Assert.Equal("account_limit", exception.Code);
+    }
+
+    [Fact]
+    public async Task Configuration_rejects_dst_gaps_and_keeps_slot_instants_immutable()
+    {
+        var (service, eventId, _) = CreateService();
+        var invalidTime = new SaveReservationConfigurationCommand(
+            Revision: 0,
+            SourceFormId: null,
+            TimeZone: "Europe/Rome",
+            MaxActiveRequestsPerAccount: 1,
+            FormTitle: "Reservations",
+            FormDescription: string.Empty,
+            Questions: [],
+            Slots:
+            [
+                new ReservationSlotCommand(null, "2035-03-25T02:30", "2035-03-25T03:30", 1)
+            ]);
+
+        var invalidTimeException = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.SaveConfigurationAsync("channel-1", eventId, invalidTime));
+        Assert.Equal("invalid_local_time", invalidTimeException.Code);
+
+        var configured = await ConfigureAndPublishAsync(service, eventId, capacity: 1, slotCount: 1);
+        var changedSlotTime = new SaveReservationConfigurationCommand(
+            Revision: configured.Revision,
+            SourceFormId: null,
+            TimeZone: "Europe/Rome",
+            MaxActiveRequestsPerAccount: 1,
+            FormTitle: "Reservations",
+            FormDescription: string.Empty,
+            Questions: [],
+            Slots:
+            [
+                new ReservationSlotCommand(configured.Slots[0].Id, "2035-05-01T11:00", "2035-05-01T12:00", 1)
+            ]);
+
+        var slotException = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.SaveConfigurationAsync("channel-1", eventId, changedSlotTime));
+        Assert.Equal("slot_time_immutable", slotException.Code);
+    }
+
+    [Fact]
+    public async Task Expired_slots_with_history_do_not_block_future_slot_configuration_or_republication()
+    {
+        var now = new DateTime(2035, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var clock = new FixedTimeProvider(now);
+        var (service, eventId, _) = CreateService(clock);
+        var configured = await ConfigureAndPublishAsync(service, eventId, capacity: 1, slotCount: 1);
+        var originalSlot = Assert.Single(configured.Slots);
+        var created = await service.CreateRequestAsync(
+            "channel-1",
+            eventId,
+            "account-a",
+            CreateCommand(originalSlot.Id, "request-key-000001"));
+
+        clock.SetUtcNow(new DateTime(2035, 5, 2, 0, 0, 0, DateTimeKind.Utc));
+        var withFutureSlot = await service.SaveConfigurationAsync(
+            "channel-1",
+            eventId,
+            new SaveReservationConfigurationCommand(
+                Revision: created.Event.Revision,
+                SourceFormId: null,
+                TimeZone: "Europe/Rome",
+                MaxActiveRequestsPerAccount: 1,
+                FormTitle: "Reservations",
+                FormDescription: string.Empty,
+                Questions: [],
+                Slots:
+                [
+                    new ReservationSlotCommand(
+                        originalSlot.Id,
+                        "2035-05-01T10:00",
+                        "2035-05-01T11:00",
+                        1),
+                    new ReservationSlotCommand(
+                        null,
+                        "2035-05-03T10:00",
+                        "2035-05-03T11:00",
+                        1)
+                ]));
+
+        Assert.Equal(2, withFutureSlot.Slots.Length);
+        Assert.Contains(withFutureSlot.Slots, slot => slot.Id == originalSlot.Id);
+        Assert.Contains(withFutureSlot.Requests, request => request.Id == created.Request.Id);
+
+        var unpublished = await service.SetPublishedAsync(
+            "channel-1",
+            eventId,
+            withFutureSlot.Revision,
+            published: false);
+        var republished = await service.SetPublishedAsync(
+            "channel-1",
+            eventId,
+            unpublished.Revision,
+            published: true);
+
+        Assert.True(republished.Published);
+        Assert.Contains(republished.Slots, slot => slot.StartUtc <= clock.GetUtcNow().UtcDateTime);
+        Assert.Contains(republished.Slots, slot => slot.StartUtc > clock.GetUtcNow().UtcDateTime);
+        Assert.Contains(republished.Requests, request => request.Id == created.Request.Id);
+    }
+
+    private static ReservationEvent Event(string calendarEventId, ReservationEventRequest[] requests) => new()
+    {
+        Id = ObjectId.GenerateNewId().ToString(),
+        ChannelId = "channel-1",
+        CalendarEventId = calendarEventId,
+        SourceTitleSnapshot = calendarEventId,
+        Revision = 1,
+        Requests = requests,
+        Slots = requests
+            .Select(request => new ReservationEventSlot
+            {
+                Id = request.SlotId,
+                StartUtc = request.SlotStartUtc,
+                EndUtc = request.SlotEndUtc,
+                Capacity = 5,
+                LifetimeRequestCount = 1
+            })
+            .DistinctBy(slot => slot.Id)
+            .ToArray(),
+        LifetimeRequestCount = requests.Length
+    };
+
+    private static ReservationEventRequest Request(
+        string id,
+        string accountId,
+        string slotId,
+        DateTime startUtc) => new()
+    {
+        Id = id,
+        AccountId = accountId,
+        SlotId = slotId,
+        SlotStartUtc = startUtc,
+        SlotEndUtc = startUtc.AddHours(1),
+        Status = ReservationRequestStatus.Pending,
+        CreatedAtUtc = startUtc.AddDays(-1),
+        UpdatedAtUtc = startUtc.AddDays(-1),
+        RetainedUntilUtc = startUtc.AddMonths(1)
+    };
+
+    private static (ReservationEventService Service, string EventId, DateTime Now) CreateService(
+        FixedTimeProvider? timeProvider = null)
+    {
+        var now = new DateTime(2035, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var eventId = "calendar-event-1";
+        var scenario = new ReservationScenario();
+        scenario.Add(DbCollections.CalendarEvents, new CalendarEvent(
+            "Event",
+            "Description",
+            now.AddDays(10),
+            now.AddDays(10).AddHours(1),
+            []) { Id = eventId, ChannelId = "channel-1" });
+        var repository = new ReservationEventMockRepository(scenario);
+        var calendarService = new CalendarServiceFake(scenario);
+        return (
+            new ReservationEventService(
+                repository,
+                calendarService,
+                formRepository: null!,
+                timeProvider ?? new FixedTimeProvider(now)),
+            eventId,
+            now);
+    }
+
+    private static async Task<ReservationEvent> ConfigureAndPublishAsync(
+        ReservationEventService service,
+        string eventId,
+        int capacity,
+        int slotCount)
+    {
+        var slots = Enumerable.Range(0, slotCount)
+            .Select(index => new ReservationSlotCommand(
+                null,
+                $"2035-05-01T{10 + index:00}:00",
+                $"2035-05-01T{11 + index:00}:00",
+                capacity))
+            .ToArray();
+        var configured = await service.SaveConfigurationAsync(
+            "channel-1",
+            eventId,
+            new SaveReservationConfigurationCommand(
+                Revision: 0,
+                SourceFormId: null,
+                TimeZone: "Europe/Rome",
+                MaxActiveRequestsPerAccount: 1,
+                FormTitle: "Reservations",
+                FormDescription: string.Empty,
+                Questions: [],
+                Slots: slots));
+        return await service.SetPublishedAsync(
+            "channel-1",
+            eventId,
+            configured.Revision,
+            published: true);
+    }
+
+    private static CreateReservationCommand CreateCommand(string slotId, string idempotencyKey) =>
+        new(slotId, 1, [], idempotencyKey);
+
+    private sealed class FixedTimeProvider(DateTime nowUtc) : TimeProvider
+    {
+        private DateTime currentUtc = nowUtc;
+
+        public void SetUtcNow(DateTime value) =>
+            currentUtc = DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+        public override DateTimeOffset GetUtcNow() => new(currentUtc, TimeSpan.Zero);
+    }
+
+    private sealed class CalendarServiceFake(IMockScenario scenario) : ICalendarService
+    {
+        public Task<IList<CalendarEvent>> ListAsync(string? channelId = null) =>
+            Task.FromException<IList<CalendarEvent>>(new NotSupportedException());
+
+        public Task<IList<CalendarEvent>> GetRecentAsync(DateTime fromInclusive, int limit) =>
+            Task.FromException<IList<CalendarEvent>>(new NotSupportedException());
+
+        public Task<CalendarEvent?> GetByTitleAsync(string title, string? channelId = null) =>
+            Task.FromException<CalendarEvent?>(new NotSupportedException());
+
+        public Task<CalendarEvent?> GetAsync(string id, string? channelId = null) =>
+            Task.FromResult(scenario.Read<CalendarEvent>(DbCollections.CalendarEvents).FirstOrDefault(item =>
+                item.Id == id && (channelId is null || item.ChannelId == channelId)));
+
+        public Task<CalendarEvent> CreateAsync(CalendarEvent entity, string channelId) =>
+            Task.FromException<CalendarEvent>(new NotSupportedException());
+
+        public Task<CalendarEvent?> UpdateAsync(
+            string id,
+            CalendarEvent entity,
+            string channelId,
+            long? expectedRevision = null) =>
+            Task.FromException<CalendarEvent?>(new NotSupportedException());
+
+        public Task<bool> DeleteAsync(string id, string channelId, long? expectedRevision = null) =>
+            Task.FromException<bool>(new NotSupportedException());
+    }
+
+    private sealed class ReservationScenario : IMockScenario
+    {
+        private readonly List<ReservationEvent> events = [];
+        private readonly List<CalendarEvent> calendarEvents = [];
+
+        public void Reset()
+        {
+            events.Clear();
+            calendarEvents.Clear();
+        }
+
+        public IList<T> Read<T>(string collectionName) where T : BaseEntity =>
+            collectionName == DbCollections.ReservationEvents
+                ? events.Cast<T>().ToList()
+                : collectionName == DbCollections.CalendarEvents
+                    ? calendarEvents.Cast<T>().ToList()
+                    : [];
+
+        public T Add<T>(string collectionName, T item) where T : BaseEntity
+        {
+            if (collectionName == DbCollections.ReservationEvents)
+                events.Add((ReservationEvent)(BaseEntity)item);
+            else if (collectionName == DbCollections.CalendarEvents)
+                calendarEvents.Add((CalendarEvent)(BaseEntity)item);
+            return item;
+        }
+
+        public void Replace<T>(string collectionName, T item) where T : BaseEntity
+        {
+            if (collectionName == DbCollections.ReservationEvents)
+            {
+                var reservation = (ReservationEvent)(BaseEntity)item;
+                var index = events.FindIndex(existing => existing.Id == reservation.Id);
+                if (index >= 0)
+                    events[index] = reservation;
+            }
+        }
+
+        public void Delete<T>(string collectionName, string id) where T : BaseEntity =>
+            events.RemoveAll(item => item.Id == id);
+    }
+}

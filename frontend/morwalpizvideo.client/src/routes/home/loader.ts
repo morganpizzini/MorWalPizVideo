@@ -2,7 +2,12 @@ import { getMatches } from '@services/matches';
 import { getConfiguration } from '@services/stream';
 import { getPublicSurveys } from '@services/surveys';
 import { getSponsors } from '@services/sponsors';
-import { getPublicBlog, getPublicChannelNews, requireSuccessfulResponse } from '@morwalpizvideo/services';
+import {
+  getPublicBlog,
+  getPublicChannelNews,
+  getPublicReservationEvents,
+  requireSuccessfulResponse,
+} from '@morwalpizvideo/services';
 import type { ShouldRevalidateFunctionArgs } from 'react-router';
 
 export function homeShouldRevalidate({ currentUrl, nextUrl, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs): boolean {
@@ -21,13 +26,16 @@ interface SponsorItem {
 
 export default async function loader() {
   try {
-    const [response, configuration, surveys, channelNews, sponsors, blog] = await Promise.all([
+    const [response, configuration, surveys, channelNews, sponsors, blog, reservationResult] = await Promise.all([
       getMatches(true).then(requireSuccessfulResponse),
       getConfiguration().then(requireSuccessfulResponse),
       getPublicSurveys().then(requireSuccessfulResponse),
       getPublicChannelNews().then(requireSuccessfulResponse),
       getSponsors().then(requireSuccessfulResponse).catch(() => [] as SponsorItem[]),
       getPublicBlog(1).catch(() => null),
+      getPublicReservationEvents({ pageSize: 5 })
+        .then((page) => ({ events: page.items, unavailable: false }))
+        .catch(() => ({ events: [], unavailable: true })),
     ]);
 
     return {
@@ -40,6 +48,8 @@ export default async function loader() {
       sponsors: sponsors ?? [],
       articles: blog?.items ?? [],
       articlesUnavailable: blog === null,
+      reservationEvents: reservationResult.events,
+      reservationEventsUnavailable: reservationResult.unavailable,
       error: false,
     };
   } catch {
@@ -53,6 +63,8 @@ export default async function loader() {
       sponsors: [],
       articles: [],
       articlesUnavailable: true,
+      reservationEvents: [],
+      reservationEventsUnavailable: true,
       error: true,
     };
   }

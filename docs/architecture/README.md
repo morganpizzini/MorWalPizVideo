@@ -63,6 +63,7 @@ Excluded:
 32. [Shooter Travel / Booking](shooter-travel.md)
 33. [Feedback and Booking AI/GitHub triage](adr/ADR-033-feedback-report-ai-github-triage.md)
 34. [Post-deploy Mongo index initialization](adr/ADR-034-post-deploy-mongo-index-initialization.md)
+35. [Public event reservations](adr/ADR-035-public-event-reservations.md)
 
 ## Architectural Baseline
 

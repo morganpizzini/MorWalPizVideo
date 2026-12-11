@@ -207,6 +207,37 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             Name: "ix_calendarevents_creation_desc",
             Keys: new BsonDocument("creationDateTime", -1)),
         new(
+            Key: "reservationevents_channel_calendar.unique",
+            Collection: DbCollections.ReservationEvents,
+            Name: "ux_reservationevents_channel_calendar",
+            Keys: new BsonDocument { { "channelId", 1 }, { "calendarEventId", 1 } },
+            Unique: true),
+        new(
+            Key: "reservationevents_channel_published_slotstart",
+            Collection: DbCollections.ReservationEvents,
+            Name: "ix_reservationevents_channel_published_slotstart",
+            Keys: new BsonDocument
+            {
+                { "channelId", 1 },
+                { "published", 1 },
+                { "slots.startUtc", 1 }
+            }),
+        new(
+            Key: "reservationevents_account_slotstart_request",
+            Collection: DbCollections.ReservationEvents,
+            Name: "ix_reservationevents_account_slotstart_request",
+            Keys: new BsonDocument
+            {
+                { "requests.accountId", 1 },
+                { "requests.slotStartUtc", 1 },
+                { "requests.id", 1 }
+            }),
+        new(
+            Key: "reservationevents_retention_deadline",
+            Collection: DbCollections.ReservationEvents,
+            Name: "ix_reservationevents_retention_deadline",
+            Keys: new BsonDocument("requests.retainedUntilUtc", 1)),
+        new(
             Key: "askcampaigns_channelid_slug.unique",
             Collection: DbCollections.AskCampaigns,
             Name: "ux_askcampaigns_channelid_slug",

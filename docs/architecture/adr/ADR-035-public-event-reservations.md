@@ -1,0 +1,97 @@
+# ADR-035: Public Event Reservations
+
+- **Status:** Accepted
+- **Date:** 2026-12-19
+
+## Context
+
+Public event attendance needs account-owned requests, administrator
+configuration/moderation, capacity enforcement under concurrent writes, editable
+event questions, and deletion of personal request data after one month. Existing
+Calendar documents and anonymous CustomForm submissions cannot enforce those
+invariants. The public client already has a dedicated account cookie, CSRF
+contract, and isolated account transport.
+
+## Decision
+
+- Keep calendar events and reservation state separate. BackOffice owns
+  channel-scoped configuration, attendee reads and moderation; ServerAPI owns
+  anonymous discovery and explicitly authenticated public-account interactions.
+  The API hosts do not reference each other.
+- Store one bounded `ReservationEvent` aggregate per `(channelId,
+  calendarEventId)`, enforced by a unique Mongo index. Apply each admission,
+  moderation, configuration, answer-edit and cleanup mutation through
+  revision-checked replacement of the aggregate. Pending and accepted requests
+  consume capacity. Keep aggregate, slot and answer payload sizes bounded.
+- Copy selected online form questions into the event with fresh stable IDs.
+  Version the event-owned form. Reject stale answer writes; allow changes to
+  question text/type while retaining historical answer IDs for profile display.
+  Slot start/end instants and timezone are immutable once slots exist.
+- Derive account ownership exclusively from the public-account claim. Unsafe
+  mutations use the existing CSRF contract; public and private reservation
+  responses are no-store. Never expose attendee PII or answers through
+  anonymous endpoints or shared SSR.
+- Retain request data through one calendar month after the end of its slot.
+  BackOffice Hangfire cleanup removes expired request records with CAS and
+  preserves event/slot lifetime counts. Backup expiry and restore-time cleanup
+  remain operational responsibilities.
+- Gate publication on both the safe-off
+  `FeatureManagement:EnablePublicEventReservations` and
+  `FeatureManagement:EnableHangFire` flags. Production activation additionally
+  requires verified Mongo indexes and real-origin public-account
+  authentication/CSRF evidence.
+
+## Alternatives
+
+- Extend Calendar or CustomForm documents: rejected because it couples
+  independent lifecycles, risks legacy contract changes, and does not provide
+  atomic admission.
+- Reuse Shooting Range booking: rejected because it has a separate account,
+  tenancy, deployment and persistence boundary.
+- Use a separate request document per attendee: rejected for this bounded
+  scale because capacity, account limits and moderation would need cross-record
+  transactions or a reservation protocol. Revisit only with measured aggregate
+  scale/throughput evidence.
+- Treat pending requests as non-capacity-consuming: rejected because it permits
+  more pending claims than available places.
+- Rely on mock locks or a process-local rate limiter for concurrency: rejected;
+  the Mongo revision CAS is the admission authority. The rate limiter only
+  reduces request pressure.
+
+## Consequences
+
+The aggregate provides transaction-free single-document admission and
+compatibility with the existing Mongo repository pattern, at the cost of bounded
+aggregate size and write contention. Personal history uses an account-filtered
+aggregation and stable cursor. Public discovery computes slot availability in
+Mongo and returns the earliest 20 eligible events, excluding missing or
+cross-channel calendar sources.
+
+The source index manifest contains a unique channel/event key plus public-list,
+history and retention query indexes. The existing post-deploy index operation
+is non-blocking, so its successful HTTP response or deployment does not itself
+authorize activation. The configured public account host currently has a
+separate deployed CSRF/authentication release blocker; this decision does not
+weaken the host policy to work around it.
+
+## Migration And Rollback
+
+No existing Calendar or CustomForm documents are rewritten. Deploy compatible
+ServerAPI and BackOffice readers/writers and audit/apply the additive indexes
+before enabling publication. Keep the feature disabled until both hosts,
+Hangfire, the deployed public-account flow and browser-origin behavior are
+verified.
+
+For rollback, disable discovery/admission first but keep compatible management,
+history and cleanup support for existing reservations. Preserve aggregates and
+indexes; do not restore expired personal data. A binary without reservation
+cleanup/read support requires a reviewed forward fix or recovery path before
+deployment.
+
+## Validation
+
+Focused source-level evidence includes reservation domain tests, public and
+BackOffice client builds, and safe-off configuration. Real Mongo contention,
+actual index audit/explain, cross-host behavior, deployed CSRF/browser flow,
+Hangfire operation, and backup/restore deletion require release-environment
+verification; see the [delivery record](../../feature-handoffs/public-event-reservations-handoff.md).

@@ -14,6 +14,7 @@
     public static class DbCollections
     {
         public const string CalendarEvents = "calendarEvents";
+        public const string ReservationEvents = "reservationEvents";
         public const string Channels = "ytChannels";
         public const string Compilations = "compilations";
         public const string CustomForms = "customForms";

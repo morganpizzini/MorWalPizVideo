@@ -70,8 +70,43 @@ ServerAPI owns a bounded, best-effort account-mail worker and configured SMTP/mo
 adapter. Four anonymous, CSRF-protected account-mail POST endpoints have no-store
 responses and mandatory independent rate limits. Closed site identifiers select
 fixed trusted origins; no caller-supplied redirect URL is accepted. Freezer's
-separate registration/session path is preserved. See [ADR-031](adr/ADR-031-public-account-mail-confirmation.md)
-and the [delivery record](../feature-handoffs/workshop-password-recovery-handoff.md).
+separate registration/session path is preserved. See
+[ADR-031](adr/ADR-031-public-account-mail-confirmation.md) and the
+[account delivery record](../features/accounts-and-channels.md#password-recovery-and-email-confirmation).
+
+## Public Event Reservations
+
+BackOffice owns channel-scoped reservation configuration, publication, attendee
+reads and moderation. ServerAPI owns anonymous published-event discovery and
+account-owned request creation, request history and answer edits. The hosts do
+not reference one another. The public account scheme supplies the owner claim;
+unsafe account calls require the existing CSRF pair and reservation responses
+are no-store.
+
+`ReservationEvent` is an independent bounded Mongo aggregate keyed uniquely by
+channel and calendar-event ID. Pending and accepted requests both consume
+capacity. Domain mutations use revision compare-and-set replacement so
+submission, moderation, configuration and expiry cleanup cannot overwrite
+one another silently. Event-owned question IDs and versions protect answer
+edits from source-form replacement; slots retain immutable start/end instants
+after creation. The mock repository mirrors query and CAS semantics.
+
+The public list performs an availability-aware Mongo aggregation and returns at
+most 20 events, excluding expired/started/full slots and missing or
+cross-channel calendar sources. Personal history uses an account-filtered
+aggregation with an opaque cursor and page bound. The configured channel ID is
+the only public discovery scope; no reservation DTO exposes another
+attendee's account details or answers.
+
+Expired request records are removed by the BackOffice Hangfire retention job;
+slot and event lifetime counters remain. Publication requires both
+`FeatureManagement:EnablePublicEventReservations` and `FeatureManagement:EnableHangFire`.
+Keep reservation flags disabled until the unique and query indexes are audited
+against the actual Mongo provider and the deployed public-account
+authentication/CSRF flow is proven. The local admission limiter is
+process-local, not distributed abuse protection. See
+[ADR-035](adr/ADR-035-public-event-reservations.md) and the
+[delivery record](../feature-handoffs/public-event-reservations-handoff.md).
 
 ## Platform email history
 

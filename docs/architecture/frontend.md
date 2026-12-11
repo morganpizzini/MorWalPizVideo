@@ -111,6 +111,15 @@ RBAC and admin user management are owned by this SPA and the BackOffice API. The
 
 Public account UI is additive and does not guard existing content or anonymous Web Push routes. Session restoration is server-authoritative through the HttpOnly account cookie. Production activation is currently blocked because the deployed anonymous account CSRF endpoint returns `401` despite current source/test metadata allowing anonymous access; see the public-account handoff for the required deployed-artifact and host-policy proof.
 
+The public event-reservation journey is also additive: the homepage discovers
+published events through ServerAPI, and event/profile routes fetch private
+request state only after client-side account-session restoration. It reuses the
+account transport for request creation and answer edits, preserving CSRF and
+no-store behavior; private data is never part of shared SSR output. BackOffice
+owns the separate channel-scoped configuration and moderation experience. See
+[ADR-035](adr/ADR-035-public-event-reservations.md) and the
+[delivery record](../feature-handoffs/public-event-reservations-handoff.md).
+
 Remove API-key administration routes from this application. Replace legacy `morwalpiz.it` canonical metadata with the authoritative domain.
 
 Public calendar navigation consumes nullable response-only `matchVideoId` for

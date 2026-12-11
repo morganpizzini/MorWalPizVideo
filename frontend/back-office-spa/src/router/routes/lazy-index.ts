@@ -113,6 +113,10 @@ const routeDefinitions: RouteConfig[] = [
       ],
     },
   ]),
+  group('reservationevents', () => import('../../routes/reservationEvents/index'), [
+    indexFeature('', () => import('../../routes/reservationEvents/index')),
+    feature(':id', () => import('../../routes/reservationEvents/detail')),
+  ]),
   group('querylinks', () => import('../../routes/queryLinks/index'), [
     indexFeature('', () => import('../../routes/queryLinks/index')),
     feature('create', () => import('../../routes/queryLinks/create')),

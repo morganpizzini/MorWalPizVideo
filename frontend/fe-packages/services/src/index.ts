@@ -59,6 +59,20 @@ export {
   getPublicAccountMailErrorMessage,
 } from "./publicAccountService";
 export { travelService } from "./travelService";
+export {
+  getPublicReservationEvents,
+  getPublicReservationEvent,
+  getMyReservationRequests,
+  createReservationRequest,
+  getMyReservationHistory,
+  updateMyReservationAnswers,
+  getAdminReservationEvents,
+  getAdminReservationFormSources,
+  getAdminReservationEvent,
+  saveReservationEventConfiguration,
+  setReservationEventPublished,
+  moderateReservationRequest,
+} from "./reservationService";
 export { getTravelReportPage } from "./travelReportsService";
 export {
   submitFeedback,

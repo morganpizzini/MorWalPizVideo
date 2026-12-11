@@ -83,7 +83,8 @@ before the first login. Existing unconfirmed accounts retain access and see a
 confirmation notice after online login. Shared recovery and confirmation pages
 return to the requesting site, require connectivity, and permit resend after a
 60-second client-only cooldown. Password reset invalidates server sessions, not
-prepared offline snapshots. See the [account-mail delivery record](../feature-handoffs/workshop-password-recovery-handoff.md)
+prepared offline snapshots. See the
+[account delivery record](../features/accounts-and-channels.md#password-recovery-and-email-confirmation)
 and [ADR-031](adr/ADR-031-public-account-mail-confirmation.md).
 
 The authenticated shell includes a four-step capability wizard. New account

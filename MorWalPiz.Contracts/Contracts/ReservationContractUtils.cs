@@ -1,0 +1,95 @@
+using MorWalPizVideo.Server.Models;
+
+namespace MorWalPiz.Contracts.Contracts;
+
+public static class ReservationContractUtils
+{
+    public static ReservationFormContract ToForm(ReservationEvent item) => new()
+    {
+        Version = item.FormVersion,
+        Title = item.FormTitle,
+        Description = item.FormDescription,
+        Questions = item.Questions
+    };
+
+    public static PublicReservationEventContract ToPublicEvent(
+        ReservationEvent item,
+        string title,
+        DateTime nowUtc) => new()
+    {
+        Id = item.CalendarEventId,
+        Title = title,
+        TimeZone = item.TimeZone,
+        MaxActiveRequestsPerAccount = item.MaxActiveRequestsPerAccount,
+        FormVersion = item.FormVersion,
+        Form = ToForm(item),
+        Slots = item.Slots
+            .OrderBy(slot => slot.StartUtc)
+            .ThenBy(slot => slot.Id, StringComparer.Ordinal)
+            .Select(slot => ToSlot(item, slot, nowUtc))
+            .ToArray()
+    };
+
+    public static ReservationRequestContract ToRequest(
+        ReservationEvent item,
+        ReservationEventRequest request,
+        string title) => new()
+    {
+        Id = request.Id,
+        EventId = item.CalendarEventId,
+        EventTitle = title,
+        TimeZone = item.TimeZone,
+        SlotId = request.SlotId,
+        SlotStartUtc = item.Slots.First(slot => slot.Id == request.SlotId).StartUtc,
+        SlotEndUtc = item.Slots.First(slot => slot.Id == request.SlotId).EndUtc,
+        Status = request.Status.ToString(),
+        Revision = request.Revision,
+        Answers = VisibleAnswers(item.Questions, request.Answers),
+        Form = ToForm(item),
+        CreatedAtUtc = request.CreatedAtUtc,
+        UpdatedAtUtc = request.UpdatedAtUtc,
+        RetainedUntilUtc = request.RetainedUntilUtc
+    };
+
+    public static ReservationSlotContract ToSlot(
+        ReservationEvent item,
+        ReservationEventSlot slot,
+        DateTime nowUtc) => new()
+    {
+        Id = slot.Id,
+        StartUtc = slot.StartUtc,
+        EndUtc = slot.EndUtc,
+        Capacity = slot.Capacity,
+        Remaining = Math.Max(0, slot.Capacity - item.Requests.Count(request =>
+            request.SlotId == slot.Id &&
+            request.RetainedUntilUtc > nowUtc &&
+            request.Status is ReservationRequestStatus.Pending or ReservationRequestStatus.Accepted))
+    };
+
+    private static CustomFormAnswer[] VisibleAnswers(
+        CustomFormQuestion[] questions,
+        CustomFormAnswer[] answers)
+    {
+        var current = questions.ToDictionary(question => question.QuestionId, StringComparer.Ordinal);
+        return answers.Where(answer =>
+            current.TryGetValue(answer.QuestionId, out var question) &&
+            IsCompatible(question, answer)).ToArray();
+    }
+
+    private static bool IsCompatible(
+        CustomFormQuestion question,
+        CustomFormAnswer answer) =>
+        (question, answer) switch
+        {
+            (OpenQuestion, OpenAnswer) => true,
+            (TextInputQuestion, OpenAnswer) => true,
+            (EmailQuestion, EmailAnswer) => true,
+            (BooleanQuestion, BooleanAnswer) => true,
+            (SingleChoiceQuestion single, SingleChoiceAnswer selection) =>
+                single.Options.Any(option => option.OptionId == selection.SelectedOptionId),
+            (MultipleChoiceQuestion multiple, MultipleChoiceAnswer selection) =>
+                selection.SelectedOptionIds.All(id =>
+                    multiple.Options.Any(option => option.OptionId == id)),
+            _ => false
+        };
+}

@@ -11,6 +11,7 @@ import {
 import { getApiFieldErrors } from '@morwalpizvideo/services';
 import type { PublicAccountSummary } from '@morwalpizvideo/models';
 import { usePublicAccount } from '../layout/account';
+import ReservationHistory from './ReservationHistory';
 import {
   getAccountLoginPath,
   getAccountRegisterPath,
@@ -85,6 +86,7 @@ export function Login() {
   };
 
   return (
+    <>
     <AccountForm
       title="Accedi"
       submitLabel="Accedi"
@@ -131,6 +133,8 @@ export function Login() {
         Non hai un account? <Link to={getAccountRegisterPath(returnUrl)}>Registrati</Link>
       </p>
     </AccountForm>
+    <ReservationHistory />
+    </>
   );
 }
 

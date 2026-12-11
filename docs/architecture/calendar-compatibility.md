@@ -21,6 +21,15 @@ required; see the [classification record](../features/content-import.md#referenc
 
 The admin URL retains the title in the router's `:id` parameter. Loaders consume that already-decoded title and encode it once for `by-title`. Edits PUT to the persisted document ID, not the title. Route/body ID disagreement is rejected, server channel context overrides body channel, and updates preserve creation time. Categories retain embedded IDs/titles, including references absent from the current category list. Duplicate creation remains globally case-insensitive; duplicate-title updates retain their existing behavior.
 
+Public event reservations are a separate channel-scoped aggregate keyed by the
+calendar event's persisted document ID; they do not add fields to existing
+calendar BSON or change calendar routes. Reservation reads resolve the current
+calendar event in the same channel and use its current title. Deleting the
+calendar event does not cascade-delete reservations: public discovery and
+publication stop, while authorized BackOffice users can still inspect retained
+attendee history. Slot instants remain immutable independently of calendar
+event edits. See [ADR-035](adr/ADR-035-public-event-reservations.md).
+
 ## Concurrency And Compatibility
 
 Only Calendar adds persisted BSON `revision`. Missing legacy revision means baseline `0`; new events begin at `1`. Mongo replacement/deletion atomically filter by document ID, channel, and expected revision. The baseline filter accepts a missing revision field. Mock mutations use the same condition under the shared scenario lock, and scenario cloning retains revision despite its public JSON exclusion.

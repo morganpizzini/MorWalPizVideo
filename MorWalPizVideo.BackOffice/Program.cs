@@ -418,6 +418,10 @@ builder.Services.AddScoped<IVideoAuthorizationService, VideoAuthorizationService
 builder.Services.AddScoped<IChannelContextResolver, ChannelContextResolver>();
 builder.Services.AddScoped<ICatalogService, CatalogService>();
 builder.Services.AddScoped<ICalendarService, CalendarService>();
+builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+builder.Services.AddScoped<
+    MorWalPizVideo.Server.Services.IReservationEventService,
+    MorWalPizVideo.Server.Services.ReservationEventService>();
 builder.Services.AddScoped<IShopService, ShopService>();
 builder.Services.AddScoped<IShopManagementService, ShopManagementService>();
 builder.Services.AddScoped<IInsightsService, InsightsService>();
@@ -500,6 +504,9 @@ if (enableMock)
     builder.Services.AddSingleton<IBlogRepository, BlogMockRepository>();
     builder.Services.AddScoped<IChannelNavigationRepository, ChannelNavigationMockRepository>();
     builder.Services.AddScoped<ICalendarEventRepository, CalendarEventMockRepository>();
+    builder.Services.AddScoped<
+        MorWalPizVideo.Server.Services.Interfaces.IReservationEventRepository,
+        MorWalPizVideo.Server.Services.Interfaces.ReservationEventMockRepository>();
     builder.Services.AddScoped<ICompilationRepository, CompilationMockRepository>();
     builder.Services.AddScoped<IShortLinkRepository, ShortLinkMockRepository>();
     builder.Services.AddScoped<IShortLinkRequestEventRepository, ShortLinkRequestEventMockRepository>();
@@ -631,6 +638,9 @@ else
     builder.Services.AddScoped<IBlogRepository, BlogRepository>();
     builder.Services.AddScoped<IChannelNavigationRepository, ChannelNavigationRepository>();
     builder.Services.AddScoped<ICalendarEventRepository, CalendarEventRepository>();
+    builder.Services.AddScoped<
+        MorWalPizVideo.Server.Services.Interfaces.IReservationEventRepository,
+        MorWalPizVideo.Server.Services.Interfaces.ReservationEventRepository>();
     builder.Services.AddScoped<ICompilationRepository, CompilationRepository>();
     builder.Services.AddScoped<IShortLinkRepository, ShortLinkRepository>();
     builder.Services.AddScoped<IShortLinkRequestEventRepository, ShortLinkRequestEventRepository>();
@@ -858,6 +868,11 @@ if (enableHangFire)
 
     var askRetentionCron = app.Configuration["Ask:RetentionCron"] ?? "0 2 * * *";
     RecurringJob.AddOrUpdate<AskRetentionJob>(AskRetentionJob.JobId, job => job.ExecuteAsync(), askRetentionCron);
+
+    RecurringJob.AddOrUpdate<ReservationRetentionJob>(
+        ReservationRetentionJob.JobId,
+        job => job.ExecuteAsync(),
+        Cron.Daily);
 
     var scriptStudioAuditRetentionCron = app.Configuration["ScriptStudio:AuditRetentionCron"] ?? "0 2 * * *";
     RecurringJob.AddOrUpdate<ScriptStudioAuditRetentionJob>(

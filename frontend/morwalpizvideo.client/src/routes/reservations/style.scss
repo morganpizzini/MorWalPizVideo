@@ -1,0 +1,150 @@
+.reservation-page {
+  width: min(100% - 2rem, 68rem);
+  margin: 0 auto;
+  padding-block: clamp(2rem, 6vw, 4.5rem);
+  color: var(--magazine-text);
+
+  h1,
+  h2,
+  p {
+    overflow-wrap: anywhere;
+  }
+
+  h1,
+  h2 {
+    font-weight: 800;
+  }
+
+  h1 {
+    max-width: 22ch;
+    font-size: clamp(2rem, 5vw, 3.25rem);
+  }
+
+  h2 {
+    font-size: clamp(1.25rem, 3vw, 1.65rem);
+  }
+
+  &__header {
+    max-width: 56rem;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--magazine-border);
+  }
+
+  &__context {
+    margin-bottom: 0.5rem;
+    color: var(--magazine-secondary);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+  }
+
+  &__timezone,
+  &__content > div > p {
+    color: var(--magazine-secondary);
+  }
+
+  &__mine {
+    margin-block: 1.5rem 2rem;
+
+    ul {
+      display: grid;
+      gap: 0.5rem;
+      padding: 0;
+      list-style: none;
+    }
+
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.8rem 1rem;
+      border: 1px solid var(--magazine-border);
+      border-radius: var(--magazine-radius-sm);
+      background: var(--magazine-surface);
+    }
+
+    a {
+      color: var(--magazine-accent);
+      text-underline-offset: 0.2em;
+    }
+  }
+
+  &__content {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(17rem, 0.9fr);
+    gap: clamp(1.5rem, 4vw, 3rem);
+    align-items: start;
+
+    form {
+      min-width: 0;
+    }
+  }
+
+  &__slots {
+    display: grid;
+    gap: 0.65rem;
+
+    label {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 0.35rem 0.75rem;
+      padding: 0.85rem 1rem;
+      border: 1px solid var(--magazine-border);
+      border-radius: var(--magazine-radius-sm);
+      background: var(--magazine-surface);
+      cursor: pointer;
+    }
+
+    label:focus-within,
+    label.is-selected {
+      border-color: var(--magazine-accent);
+      outline: 2px solid var(--magazine-accent);
+      outline-offset: 2px;
+    }
+
+    input {
+      grid-row: span 2;
+      align-self: center;
+      accent-color: var(--magazine-accent);
+    }
+
+    small {
+      color: var(--magazine-secondary);
+    }
+  }
+
+  &__signin {
+    padding: 1.25rem;
+    border: 1px solid var(--magazine-border);
+    border-radius: var(--magazine-radius-sm);
+    background: var(--magazine-surface);
+
+    p {
+      margin-bottom: 1rem;
+    }
+  }
+
+  &__feedback,
+  &__limit {
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--magazine-border);
+    border-radius: var(--magazine-radius-sm);
+    background: var(--magazine-elevated);
+  }
+
+  &__feedback[role='alert'] {
+    border-color: #b42318;
+  }
+
+  .reservation-status {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 760px) {
+  .reservation-page__content {
+    grid-template-columns: 1fr;
+  }
+}

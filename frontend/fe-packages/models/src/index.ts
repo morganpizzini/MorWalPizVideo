@@ -88,6 +88,24 @@ export type {
   PublicAccountCsrf,
 } from "./publicAccount";
 export type {
+  ReservationStatus,
+  ReservationSlotAvailability,
+  ReservationForm,
+  PublicReservationEvent,
+  ReservationRequestSummary,
+  ReservationPage,
+  ReservationRequestSubmission,
+  ReservationAnswerUpdate,
+  ReservationSlotConfiguration,
+  ReservationConfigurationRequest,
+  AdminReservationAttendee,
+  AdminReservationSlot,
+  AdminReservationEvent,
+  AdminReservationFormSource,
+  ReservationEventSummary,
+  ReservationModerationRequest,
+} from "./reservations";
+export type {
   WorkshopProjectionState,
   WorkshopTrackingMode,
   WorkshopMaintenanceEventType,

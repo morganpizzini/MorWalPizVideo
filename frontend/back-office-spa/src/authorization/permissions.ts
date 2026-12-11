@@ -97,6 +97,7 @@ type StandardResource = ReturnType<typeof resourcePermissions>;
 
 const routeResources: Record<string, StandardResource> = {
   calendarevents: permissions.calendar,
+  reservationevents: permissions.calendar,
   querylinks: permissions.querylinks,
   quicklinks: permissions.quicklinks,
   pages: permissions.pages,

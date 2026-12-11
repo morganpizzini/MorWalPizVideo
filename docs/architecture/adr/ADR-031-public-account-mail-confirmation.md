@@ -1,7 +1,8 @@
 # ADR-031: Shared public-account recovery and email confirmation
 
 - **Status:** Accepted; implemented locally, deployed delivery unverified
-- **Scope:** ServerAPI public accounts, Shooter Workshop, public site
+- **Scope:** ServerAPI public accounts, Shooter Workshop, public site; Shooter
+  Booking uses the shared capability with a separately configured site origin.
 - **Related:** [ADR-018](ADR-018-public-account-boundary.md), [ADR-011](ADR-011-email-boundary.md)
 
 ## Context
@@ -26,8 +27,10 @@ Freezer uses a separate host, database, and account-cookie boundary.
 - Four anonymous account-mail POST endpoints retain account CSRF/CORS, no-store,
   bounded input, and mandatory per-IP limits independent of login throttling.
   Valid requests return account-independent queue admission, not delivery proof.
-- Closed identifiers map only to the configured canonical Workshop/public-site
-  origins and fixed reset/confirmation paths. Tokens travel in fragments, are
+- Closed identifiers map only to configured canonical origins and fixed
+  reset/confirmation paths. The original identifiers are `workshop` and
+  `public-site`; Shooter Booking later added the `travel` integration documented
+  in the [deployment record](../deployment.md). Tokens travel in fragments, are
   removed by an early shared import, and remain only in module memory.
 - Models and services share contracts/transport; layout shares forms, notices,
   and a 60-second client-only resend timer. Apps retain local routes and styling.
@@ -71,5 +74,5 @@ No deployed cutover or rollback was performed by this implementation.
 Focused backend API/state/worker tests and disposable MongoDB atomicity tests,
 shared transport/component tests, both client builds, and controlled
 desktop/mobile Chromium flows are recorded in the
-[delivery handoff](../../feature-handoffs/workshop-password-recovery-handoff.md).
+[Accounts and channels feature record](../../features/accounts-and-channels.md#password-recovery-and-email-confirmation).
 Real SMTP, Key Vault, and deployed-origin CSRF/cookie proof remain release gates.

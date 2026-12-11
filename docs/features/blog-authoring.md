@@ -1,6 +1,7 @@
 # Blog authoring
 
-Consolidated 2026-11-09 from six handoffs; see the
+Consolidated 2026-11-09 from six handoffs, with later delivery records through
+2026-11-18; see the
 [filename map](../feature-handoffs/README.md#former-handoff-map).
 Implementation and validation below are **reported local evidence, not rerun
 checks or deployment approval**. The latest delivery record wins over an older
