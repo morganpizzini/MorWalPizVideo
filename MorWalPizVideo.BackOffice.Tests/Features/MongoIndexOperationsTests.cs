@@ -191,6 +191,20 @@ public sealed class MongoIndexOperationsTests
         }, index.Keys);
         Assert.Contains(MongoIndexOperationsService.Manifest, item =>
             item.Key == index.Key && item.Name == index.Name && item.Keys.Equals(index.Keys));
+
+        var sortIndex = WorkshopMongoIndexes.Manifest.Single(item =>
+            item.Key == "recipejournal.entrydate_id_sort");
+
+        Assert.False(sortIndex.Unique);
+        Assert.Equal("workshopRecipeJournalEntries", sortIndex.Collection);
+        Assert.Equal("ix_workshop_recipejournal_entrydate_id_desc", sortIndex.Name);
+        Assert.Equal(new BsonDocument
+        {
+            { "entryDate", -1 },
+            { "_id", -1 }
+        }, sortIndex.Keys);
+        Assert.Contains(MongoIndexOperationsService.Manifest, item =>
+            item.Key == sortIndex.Key && item.Name == sortIndex.Name && item.Keys.Equals(sortIndex.Keys));
     }
 
     [Fact]

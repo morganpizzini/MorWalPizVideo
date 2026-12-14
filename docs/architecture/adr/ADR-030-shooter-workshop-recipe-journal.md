@@ -40,7 +40,11 @@ which recipe version was used.
 - Query entries by account and recipe, ordered by calendar date descending and
   ID descending. Add a non-unique
   `{ accountId: 1, recipeId: 1, entryDate: -1, _id: -1 }` query index to the
-  Workshop index manifest. The index is not an authorization control.
+  Workshop index manifest. After Cosmos DB for MongoDB rejected the exact
+  filtered/sorted query despite diagnostics confirming that index, also add a
+  non-unique `{ entryDate: -1, _id: -1 }` sort index as a provider-compatibility
+  candidate. Retain both indexes; verify the exact deployed query after
+  post-deploy initialization. Neither index is an authorization control.
 - Keep the feature online-only and route reads/writes through the existing
   shared account transport and React Router loader/action boundaries.
 
@@ -70,10 +74,12 @@ The existing BackOffice Mongo index operations surface remains operational
 governance only. It applies the feature-owned index definition without taking
 ownership of Workshop behavior.
 
-The shared query index is a correctness/availability prerequisite on providers
-that reject an ordered query without a usable composite index. In particular,
-the deployed Cosmos DB for MongoDB error shows that a missing or unusable index
-can fail journal reads; it is not merely a performance concern. The
+The query indexes are correctness/availability prerequisites on providers that
+reject an ordered query without a usable composite index. The deployed Cosmos
+DB for MongoDB error persisted after diagnostics reported the filter-and-sort
+index as an exact match, so the sort-only index is an additive compatibility
+candidate; its ability to resolve the provider error remains to be verified.
+An unusable index can fail journal reads; it is not merely a performance concern. The
 post-deploy initialization policy in
 [ADR-034](ADR-034-post-deploy-mongo-index-initialization.md) does not block the
 deployment pipeline, so a completed deployment does not imply each index was
@@ -82,14 +88,12 @@ successfully applied or that the provider can serve the query.
 ## Migration and rollback
 
 No backfill or schema migration is required. The post-deploy endpoint attempts
-the additive query index and operators can verify it through the existing
+both additive query indexes and operators can verify them through the existing
 audit surface. Index failures are returned to the caller and are no longer
-recorded as feedback. The source-defined query index remains
-`{ accountId: 1, recipeId: 1, entryDate: -1, _id: -1 }`; no extra sort index is
-approved without reproducing the exact query against the deployed
-Cosmos-compatible provider. Rollback
-removes the UI first and may restore the API, but leaves journal documents
-intact. User-entered history must not be deleted as a rollback shortcut.
+recorded as feedback. Keep both indexes until the exact journal query has been
+verified against the deployed Cosmos-compatible provider. Rollback removes the
+UI first and may restore the API, but leaves journal documents intact.
+User-entered history must not be deleted as a rollback shortcut.
 
 ## Validation
 

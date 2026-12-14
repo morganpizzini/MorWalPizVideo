@@ -226,7 +226,11 @@ checks recipe ownership for every read and write, and requires CSRF for entry
 creation. A stable account/key-derived document ID makes retries idempotent:
 the same normalized request returns the saved entry, while reuse for another
 payload returns a conflict. The account/recipe/date query index supports newest
-date first reads with a stable ID tie-breaker.
+date first reads with a stable ID tie-breaker. A supplemental date/ID sort
+index is also present for Cosmos DB for MongoDB compatibility after the
+provider rejected the ordered query despite the account/recipe/date index
+being reported as an exact match; verify the query after post-deploy index
+initialization.
 
 The user expects online operations by one person and accepts the risk that
 interruption between separate MongoDB writes can leave a partial production,

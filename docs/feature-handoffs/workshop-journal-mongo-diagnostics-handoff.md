@@ -1,7 +1,8 @@
 # Workshop journal Mongo index and diagnostics handoff
 
-Status: diagnostic capture and admin visibility are implemented and focused
-tests pass. The deployed Cosmos index state and exact query remain unverified.
+Status: diagnostic capture and admin visibility are implemented. The source
+manifest now adds a sort-only journal index alongside the existing query index;
+deployment and exact-query verification against Cosmos remain outstanding.
 
 The BackOffice Mongo index feedback-capture exception described below was
 superseded by [ADR-034](../architecture/adr/ADR-034-post-deploy-mongo-index-initialization.md):
@@ -35,9 +36,11 @@ Owner-confirmed capture scope:
   non-blocking; manual apply preserves its existing response behavior.
 - System reports are excluded from feedback AI/GitHub triage and are visible
   to authorized BackOffice users in the feedback list and detail views.
-- The existing `recipejournal.account_recipe_date` index remains unchanged:
-  its account/recipe filters and date/ID sort match the repository query, but
-  source-manifest coverage cannot prove Cosmos accepted or can serve it.
+- The existing `recipejournal.account_recipe_date` index remains unchanged.
+  Added `recipejournal.entrydate_id_sort` (`{ entryDate: -1, _id: -1 }`) as a
+  non-unique provider-compatibility candidate after the owner reported that
+  Cosmos rejected the query despite diagnostics confirming the existing index.
+  Source-manifest coverage cannot prove Cosmos can serve the query.
 - Validation: Release backend test project build succeeded; 40 focused backend
   tests and 8 targeted feedback SPA tests passed. Build emitted existing
   ImageSharp advisory and unrelated package/nullability warnings.
@@ -54,10 +57,9 @@ application and from provider-level query usability.
 
 - The reported deployed exception is a `MongoCommandException` from a journal
   `find`; Cosmos reports that its multi-field order does not have a
-  corresponding composite index. The live index inventory, deployed revision,
-  BackOffice startup logs, provider configuration, and index build state have
-  not been inspected. The owner confirms the BackOffice pass has completed;
-  that is operational context, not yet evidence of each apply/audit outcome.
+  corresponding composite index. The owner supplied diagnostics showing the
+  existing four-key filter/sort index as `exact_match`; the query still failed.
+  The new sort-only candidate has not yet been deployed or tested.
 - [WorkshopController.cs](../../MorWalPizVideo.ServerAPI/Controllers/Workshop/WorkshopController.cs)
   invokes
   [WorkshopService.cs](../../MorWalPizVideo.Domain/Workshop/WorkshopService.cs),
@@ -81,16 +83,13 @@ application and from provider-level query usability.
   its returned `SpecJson` is the **expected** keys, not the live specification.
   A same-name mismatch is not automatically replaced. Startup can create a
   missing collection but never clears or replaces documents or drops indexes.
-- Hypotheses, in diagnostic order: (1) BackOffice failed to apply or verify
-  the index, or the deployed artifact/database differs;
-  (2) Cosmos cannot serve this two-key sort using the declared four-key
-  index because its leading equality-filter keys are not in the sort;
-  (3) provider-side index build/limitations or actual field/type differences. The error
-  supports a missing usable index, but does not distinguish these causes.
-  A present, matching definition is not proof the actual query is usable.
+- The reported `exact_match` and subsequent query failure make a missing
+  source-defined index less likely, but do not prove provider-side readiness or
+  usability. The supplemental sort-only index is a bounded compatibility
+  attempt; only retrying the exact query after deployment can confirm whether
+  it resolves the error.
 - [ADR-030](../architecture/adr/ADR-030-shooter-workshop-recipe-journal.md)
-  says a missing index affects performance only; the reported Cosmos failure
-  disproves that as a general statement. Correct it during implementation.
+  now records the provider failure and the outstanding query verification gate.
   [ADR-029](../architecture/adr/ADR-029-nonblocking-mongo-index-startup.md)
   explicitly rules out automatic destructive index/data remediation.
 - [ServerAPI Program.cs](../../MorWalPizVideo.ServerAPI/Program.cs) returns a
@@ -113,25 +112,16 @@ application and from provider-level query usability.
 
 ### Journal index
 
-1. Audit `recipejournal.account_recipe_date` in the actual shared database,
-   check the deployed BackOffice version and its startup apply/audit logs,
-   then inspect the provider's actual index specification and build completion.
-   The existing audit endpoint requires its configured API key; follow the
-   [operator guide](../architecture/operations/mongo-index-audits/README.md).
-2. Reproduce the exact production filter and sort against a disposable Cosmos
-   Mongo collection using the deployed provider/version, including equal-date
-   ties and both empty and populated data. Test the existing four-key index.
-   If missing or incomplete, use the approved apply process and test again.
-   If the exact index is present and completed but cannot serve the query,
-   test an additional non-unique sort-only compound index with `entryDate`
-   descending and `_id` descending. Retain the account/recipe filter and
-   deterministic sort; do not materialize the unbounded journal to sort it.
-3. If the sort-only index is proven necessary, add it under a distinct manifest
-   key and name to the Workshop and central manifests, retain the existing
-   index, and audit/apply it with the existing process. Do not silently drop,
-   replace, or rename an existing index. If the initial index suffices, avoid
-   an unnecessary new index. Confirm any provider-specific `_id` or composite
-   index restrictions with the actual test; do not infer them from unit tests.
+1. Deploy the additive sort-only index through the existing post-deploy
+   initialization workflow. Check its initialization result and diagnostics;
+   the workflow reports index failures but does not block deployment.
+2. Retry the exact journal read. If Cosmos still rejects the order-by, capture
+   the returned index definitions and query details, then investigate provider
+   restrictions or field mapping before adding more indexes. Do not materialize
+   the unbounded journal to sort it.
+3. Retain both indexes unless a separate provider-specific test demonstrates
+   one is redundant and removal is separately approved. Do not silently drop,
+   replace, or rename an existing index.
 4. A clear-and-replace of journal documents is not a remedy for a missing sort
    index and risks losing user history. Never delete or rewrite user documents
    or automatically drop an index. A genuine conflicting index requires a
