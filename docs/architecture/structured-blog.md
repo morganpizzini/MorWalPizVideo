@@ -228,13 +228,15 @@ at most five seconds. Failures after persistence are logged and return
 `X-Blog-Cache-Warning`, not a fictitious failed write; bounded public staleness is 300
 seconds. Draft save/upload do not invalidate the unchanged public snapshot.
 
-Mongo repository creates the unique `blog_channel_slug_unique` ascending ChannelId+Slug
-index before create/replace. It also creates the `blog_channel_publishedat_id` compound
-index (`channelId` ascending, `publishedAt` descending, `_id` ascending) before list
+Mongo repository uses the central manifest's unique `blog_channel_slug_unique`
+ascending `{ "ChannelId": 1, "Slug": 1 }` index before create/replace. These BSON
+field names match the current `BlogPost` model's default MongoDB serialization.
+It also uses the `blog_channel_publishedat_id` compound index (`channelId`
+ascending, `publishedAt` descending, `_id` ascending) before list
 queries. Lists sort only by `publishedAt` descending because Cosmos requires a matching
 composite-index policy for multi-field ordering; equal timestamps have no guaranteed
-relative order. These are lazy feature-owned indexes, not entries in the central Page
-index audit/apply manifest or a startup migration. Runtime Mongo credentials need
+relative order. Both definitions are entries in the central index audit/apply
+manifest; they are not lazily created by the blog repository. Runtime Mongo credentials need
 index-creation plus normal read/write privileges. Insufficient permissions or existing
 duplicate channel/slugs block writes; do not disable uniqueness to bypass that failure.
 

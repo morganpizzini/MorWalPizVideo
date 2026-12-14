@@ -41,6 +41,7 @@ namespace MorWalPizVideo.Domain
         public string GetImageUrl(string filePath, string containerName);
         public Task<Stream?> DownloadImageAsync(string filePath, bool loadInMatchFolder = false, CancellationToken cancellationToken = default);
         public Task<BlobDownloadResult> DownloadWithMetadataAsync(string filePath, bool loadInMatchFolder = false, CancellationToken cancellationToken = default);
+        public Task<BlobDownloadResult> DownloadWithMetadataAsync(string filePath, string containerName, CancellationToken cancellationToken = default);
         public Task<string> CreateReadSasUrlAsync(string filePath, TimeSpan lifetime, CancellationToken cancellationToken = default);
     }
 
@@ -130,6 +131,15 @@ namespace MorWalPizVideo.Domain
                     $"\"{Convert.ToHexString(SHA256.HashData(blob.Content)).ToLowerInvariant()}\"",
                     new Dictionary<string, string>(blob.Metadata, StringComparer.OrdinalIgnoreCase)));
             }
+        }
+
+        public Task<BlobDownloadResult> DownloadWithMetadataAsync(
+            string filePath,
+            string containerName,
+            CancellationToken cancellationToken = default)
+        {
+            LastContainerName = containerName;
+            return DownloadWithMetadataAsync(filePath, false, cancellationToken);
         }
 
         public Task<string> CreateReadSasUrlAsync(string filePath, TimeSpan lifetime, CancellationToken cancellationToken = default)
@@ -270,6 +280,14 @@ namespace MorWalPizVideo.Domain
             CancellationToken cancellationToken = default)
         {
             var containerName = loadInMatchFolder ? _options.ContainerName : _options.UploadContainerName;
+            return await DownloadWithMetadataAsync(filePath, containerName, cancellationToken);
+        }
+
+        public async Task<BlobDownloadResult> DownloadWithMetadataAsync(
+            string filePath,
+            string containerName,
+            CancellationToken cancellationToken = default)
+        {
             try
             {
                 var blobClient = _serviceClient.GetBlobContainerClient(containerName).GetBlobClient(filePath);

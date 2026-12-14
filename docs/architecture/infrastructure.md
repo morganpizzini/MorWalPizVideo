@@ -58,7 +58,7 @@ ServerAPI issues short-lived, read-only SAS URLs after acquisition verification.
 Operational controls:
 
 - Prefer managed identity and least-privilege Blob roles over connection strings.
-- Scope the BackOffice managed identity to `Storage Blob Data Contributor` on the storage account or the containers it writes, including `SocialAssetContainerName`, and grant `Storage Blob Delegator` at storage-account scope so it can call `GetUserDelegationKeyAsync`. Do not grant its runtime identity recovery-container access unless the deployment needs it.
+- Scope the BackOffice managed identity to `Storage Blob Data Contributor` on the storage account or the containers it writes, including `SocialAssetContainerName`, and grant `Storage Blob Delegator` at storage-account scope so it can call `GetUserDelegationKeyAsync`. The scope-protected Mongo collection migration/restore endpoints require Blob read/write access to `RecoveryContainerName`; grant that container role only when those routes are enabled. Otherwise do not grant the runtime identity recovery-container access.
 - Scope ServerAPI Blob Data Reader to `ContainerName`, the only container it lists. Public sponsor/page previews remain anonymous compatibility reads and require no ServerAPI data role.
 - Retain blob and container soft-deleted data and versions for 30 days.
 - Delete temporary and recovery artifacts after 7 days through an approved lifecycle rule.

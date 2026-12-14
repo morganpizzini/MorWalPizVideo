@@ -15,6 +15,7 @@ using MorWalPizVideo.Domain.Feedback;
 using MorWalPizVideo.Domain.Interfaces;
 using MorWalPizVideo.Domain.Scenarios;
 using MorWalPizVideo.Domain.Workshop;
+using MorWalPizVideo.Models.Configuration;
 using MorWalPizVideo.Models.Constraints;
 using MorWalPizVideo.Models.Models;
 using MorWalPizVideo.Server.Services.Interfaces;
@@ -287,6 +288,95 @@ public sealed class MongoIndexOperationsTests
 
         Assert.Same(service.DiagnosticsResult, response.Value);
         Assert.Equal(["pages_url.unique"], service.DiagnosticKeys);
+    }
+
+    [Fact]
+    public void Collection_migration_is_allowlisted_and_includes_all_unique_indexes_for_the_collection()
+    {
+        var workshopIndexes = MongoIndexCollectionMigrationService.GetUniqueMigrationEntries("workshopOperations");
+
+        Assert.Equal(
+            ["operations.account_idempotency.unique", "operations.account_causal_source.unique"],
+            workshopIndexes.Select(index => index.Key));
+        Assert.All(workshopIndexes, index => Assert.True(index.Unique));
+        Assert.Throws<MongoIndexCollectionMigrationException>(() =>
+            MongoIndexCollectionMigrationService.GetUniqueMigrationEntries("users"));
+    }
+
+    [Fact]
+    public async Task Collection_migration_requires_explicit_concurrent_write_risk_acknowledgement()
+    {
+        var migration = new MongoIndexCollectionMigrationService(
+            null!,
+            null!,
+            Microsoft.Extensions.Options.Options.Create(new BlobStorageOptions()),
+            NullLogger<MongoIndexCollectionMigrationService>.Instance);
+
+        var exception = await Assert.ThrowsAsync<MongoIndexCollectionMigrationException>(() =>
+            migration.MigrateAsync(
+                "pages",
+                Guid.NewGuid().ToString(),
+                "migrate-approved-indexes",
+                confirmDataRewrite: true,
+                confirmConcurrentWriteRisk: false,
+                shardKeyFields: null,
+                confirmUnsharded: false,
+                CancellationToken.None));
+
+        Assert.Contains("does not pause application writers", exception.Message);
+    }
+
+    [Fact]
+    public void Collection_migration_requires_each_unique_index_to_start_with_the_shard_key()
+    {
+        var pageIndex = MongoIndexCollectionMigrationService.GetUniqueMigrationEntries("pages");
+
+        MongoIndexCollectionMigrationService.ValidateUniqueIndexesForShardKey(pageIndex, ["url"]);
+        var exception = Assert.Throws<MongoIndexCollectionMigrationException>(() =>
+            MongoIndexCollectionMigrationService.ValidateUniqueIndexesForShardKey(pageIndex, ["_id"]));
+
+        Assert.Contains("must start with the collection shard key", exception.Message);
+    }
+
+    [Fact]
+    public void Recovery_backup_round_trip_preserves_bson_values()
+    {
+        var original = new BsonDocument
+        {
+            { "_id", MongoDB.Bson.ObjectId.GenerateNewId() },
+            { "count", 42L },
+            { "date", DateTime.UtcNow },
+            { "nested", new BsonDocument("value", "sample") },
+            { "items", new BsonArray([1, 2, 3]) }
+        };
+        using var output = new MemoryStream();
+        using (var gzip = new System.IO.Compression.GZipStream(
+                   output,
+                   System.IO.Compression.CompressionLevel.Optimal,
+                   leaveOpen: true))
+            gzip.Write(original.ToBson());
+
+        var restored = MongoIndexCollectionMigrationService.ReadBackup(output.ToArray());
+
+        Assert.Equal(original, restored);
+    }
+
+    [Fact]
+    public void Collection_migration_and_restore_routes_require_operational_scope()
+    {
+        var controller = typeof(MongoIndexesController);
+        foreach (var actionName in new[]
+                 {
+                     nameof(MongoIndexesController.MigrateCollection),
+                     nameof(MongoIndexesController.RestoreCollection)
+                 })
+        {
+            var action = controller.GetMethod(actionName);
+            Assert.NotNull(action);
+            Assert.Equal(
+                AuthorizationPermissionKeys.MongoIndexesInitialize,
+                Assert.Single(action!.GetCustomAttributes<RequireApiKeyScopeAttribute>()).Scope);
+        }
     }
 
     [Fact]

@@ -182,7 +182,7 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             Key: "blog.channel_slug.unique",
             Collection: DbCollections.BlogPosts,
             Name: "blog_channel_slug_unique",
-            Keys: new BsonDocument { { "channelId", 1 }, { "slug", 1 } },
+            Keys: new BsonDocument { { "ChannelId", 1 }, { "Slug", 1 } },
             Unique: true),
         new(
             Key: "blog.channel_publishedat_id",

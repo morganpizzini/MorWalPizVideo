@@ -89,8 +89,9 @@ public class MockScenarioLifecycleTests
         var blob = new BlobServiceMock();
         await blob.UploadImageAsync("images/test.png", new MemoryStream([1, 2, 3]), "uploads");
 
-        var result = await blob.DownloadWithMetadataAsync("images/test.png");
+        var result = await blob.DownloadWithMetadataAsync("images/test.png", "uploads");
         Assert.True(result.IsSuccess);
+        Assert.Equal("uploads", blob.LastContainerName);
         Assert.Equal("image/png", result.ContentType);
         Assert.Equal("010203", Convert.ToHexString(await ReadBytes(result.Content!)));
         Assert.NotNull(result.Metadata!["sha256"]);

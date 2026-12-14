@@ -6,7 +6,7 @@ MongoDB is owned and operated by the project owner.
 
 Source-owned index operations now exist:
 
-- BackOffice API exposes authenticated index operations at `GET /api/mongoindexes/audit`, scope-protected read-only `GET /api/mongoindexes/diagnostics`, `POST /api/mongoindexes/apply`, and the explicit legacy-removal route `POST /api/mongoindexes/remove`. Diagnostics returns allowlisted actual index specs and per-manifest-key comparisons, without database names, documents, or mutations. It uses the existing `mongoindexes.initialize` API-key scope; missing collections are reported, while inspection failures return partial results with HTTP 500.
+- BackOffice API exposes authenticated index operations at `GET /api/mongoindexes/audit`, scope-protected read-only `GET /api/mongoindexes/diagnostics`, `POST /api/mongoindexes/apply`, the explicit legacy-removal route `POST /api/mongoindexes/remove`, and separately scope-protected `POST /api/mongoindexes/migrate-collection` / `POST /api/mongoindexes/restore-collection`. Diagnostics returns allowlisted actual index specs and per-manifest-key comparisons, without database names, documents, or mutations. The migration routes process one allowlisted collection per call and use the private recovery Blob container. They do not drop/recreate collections or stop application writers. Every request must explicitly confirm data rewrite; migration also requires acknowledgement that concurrent writes may be lost.
 - BackOffice does not create shared-platform indexes at startup. After a successful ZIP deployment, the GitHub workflow invokes the API-key- and scope-protected `POST /api/mongoindexes/initialize` endpoint. It applies and audits every entry in the executable manifest, continues after individual failures, and returns verified, failed, and unverified outcomes. The workflow reports errors but does not fail deployment for index failures. Assign `mongoindexes.initialize` to the deployment key in the API-key detail/edit screens; scopes are optional, and existing unscoped keys remain valid for endpoints without explicit scope requirements. A used-key timestamp only confirms API-key authentication, not successful endpoint authorization. Mock mode returns 503; ServerAPI and ShortLinks do not create or verify indexes at startup. See [ADR-034](adr/ADR-034-post-deploy-mongo-index-initialization.md).
 - Index failures from the post-deploy endpoint and manual apply are not recorded as feedback. The initialize response includes the manifest key, collection, index name, phase, safe error code, and verified/failed/unverified status; server logs include structured failure type and phase without provider exception text. Other BackOffice and ServerAPI diagnostic behavior is unchanged.
 - ServerAPI's exception boundary records unexpected Mongo exceptions from request execution as `System` diagnostics, best-effort, with safe route-template/trace metadata only. It is process-limited to five reports per minute and uses a two-second write timeout. The original generic 500 response is preserved. Request bodies, query values, exception messages and stack traces are not stored. System diagnostics are excluded from feedback triage and are not exposed through public reporter inboxes. See [ADR-033](adr/ADR-033-feedback-report-ai-github-triage.md).
@@ -25,6 +25,25 @@ Source-owned index operations now exist:
 - The post-deploy attempt is non-blocking to GitHub deployment. A successful deployment or HTTP response alone does not prove every index exists; inspect the endpoint result and use the authenticated audit operation to confirm actual state. Existing Mongo connectivity health checks remain independent and may still report a database outage.
 - The source manifest includes unique and TTL indexes. Missing unique indexes can permit duplicate writes before creation; TTL creation can expire already-expired documents. Review duplicates and TTL effects before a real rollout; initialization does not clean data or remove/replace indexes. Missing query indexes may fail requests on Cosmos DB for MongoDB, not only reduce performance; the endpoint reports apply/audit outcomes but does not prove that the provider can serve a particular query.
 - The canonical operator contract, complete approved request example, authentication requirements, and response handling are documented in `docs/architecture/operations/mongo-index-audits/README.md`.
+- The collection migration endpoint accepts only `blogPosts`, `pages`,
+  `channelNavigations`, `backofficeQuickActionPreferences`, `customForms`,
+  `feedback`, and `workshopOperations`; it reconciles every unique manifest index
+  for the selected collection together. It   checks document/backup size limits,
+  checks unique-key duplicates and shard-key prefixes, writes and downloads a
+  compressed BSON backup to verify it before mutation, then empties only the
+  existing collection, reconciles indexes and restores/verifies documents.
+  Duplicate groups, unsupported index options, unknown shard-key state, backup
+  errors or source changes before rewrite block the operation. Failed in-flight
+  operations attempt to restore the saved documents and prior indexes; the
+  separate restore endpoint can replay a retained backup. The migration ID is
+  caller-generated and never reuses/overwrites an existing backup. Collection
+  backup files contain full document data and must remain private.
+- Do not run these routes against production until recovery-container RBAC,
+  Cosmos shard-key metadata, backup lifecycle and an actual Cosmos rehearsal
+  have been verified. No background job or writer is paused. The explicit
+  concurrent-write acknowledgement is not a consistency guarantee: concurrent
+  updates can be overwritten and writes during the empty window can fail or be
+  lost. See [ADR-036](adr/ADR-036-mongo-index-collection-recovery.md).
 - The `videoimportersettings.channelid.unique` index is an additional manual
   rollout prerequisite for VideoImporter synchronization. Follow the
   [VideoImporter channel settings rollout](operations/video-importer-channel-settings-rollout.md);

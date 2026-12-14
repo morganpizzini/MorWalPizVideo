@@ -64,6 +64,7 @@ Excluded:
 33. [Feedback and Booking AI/GitHub triage](adr/ADR-033-feedback-report-ai-github-triage.md)
 34. [Post-deploy Mongo index initialization](adr/ADR-034-post-deploy-mongo-index-initialization.md)
 35. [Public event reservations](adr/ADR-035-public-event-reservations.md)
+36. [Mongo index collection recovery](adr/ADR-036-mongo-index-collection-recovery.md)
 
 ## Architectural Baseline
 

@@ -261,7 +261,7 @@ Cart possession authorizes only the corresponding permanent-free acquisitions. O
 
 Target visibility policies are Public, RegisteredCustomer, and EntitlementRequired. Authorization applies consistently to content metadata, image lists, original files, and associated endpoints. Generic `IsAuthenticated` checks are insufficient because administrator, API-key, fake, and customer identities have different rights.
 
-Blob authorization follows container purpose. Match, sponsor, and page previews retain anonymous read for current public URLs. Originals/uploads and recovery content remain private. BackOffice receives contributor rights only on required write containers; ServerAPI receives reader rights only on the preview container it lists; the recovery container is operator restricted and isolated in a non-production account where practical. Managed identity is preferred, and connection strings remain secret-configured fallback material.
+Blob authorization follows container purpose. Match, sponsor, and page previews retain anonymous read for current public URLs. Originals/uploads and recovery content remain private. BackOffice receives contributor rights only on required write containers; ServerAPI receives reader rights only on the preview container it lists; the recovery container is operator restricted and isolated in a non-production account where practical. The Mongo migration/restore API-key scope permits full collection recovery data to be written/read through the BackOffice identity; never expose backup URLs or payloads publicly. Managed identity is preferred, and connection strings remain secret-configured fallback material.
 
 ## Short-Link Safety
 

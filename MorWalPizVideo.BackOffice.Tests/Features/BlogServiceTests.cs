@@ -40,7 +40,7 @@ public sealed class BlogServiceTests
 
         Assert.Equal("blog_channel_slug_unique", uniqueIndex.Name);
         Assert.Equal("blogPosts", uniqueIndex.Collection);
-        Assert.Equal(new BsonDocument { { "channelId", 1 }, { "slug", 1 } }, uniqueIndex.Keys);
+        Assert.Equal(new BsonDocument { { "ChannelId", 1 }, { "Slug", 1 } }, uniqueIndex.Keys);
         Assert.True(uniqueIndex.Unique);
 
         Assert.Equal("blog_channel_publishedat_id", listIndex.Name);

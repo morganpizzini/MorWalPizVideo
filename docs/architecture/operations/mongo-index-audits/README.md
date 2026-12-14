@@ -71,6 +71,97 @@ not report the Cosmos account's MongoDB compatibility version, throughput,
 partition key, or duplicate documents. Share the JSON response with secrets and
 host-specific values removed; never share the API key.
 
+## One-collection backup and index migration
+
+The destructive migration is a separate manual operation, not part of
+`initialize`. It is limited to one allowlisted collection per request:
+`blogPosts`, `pages`, `channelNavigations`,
+`backofficeQuickActionPreferences`, `customForms`, `feedback`, or
+`workshopOperations`. It handles all unique indexes in the selected collection
+together (including both workshop-operation unique indexes).
+
+Before calling it:
+
+1. Confirm the collection's shard key in Azure. If index-list metadata reports
+   it, the service validates the manifest index prefix. Otherwise supply
+   `shardKeyFields` from Azure, or explicitly set `confirmUnsharded: true` only
+   after verifying that the collection is unsharded. A target unique index that
+   does not begin with the shard key is rejected before mutation.
+2. Verify `RecoveryContainerName` is configured, private, distinct from content
+   containers, and accessible to the BackOffice identity. The endpoint stores a
+   full compressed BSON copy of the collection and its original index specs
+   there. The API returns a blob name and checksum, never a public URL or
+   document payload.
+3. Understand that no application writers or jobs are paused. The endpoint
+   detects changes between the initial snapshot and a second read, and rejects
+   observed duplicate unique keys, but a write can still race after that check.
+   Concurrent updates may be overwritten and writes during the empty window may
+   fail or be lost. `confirmConcurrentWriteRisk: true` explicitly acknowledges
+   this risk; it does not prevent it.
+4. Retain the backup until post-migration diagnostics and application reads and
+   writes have been verified. Do not reuse a migration ID: an existing backup
+   cannot be overwritten.
+
+The migration stops before mutation for duplicate-key groups, unsupported
+existing index options, nested/array-valued indexed fields, unavailable shard
+key confirmation, collections over 5,000 documents/8 MiB BSON, compressed
+backups over 12 MiB, or an unverified private backup. On an in-flight error it attempts to restore the
+saved documents and original indexes. A failed automatic restore is reported
+with `recoveryRequired: true`; retain its backup and use the explicit restore
+operation only after reviewing the current collection state. The migration
+preserves the existing collection and Cosmos partition settings; it does not
+drop/recreate a collection.
+
+Example request (replace the collection, UUID, and shard confirmation with
+values verified for the target collection):
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -X POST "https://<BACKOFFICE_HOST>/api/mongoindexes/migrate-collection" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <YOUR_API_KEY>" \
+  --data-raw '{
+    "migrationId": "11111111-2222-4333-8444-555555555555",
+    "collection": "pages",
+    "approvalToken": "migrate-approved-indexes",
+    "confirmDataRewrite": true,
+    "confirmConcurrentWriteRisk": true,
+    "shardKeyFields": ["url"],
+    "confirmUnsharded": false
+  }'
+```
+
+If inspection confirmed the collection is unsharded, use an empty
+`shardKeyFields` array and `confirmUnsharded: true`. The service returns
+`already_current` without a backup if all unique indexes already match,
+`blocked_duplicates` with key hashes and counts if duplicate groups exist,
+`completed` with the recovery blob name and checksum on success, or `failed`
+with a recovery-required flag. Process the next collection only after reviewing
+the first result.
+
+To restore the saved documents and original indexes, use the same migration ID
+and collection. Restore is destructive to the collection's current contents and
+requires explicit confirmation:
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -X POST "https://<BACKOFFICE_HOST>/api/mongoindexes/restore-collection" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <YOUR_API_KEY>" \
+  --data-raw '{
+    "migrationId": "11111111-2222-4333-8444-555555555555",
+    "collection": "pages",
+    "approvalToken": "migrate-approved-indexes",
+    "confirmDataRewrite": true
+  }'
+```
+
+Both routes require the `mongoindexes.initialize` scope. That scope is not a
+read-only migration role: existing apply/remove routes retain their prior
+authorization behavior. The recovery container must remain private and backups
+must not be deleted until an operator verifies migration outcome and rollback
+needs.
+
 ## Required evidence per rollout
 
 1. A verified backup or snapshot.

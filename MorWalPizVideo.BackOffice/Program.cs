@@ -739,6 +739,7 @@ else
     builder.Services.AddScoped<IFaqCandidateAiProvider, SemanticKernelFaqCandidateAiProvider>();
     builder.Services.AddScoped<IMongoIndexOperationsService, MongoIndexOperationsService>();
     builder.Services.AddScoped<MongoIndexInitializationService>();
+    builder.Services.AddScoped<MongoIndexCollectionMigrationService>();
 
     // Insight Agent Service (Production)
     builder.Services.AddScoped<IInsightAgentService, InsightAgentService>();

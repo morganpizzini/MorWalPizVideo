@@ -8,7 +8,8 @@ namespace MorWalPizVideo.BackOffice.Controllers;
 [ApiKeyAuth]
 public class MongoIndexesController(
     IMongoIndexOperationsService? operationsService = null,
-    MongoIndexInitializationService? initializationService = null) : ApplicationControllerBase
+    MongoIndexInitializationService? initializationService = null,
+    MongoIndexCollectionMigrationService? migrationService = null) : ApplicationControllerBase
 {
     public sealed class ApplyMongoIndexesRequest
     {
@@ -20,6 +21,25 @@ public class MongoIndexesController(
     {
         public string ApprovalToken { get; set; } = string.Empty;
         public string[]? ApprovedRemovalKeys { get; set; } = [];
+    }
+
+    public sealed class MigrateMongoIndexCollectionRequest
+    {
+        public string MigrationId { get; set; } = string.Empty;
+        public string Collection { get; set; } = string.Empty;
+        public string ApprovalToken { get; set; } = string.Empty;
+        public bool ConfirmDataRewrite { get; set; }
+        public bool ConfirmConcurrentWriteRisk { get; set; }
+        public string[]? ShardKeyFields { get; set; }
+        public bool ConfirmUnsharded { get; set; }
+    }
+
+    public sealed class RestoreMongoIndexCollectionRequest
+    {
+        public string MigrationId { get; set; } = string.Empty;
+        public string Collection { get; set; } = string.Empty;
+        public string ApprovalToken { get; set; } = string.Empty;
+        public bool ConfirmDataRewrite { get; set; }
     }
 
     [HttpGet("audit")]
@@ -95,6 +115,67 @@ public class MongoIndexesController(
         return result.FailedCount == 0 && result.UnverifiedCount == 0
             ? Ok(result)
             : StatusCode(StatusCodes.Status500InternalServerError, result);
+    }
+
+    [HttpPost("migrate-collection")]
+    [RequireApiKeyScope(AuthorizationPermissionKeys.MongoIndexesInitialize)]
+    public async Task<IActionResult> MigrateCollection(
+        [FromBody] MigrateMongoIndexCollectionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (migrationService is null)
+            return OperationsUnavailable();
+
+        try
+        {
+            var result = await migrationService.MigrateAsync(
+                request.Collection,
+                request.MigrationId,
+                request.ApprovalToken,
+                request.ConfirmDataRewrite,
+                request.ConfirmConcurrentWriteRisk,
+                request.ShardKeyFields,
+                request.ConfirmUnsharded,
+                cancellationToken);
+            return result.Status switch
+            {
+                "completed" or "already_current" => Ok(result),
+                "blocked_duplicates" or "aborted_changed_before_rewrite" =>
+                    Conflict(result),
+                _ => StatusCode(StatusCodes.Status500InternalServerError, result)
+            };
+        }
+        catch (MongoIndexCollectionMigrationException exception)
+        {
+            return BadRequest(exception.Message);
+        }
+    }
+
+    [HttpPost("restore-collection")]
+    [RequireApiKeyScope(AuthorizationPermissionKeys.MongoIndexesInitialize)]
+    public async Task<IActionResult> RestoreCollection(
+        [FromBody] RestoreMongoIndexCollectionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (migrationService is null)
+            return OperationsUnavailable();
+
+        try
+        {
+            var result = await migrationService.RestoreAsync(
+                request.MigrationId,
+                request.Collection,
+                request.ApprovalToken,
+                request.ConfirmDataRewrite,
+                cancellationToken);
+            return result.Status == "restored"
+                ? Ok(result)
+                : StatusCode(StatusCodes.Status500InternalServerError, result);
+        }
+        catch (MongoIndexCollectionMigrationException exception)
+        {
+            return BadRequest(exception.Message);
+        }
     }
 
     [HttpPost("remove")]
