@@ -165,7 +165,8 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
             inventory.PartialConsumptionCosts.Select(x => new WorkshopCurrencyTotalContract(x.Currency, x.Total)).ToArray(),
             inventory.MissingComponentPrices,
             SupportsPackageQuantities: true,
-            SupportsProductManagement: true));
+            SupportsProductManagement: true,
+            SupportsUntrackedProductionSupplies: true));
     }
 
     [HttpPost("inventory/products")]
@@ -676,7 +677,11 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
         new(request.RecipeId, request.ProductionDate, request.QuantityProduced, request.Notes, request.IdempotencyKey,
             request.RecipeVersion, request.BulletProductId,
             request.PrimerLotAllocations.Select(x => new WorkshopProductionSelection(x.LotId, x.Quantity)).ToArray(),
-            request.BulletLotAllocations.Select(x => new WorkshopProductionSelection(x.LotId, x.Quantity)).ToArray());
+            request.BulletLotAllocations.Select(x => new WorkshopProductionSelection(x.LotId, x.Quantity)).ToArray())
+        {
+            PrimerUntracked = request.PrimerUntracked,
+            BulletUntracked = request.BulletUntracked
+        };
     private static WorkshopInventoryProductContract ToInventoryProductContract(WorkshopSupplyProduct product) =>
         new(product.Id, SupplyTypeName(product.Type), product.Brand, product.Name, product.Archived, product.Revision);
     private static WorkshopInventoryLotContract ToInventoryLotContract(WorkshopSupplyLot lot) =>

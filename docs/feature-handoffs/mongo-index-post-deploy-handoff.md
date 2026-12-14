@@ -21,8 +21,9 @@ secret, non come variabile GitHub non cifrata.
 
 - [MongoIndexInitializationService](../../MorWalPizVideo.BackOffice/Services/MongoIndexInitializationService.cs)
   tenta apply e audit per ogni voce, continua dopo gli errori e restituisce
-  conteggi e risultati per indice. Provider messages e stack trace non sono
-  esposti; i log includono chiave, fase e tipo di errore.
+  conteggi, risultati per indice e messaggi delle eccezioni interne. Le
+  diagnostiche non includono stack trace; i log riportano messaggi e contesto
+  strutturato.
 - [MongoIndexOperationsService](../../MorWalPizVideo.BackOffice/Services/MongoIndexOperationsService.cs)
   contiene il manifest eseguibile, audit, apply e una distinta allowlist di
   rimozione. L'apply verifica prima gli indici esistenti e può interrompersi
@@ -44,7 +45,11 @@ secret, non come variabile GitHub non cifrata.
   dopo il deploy ZIP e legge la chiave dal GitHub environment secret
   `MONGO_INDEX_INITIALIZATION_API_KEY`. Secret mancante, readiness timeout,
   errore HTTP/rete o indici non verificati producono warning e summary senza
-  fallire la pipeline. La chiamata non segue redirect e ha timeout di cinque
+  fallire la pipeline. Per gli errori il summary include la risposta JSON
+  completa dell'endpoint e, in caso di esito verificato con warning, le voci
+  diagnostiche interessate; gli errori di rete curl sono visibili nei log. Le
+  diagnostiche possono esporre dettagli interni: proteggere l'accesso al
+  summary GitHub. La chiamata non segue redirect e ha timeout di cinque
   minuti. URL, secret e deploy reale non sono verificati dal sorgente.
 - [ADR-034](../architecture/adr/ADR-034-post-deploy-mongo-index-initialization.md)
   definisce la policy attuale e supersede ADR-029 sul momento di inizializzazione.
@@ -80,8 +85,10 @@ secret, non come variabile GitHub non cifrata.
    verifica: gli indici restanti sono di stato sconosciuto.
 3. Restituire JSON con identificativo del tentativo, conteggi verificati,
    falliti e non verificati, e per ogni voce chiave, collezione, nome,
-   azione, fase, stato e codice/messaggio diagnostico sanitizzato. Non
-   restituire dettagli del provider, stack trace, dati o credenziali.
+   azione, fase, stato, codice/messaggio diagnostico e messaggi dell'eccezione
+   e delle eccezioni interne. Non includere stack trace, credenziali o segreti;
+   limitare l'accesso all'endpoint e
+   trattare la diagnostica come informazione operativa sensibile.
    Risposta 200 solo se ogni voce è verificata; 500 con risultati parziali se
    almeno una è fallita o non verificata; errori infrastrutturali senza
    risultato completo devono restare errori espliciti. Registrare errori
@@ -95,11 +102,11 @@ secret, non come variabile GitHub non cifrata.
    l'endpoint una sola volta con la chiave proveniente dal secret GitHub
    dell'ambiente `production`. Rendere il passo non bloccante soltanto per
    questa operazione; non attenuare fallimenti di test, build o deploy.
-   Segnalare chiaramente nel riepilogo e nei log sanitizzati sia gli errori
-   HTTP e i singoli fallimenti sia secret mancante, timeout e errori di rete.
-   Non stampare header, chiave, dettagli grezzi del provider o risposte
-   inattese non sanitizzate. Il successo della pipeline non dimostra che gli
-   indici siano presenti.
+   Segnalare chiaramente nel riepilogo e nei log gli errori HTTP, i singoli
+   fallimenti, il secret mancante, i timeout e gli errori di rete. Il summary
+   include la risposta completa dell'endpoint in caso di errore; non stampare
+   header o chiavi e proteggere l'accesso ai dettagli diagnostici.
+   Il successo della pipeline non dimostra che gli indici siano presenti.
 6. Usare un indirizzo HTTPS BackOffice configurato e verificato per
    l'ambiente; convalidare l'host atteso prima di inviare la chiave e non
    inoltrare credenziali su redirect. Attendere la disponibilità del servizio
@@ -173,7 +180,7 @@ indipendente e la verifica finale di ogni indice.
 | Validation | Controllare scope, stato per ogni voce e configurazione; fallimenti parziali mai mascherati. |
 | Cache | Non applicabile: nessuna modifica ai dati applicativi o tag cache. |
 | Configuration/Secrets | Secret GitHub di environment, URL HTTPS verificato e gestione rotazione; nessuna chiave nel repository. |
-| Logging/Telemetry | Errori strutturati e riepilogo GitHub sanitizzato; niente nuovi feedback indici. |
+| Logging/Telemetry | Errori strutturati e riepilogo GitHub con messaggi diagnostici provider, senza stack trace; niente nuovi feedback indici. |
 | Background Jobs | Hosted service indici eliminato; nessun nuovo job o retry persistente. |
 | Deployment/Operations | Solo dopo deploy ZIP riuscito; errore operazione non blocca il workflow. Deploy esterni a GitHub richiedono chiamata operatore. |
 | Backward Compatibility | Audit/apply/remove conservano richieste e risposte; apply non genera più feedback. Nuovo percorso non richiede modifiche client. |
@@ -194,7 +201,7 @@ riutilizzo della procedura di rimozione.
 | Alto | Errore ignorato dalla pipeline, deploy manuale o chiamata a istanza vecchia possono lasciare indici mancanti. | Warning e riepilogo espliciti, verifica host/versione e audit reale; il verde del workflow non è prova di successo. |
 | Medio | POST lungo può superare timeout di GitHub, proxy o Azure; stato dopo disconnessione incerto. | Timeout esplicito, nessun retry cieco, audit e retry operatore; qualificare durata con provider reale. Non promettere completamento oltre i limiti dell'hosting. |
 | Medio | Chiamate concorrenti o deploy sovrapposti applicano manifest contemporaneamente. | Riutilizzare la gestione dei conflitti e verificare stato finale; evitare lock distribuiti fuori scope. Testare concorrenza. |
-| Medio | Credenziale inviata a host errato o esposta nei log. | URL HTTPS vincolato all'host approvato, nessun redirect con chiave, secret di environment e output sanitizzato. |
+| Medio | Credenziale inviata a host errato o diagnostica interna esposta nel summary. | URL HTTPS vincolato all'host approvato, nessun redirect con chiave, secret di environment e accesso ristretto al summary. |
 | Medio | API key richiede accesso Mongo per autenticazione; database indisponibile impedisce la risposta dettagliata. | Segnalare errore di rete/auth/server separatamente, nessun falso successo; verificare audit dopo ripristino. |
 | Basso | Rimozione del reporter può compromettere altre diagnostiche. | Cercare tutti gli utilizzi, preservare ServerAPI e record storici, test di regressione. |
 
@@ -210,7 +217,7 @@ riutilizzo della procedura di rimozione.
 
 ## Validation Performed And Deferred
 
-- **Passed:** `dotnet test MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~MongoIndexOperationsTests" --verbosity minimal` — 31 passed, 0 failed. The run compiled BackOffice and its test project and covers manifest continuation, apply-failure follow-up audit, audit failure, API-key scope metadata/authorization, partial HTTP results, and explicit mock unavailability.
+- **Passed:** `dotnet test MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore --filter "FullyQualifiedName~MongoIndexOperationsTests" --verbosity minimal` — 31 passed, 0 failed. Verifies that exception and inner-exception messages are returned without stack traces.
 - **Passed:** the workflow's existing deployment selection,
   `dotnet test MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore --no-build --filter "Category=TestGroup:BackOffice|Category=TestGroup:Shared|Category=TestGroup:CrossApi" --verbosity minimal`
   — 626 passed, 2 skipped, 0 failed.

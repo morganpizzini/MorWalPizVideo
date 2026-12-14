@@ -55,6 +55,8 @@ public sealed partial class WorkshopService
                            session.ProductionDate != correction.ProductionDate ||
                            session.QuantityProduced != correction.Quantity ||
                            session.BulletProductId != correction.BulletProductId ||
+                           session.PrimerUntracked != correction.PrimerUntracked ||
+                           session.BulletUntracked != correction.BulletUntracked ||
                            session.Notes != correction.Notes ||
                            !session.PrimerLotAllocations.SequenceEqual(correction.PrimerLotAllocations) ||
                            !session.BulletLotAllocations.SequenceEqual(correction.BulletLotAllocations);
@@ -80,6 +82,8 @@ public sealed partial class WorkshopService
                 pending |= batch.ProducedQuantity != session.QuantityProduced ||
                            batch.ProductionDate != session.ProductionDate ||
                            batch.BulletProductId != session.BulletProductId ||
+                           batch.PrimerUntracked != session.PrimerUntracked ||
+                           batch.BulletUntracked != session.BulletUntracked ||
                            batch.Notes != session.Notes ||
                            !batch.PrimerLotAllocations.SequenceEqual(session.PrimerLotAllocations) ||
                            !batch.BulletLotAllocations.SequenceEqual(session.BulletLotAllocations);
@@ -676,12 +680,12 @@ public sealed partial class WorkshopService
         var existing = await repository.FindOperationAsync(accountId, command.IdempotencyKey, ct);
         if (existing is not null)
         {
-            var expected = PayloadHash(WorkshopOperationType.ProductionRecorded, existing.Deltas,
-                existing.SourceEntityIds, JsonSerializer.Serialize(command), null);
-            if (existing.PayloadHash != expected)
+            var retryPayload = FindProductionPayload(
+                existing, command, WorkshopOperationType.ProductionRecorded);
+            if (retryPayload is null)
                 throw new WorkshopConflictException("Idempotency key was already used for a different operation.");
             await CommitAsync(accountId, command.IdempotencyKey, WorkshopOperationType.ProductionRecorded,
-                existing.EffectiveAt, existing.Deltas, existing.SourceEntityIds, JsonSerializer.Serialize(command), ct,
+                existing.EffectiveAt, existing.Deltas, existing.SourceEntityIds, retryPayload, ct,
                 inventoryFacts: existing.InventoryFacts, productionSnapshot: existing.ProductionSnapshot);
             return await LoadProductionMutationAsync(accountId, existing, sessionId, batchId, true, ct);
         }
@@ -694,12 +698,24 @@ public sealed partial class WorkshopService
             throw new WorkshopConflictException("Recipe changed. Reload before recording production.");
         var snapshot = Snapshot(recipe);
         await ValidateRecipeProductsAsync(accountId, snapshot, ct, requireActive: false);
-        _ = await RequireProductTypeAsync(accountId, recipe.PrimerProductId!, WorkshopSupplyType.Primer, ct);
-        var bulletProduct = await RequireProductTypeAsync(accountId, command.BulletProductId, WorkshopSupplyType.Bullet, ct);
-        var primers = await ResolveProductionLotsAsync(accountId, recipe.PrimerProductId!, command.Quantity,
-            command.PrimerLotAllocations, [], ct);
-        var bullets = await ResolveProductionLotsAsync(accountId, bulletProduct.Id, command.Quantity,
-            command.BulletLotAllocations, [], ct);
+        ValidateProductionTrackingRequest(command);
+        var primerUntracked = command.PrimerUntracked == true;
+        var bulletUntracked = command.BulletUntracked == true;
+        if (!primerUntracked)
+            _ = await RequireProductTypeAsync(accountId, recipe.PrimerProductId!, WorkshopSupplyType.Primer, ct);
+        var bulletProduct = bulletUntracked
+            ? null
+            : await RequireProductTypeAsync(accountId, command.BulletProductId, WorkshopSupplyType.Bullet, ct);
+        if (bulletProduct is not null && !MatchesBulletWeight(bulletProduct.Name, snapshot.BulletWeight))
+            throw new WorkshopValidationException("Select a bullet product whose name matches the recipe bullet weight.");
+        var primers = primerUntracked
+            ? []
+            : await ResolveProductionLotsAsync(accountId, recipe.PrimerProductId!, command.Quantity,
+                command.PrimerLotAllocations, [], ct);
+        var bullets = bulletUntracked
+            ? []
+            : await ResolveProductionLotsAsync(accountId, bulletProduct!.Id, command.Quantity,
+                command.BulletLotAllocations, [], ct);
         var allocations = primers.Concat(bullets).ToArray();
         var deltas = new List<WorkshopDelta> { new(WorkshopAggregateKind.Batch, batchId, StockDelta: command.Quantity) };
         deltas.AddRange(allocations.Select(x => new WorkshopDelta(
@@ -717,7 +733,8 @@ public sealed partial class WorkshopService
                 Id = batchId, AccountId = accountId, RecipeId = recipe.Id, RecipeSnapshot = snapshot,
                 ProductionSessionId = sessionId, ProductionDate = command.ProductionDate,
                 ProducedQuantity = command.Quantity, OnHandQuantity = 0, Notes = Trim(command.Notes),
-                BulletProductId = bulletProduct.Id, PrimerLotAllocations = primers, BulletLotAllocations = bullets,
+                BulletProductId = bulletProduct?.Id ?? "", PrimerLotAllocations = primers, BulletLotAllocations = bullets,
+                PrimerUntracked = primerUntracked, BulletUntracked = bulletUntracked,
                 CreationDateTime = Now()
             };
             await repository.AddAsync(DbCollections.WorkshopAmmoBatches, batch, ct);
@@ -729,8 +746,9 @@ public sealed partial class WorkshopService
             {
                 Id = sessionId, AccountId = accountId, RecipeId = recipe.Id, RecipeSnapshot = snapshot,
                 ProductionDate = command.ProductionDate, QuantityProduced = command.Quantity, Notes = Trim(command.Notes),
-                BatchId = batchId, BulletProductId = bulletProduct.Id, PrimerLotAllocations = primers,
-                BulletLotAllocations = bullets, CreationDateTime = Now()
+                BatchId = batchId, BulletProductId = bulletProduct?.Id ?? "", PrimerLotAllocations = primers,
+                BulletLotAllocations = bullets, PrimerUntracked = primerUntracked,
+                BulletUntracked = bulletUntracked, CreationDateTime = Now()
             };
             await repository.AddAsync(DbCollections.WorkshopProductionSessions, session, ct);
         }
@@ -758,18 +776,21 @@ public sealed partial class WorkshopService
         var existing = await repository.FindOperationAsync(accountId, command.IdempotencyKey, ct);
         if (existing is not null)
         {
-            var expected = PayloadHash(WorkshopOperationType.ProductionEdited, existing.Deltas,
-                existing.SourceEntityIds, JsonSerializer.Serialize(new { edit.ExpectedRevision, command }), null);
-            if (existing.PayloadHash != expected)
+            var retryPayload = FindProductionPayload(
+                existing, command, WorkshopOperationType.ProductionEdited, edit.ExpectedRevision);
+            if (retryPayload is null)
                 throw new WorkshopConflictException("Idempotency key was already used for a different operation.");
             await CommitAsync(accountId, command.IdempotencyKey, WorkshopOperationType.ProductionEdited,
-                existing.EffectiveAt, existing.Deltas, existing.SourceEntityIds,
-                JsonSerializer.Serialize(new { edit.ExpectedRevision, command }), ct,
+                existing.EffectiveAt, existing.Deltas, existing.SourceEntityIds, retryPayload, ct,
                 inventoryFacts: existing.InventoryFacts, productionSnapshot: existing.ProductionSnapshot,
                 productionCorrection: existing.ProductionCorrection);
             return await ApplyEditedProductionRecordAsync(accountId, session, batch, command, existing,
                 edit.ExpectedRevision, true, ct, existing.ProductionSnapshot);
         }
+        if ((session.PrimerUntracked && command.PrimerUntracked is null)
+            || (session.BulletUntracked && command.BulletUntracked is null))
+            throw new WorkshopValidationException(
+                "This production uses untracked supplies. Update the client before editing it.");
         if (session.Revision != edit.ExpectedRevision)
             throw new WorkshopConflictException("Production record changed. Reload before editing.");
         var alreadyConsumed = Math.Max(0, session.QuantityProduced - batch.OnHandQuantity);
@@ -797,19 +818,33 @@ public sealed partial class WorkshopService
             snapshot = Snapshot(recipe);
         }
         await ValidateRecipeProductsAsync(accountId, snapshot, ct, requireActive: false);
+        ValidateProductionTrackingRequest(command);
+        var primerUntracked = command.PrimerUntracked == true;
+        var bulletUntracked = command.BulletUntracked == true;
         var primerProductId = snapshot.PrimerProductId
             ?? throw new WorkshopValidationException("The production recipe has no primer product.");
-        _ = await RequireProductTypeAsync(
-            accountId, primerProductId, WorkshopSupplyType.Primer, ct, requireActive: false);
-        var bulletProduct = await RequireProductTypeAsync(
-            accountId, command.BulletProductId, WorkshopSupplyType.Bullet, ct,
-            requireActive: command.BulletProductId != session.BulletProductId);
+        if (!primerUntracked)
+            _ = await RequireProductTypeAsync(
+                accountId, primerProductId, WorkshopSupplyType.Primer, ct, requireActive: false);
+        var bulletProduct = bulletUntracked
+            ? null
+            : await RequireProductTypeAsync(
+                accountId, command.BulletProductId, WorkshopSupplyType.Bullet, ct,
+                requireActive: command.BulletProductId != session.BulletProductId);
+        if (bulletProduct is not null
+            && command.BulletProductId != session.BulletProductId
+            && !MatchesBulletWeight(bulletProduct.Name, snapshot.BulletWeight))
+            throw new WorkshopValidationException("Select a bullet product whose name matches the recipe bullet weight.");
         if (command.ProductionDate == default) throw new WorkshopValidationException("Production date is required.");
         var priorSelections = session.PrimerLotAllocations.Concat(session.BulletLotAllocations).ToArray();
-        var primers = await ResolveProductionLotsAsync(accountId, primerProductId, command.Quantity,
-            command.PrimerLotAllocations, priorSelections, ct);
-        var bullets = await ResolveProductionLotsAsync(accountId, bulletProduct.Id, command.Quantity,
-            command.BulletLotAllocations, priorSelections, ct);
+        var primers = primerUntracked
+            ? []
+            : await ResolveProductionLotsAsync(accountId, primerProductId, command.Quantity,
+                command.PrimerLotAllocations, session.PrimerLotAllocations, ct);
+        var bullets = bulletUntracked
+            ? []
+            : await ResolveProductionLotsAsync(accountId, bulletProduct!.Id, command.Quantity,
+                command.BulletLotAllocations, session.BulletLotAllocations, ct);
         var replacementAllocations = primers.Concat(bullets).ToArray();
         var deltaByLot = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var allocation in priorSelections)
@@ -830,7 +865,8 @@ public sealed partial class WorkshopService
         var correction = new WorkshopProductionCorrectionFact(
             edit.ExpectedRevision, session.ProductionDate, session.QuantityProduced, session.BulletProductId,
             session.Notes, session.PrimerLotAllocations, session.BulletLotAllocations,
-            command.ProductionDate, command.Quantity, bulletProduct.Id, Trim(command.Notes), primers, bullets);
+            command.ProductionDate, command.Quantity, bulletProduct?.Id ?? "", Trim(command.Notes), primers, bullets,
+            session.PrimerUntracked, session.BulletUntracked, primerUntracked, bulletUntracked);
         var result = await CommitAsync(accountId, command.IdempotencyKey, WorkshopOperationType.ProductionEdited,
             command.ProductionDate, deltas, sourceIds, payload, ct, inventoryFacts: facts,
             productionSnapshot: snapshot, productionCorrection: correction);
@@ -839,7 +875,7 @@ public sealed partial class WorkshopService
         batch = await repository.GetAsync<AmmoBatch>(
             DbCollections.WorkshopAmmoBatches, accountId, session.BatchId, ct) ?? batch;
         return await ApplyEditedProductionRecordAsync(accountId, session, batch, command,
-            result.Operation, edit.ExpectedRevision, result.Idempotent, ct, snapshot, primers, bullets, bulletProduct.Id);
+            result.Operation, edit.ExpectedRevision, result.Idempotent, ct, snapshot, primers, bullets, bulletProduct?.Id ?? "");
     }
 
     private async Task<WorkshopProductionMutationResult> ApplyEditedProductionRecordAsync(
@@ -862,7 +898,10 @@ public sealed partial class WorkshopService
                 ProductionDate = command.ProductionDate, QuantityProduced = command.Quantity,
                 Notes = Trim(command.Notes), RecipeSnapshot = snapshot,
                 BulletProductId = bulletProductId, PrimerLotAllocations = primers,
-                BulletLotAllocations = bullets, Revision = current.Revision + 1
+                BulletLotAllocations = bullets,
+                PrimerUntracked = operation.ProductionCorrection?.PrimerUntracked ?? command.PrimerUntracked ?? current.PrimerUntracked,
+                BulletUntracked = operation.ProductionCorrection?.BulletUntracked ?? command.BulletUntracked ?? current.BulletUntracked,
+                Revision = current.Revision + 1
             };
             if (!await repository.ReplaceAsync(DbCollections.WorkshopProductionSessions, updated,
                     accountId, expectedRevision, ct))
@@ -872,14 +911,20 @@ public sealed partial class WorkshopService
         var currentBatch = await repository.GetAsync<AmmoBatch>(DbCollections.WorkshopAmmoBatches, accountId, batch.Id, ct) ?? batch;
         if (current.Revision == expectedRevision + 1 &&
             (currentBatch.ProducedQuantity != command.Quantity || currentBatch.ProductionDate != command.ProductionDate ||
-             currentBatch.Notes != Trim(command.Notes) || currentBatch.BulletProductId != command.BulletProductId))
+             currentBatch.Notes != Trim(command.Notes) || currentBatch.BulletProductId != current.BulletProductId ||
+             currentBatch.PrimerUntracked != current.PrimerUntracked ||
+             currentBatch.BulletUntracked != current.BulletUntracked ||
+             !currentBatch.PrimerLotAllocations.SequenceEqual(current.PrimerLotAllocations) ||
+             !currentBatch.BulletLotAllocations.SequenceEqual(current.BulletLotAllocations)))
         {
             var updatedBatch = currentBatch with
             {
                 RecipeSnapshot = current.RecipeSnapshot, ProductionDate = command.ProductionDate,
                 ProducedQuantity = command.Quantity, Notes = Trim(command.Notes),
                 BulletProductId = current.BulletProductId, PrimerLotAllocations = current.PrimerLotAllocations,
-                BulletLotAllocations = current.BulletLotAllocations, Revision = currentBatch.Revision + 1
+                BulletLotAllocations = current.BulletLotAllocations,
+                PrimerUntracked = current.PrimerUntracked, BulletUntracked = current.BulletUntracked,
+                Revision = currentBatch.Revision + 1
             };
             if (!await repository.ReplaceAsync(DbCollections.WorkshopAmmoBatches, updatedBatch,
                     accountId, currentBatch.Revision, ct))
@@ -900,6 +945,71 @@ public sealed partial class WorkshopService
             DbCollections.WorkshopAmmoBatches, accountId, batchId, ct)
             ?? throw new WorkshopConflictException("Production batch could not be recovered.");
         return new(operation, session, batch, idempotent);
+    }
+
+    private static string? FindProductionPayload(
+        WorkshopOperation existing,
+        WorkshopProductionCommand command,
+        WorkshopOperationType expectedType,
+        long? expectedRevision = null)
+    {
+        var candidates = new List<WorkshopProductionCommand> { command };
+        if (command.PrimerUntracked != true && command.BulletUntracked != true)
+        {
+            candidates.Add(command with { PrimerUntracked = false, BulletUntracked = false });
+            candidates.Add(command with { PrimerUntracked = null, BulletUntracked = null });
+        }
+
+        foreach (var candidate in candidates.Distinct())
+        {
+            var payload = expectedRevision.HasValue
+                ? JsonSerializer.Serialize(new { ExpectedRevision = expectedRevision.Value, command = candidate })
+                : JsonSerializer.Serialize(candidate);
+            if (existing.OperationType == expectedType
+                && existing.PayloadHash == PayloadHash(
+                    expectedType, existing.Deltas, existing.SourceEntityIds, payload, null))
+                return payload;
+        }
+
+        return null;
+    }
+
+    private static void ValidateProductionTrackingRequest(WorkshopProductionCommand command)
+    {
+        if (command.PrimerUntracked == true && command.PrimerLotAllocations?.Count > 0)
+            throw new WorkshopValidationException("Untracked primers cannot include inventory lot allocations.");
+        if (command.BulletUntracked == true)
+        {
+            if (!string.IsNullOrWhiteSpace(command.BulletProductId))
+                throw new WorkshopValidationException("An untracked bullet cannot reference an inventory product.");
+            if (command.BulletLotAllocations?.Count > 0)
+                throw new WorkshopValidationException("Untracked bullets cannot include inventory lot allocations.");
+        }
+        else if (string.IsNullOrWhiteSpace(command.BulletProductId))
+        {
+            throw new WorkshopValidationException("Select a bullet product or mark bullets as untracked.");
+        }
+    }
+
+    private static bool MatchesBulletWeight(string name, decimal? recipeWeight)
+    {
+        if (!recipeWeight.HasValue) return true;
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var value = name.Trim();
+        if (value.Length == 0 || value[0] is '.' or ',' || value[^1] is '.' or ',')
+            return false;
+
+        var separatorCount = 0;
+        foreach (var character in value)
+        {
+            if (character is >= '0' and <= '9') continue;
+            if (character is '.' or ',' && ++separatorCount == 1) continue;
+            return false;
+        }
+
+        return decimal.TryParse(
+                value.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var weight)
+            && weight == recipeWeight.Value;
     }
 
     private async Task<IReadOnlyList<WorkshopLotAllocation>> ResolveProductionLotsAsync(

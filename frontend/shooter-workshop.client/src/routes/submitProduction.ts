@@ -29,6 +29,14 @@ const text = (form: FormData, key: string): string => {
   return typeof value === "string" ? value.trim() : "";
 };
 
+function optionalBoolean(form: FormData, key: string): boolean | undefined | null {
+  const value = form.get(key);
+  if (value === null) return undefined;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return null;
+}
+
 function isWorkshopAllocation(value: unknown): value is WorkshopProductionLotAllocation {
   return typeof value === "object"
     && value !== null
@@ -70,6 +78,8 @@ export async function submitProduction(form: FormData): Promise<ProductionAction
   const productionDate = text(form, "productionDate");
   const quantityProduced = Number(text(form, "quantityProduced"));
   const bulletProductId = text(form, "bulletProductId");
+  const primerUntrackedInput = optionalBoolean(form, "primerUntracked");
+  const bulletUntrackedInput = optionalBoolean(form, "bulletUntracked");
   const primerLotAllocations = allocations(form, "primerLotAllocations");
   const bulletLotAllocations = allocations(form, "bulletLotAllocations");
   const notes = text(form, "notes");
@@ -84,7 +94,8 @@ export async function submitProduction(form: FormData): Promise<ProductionAction
     || !productionDate
     || !Number.isSafeInteger(quantityProduced)
     || quantityProduced < 1
-    || !bulletProductId
+    || primerUntrackedInput === null
+    || bulletUntrackedInput === null
     || !primerLotAllocations
     || !bulletLotAllocations
   ) {
@@ -149,6 +160,22 @@ export async function submitProduction(form: FormData): Promise<ProductionAction
     }
   }
 
+  if ((session?.primerUntracked && primerUntrackedInput === undefined)
+    || (session?.bulletUntracked && bulletUntrackedInput === undefined)) {
+    return failed(intent, idempotencyKey, "Update the client before editing production with untracked supplies.");
+  }
+  const primerUntracked = primerUntrackedInput ?? session?.primerUntracked ?? false;
+  const bulletUntracked = bulletUntrackedInput ?? session?.bulletUntracked ?? false;
+  if (!bulletUntracked && !bulletProductId) {
+    return failed(intent, idempotencyKey, "Select a bullet product or mark bullets as untracked.");
+  }
+  if (bulletUntracked && (bulletProductId || bulletLotAllocations.length > 0)) {
+    return failed(intent, idempotencyKey, "Untracked bullets cannot include an inventory product or lots.");
+  }
+  if (primerUntracked && primerLotAllocations.length > 0) {
+    return failed(intent, idempotencyKey, "Untracked primers cannot include inventory lots.");
+  }
+
   const recipe = session?.recipeSnapshot;
   const primerProductId = recipe?.primerProductId
     ?? text(form, "primerProductId");
@@ -166,37 +193,52 @@ export async function submitProduction(form: FormData): Promise<ProductionAction
   const powderProduct = inventory.products.find(
     (product) => product.id === powderProductId && product.type === "Powder",
   );
-  const bulletProduct = inventory.products.find(
-    (product) => product.id === bulletProductId && product.type === "Bullet",
-  );
+  const bulletProduct = bulletUntracked
+    ? undefined
+    : inventory.products.find(
+        (product) => product.id === bulletProductId && product.type === "Bullet",
+      );
   if (
     !primerProduct
     || !powderProduct
-    || !bulletProduct
-    || (intent === "produce" && (primerProduct.archived || powderProduct.archived || bulletProduct.archived))
-    || (intent === "update-production" && bulletProduct.archived && bulletProductId !== session?.bulletProductId)
+    || (!bulletUntracked && !bulletProduct)
+    || (intent === "produce" && (
+      powderProduct.archived
+      || (!primerUntracked && primerProduct.archived)
+      || (!bulletUntracked && bulletProduct?.archived)
+    ))
+    || (intent === "update-production"
+      && bulletProduct?.archived
+      && bulletProductId !== session?.bulletProductId)
   ) {
     return failed(intent, idempotencyKey, "Select active products for this production.");
   }
+  if ((primerUntracked || bulletUntracked)
+    && inventory.supportsUntrackedProductionSupplies !== true) {
+    return failed(intent, idempotencyKey, "Untracked supplies require an updated Workshop server.");
+  }
 
-  if (
-    !isValidOldestLotAllocation(
-      inventory,
-      primerProductId,
-      quantityProduced,
-      primerLotAllocations,
-      session,
-      "primer",
-    )
-    || !isValidOldestLotAllocation(
-      inventory,
-      bulletProductId,
-      quantityProduced,
-      bulletLotAllocations,
-      session,
-      "bullet",
-    )
-  ) {
+  const primerAllocationValid = primerUntracked
+    ? primerLotAllocations.length === 0
+    : isValidOldestLotAllocation(
+        inventory,
+        primerProductId,
+        quantityProduced,
+        primerLotAllocations,
+        session,
+        "primer",
+      );
+  const bulletAllocationValid = bulletUntracked
+    ? bulletLotAllocations.length === 0
+    : isValidOldestLotAllocation(
+        inventory,
+        bulletProductId,
+        quantityProduced,
+        bulletLotAllocations,
+        session,
+        "bullet",
+      );
+  if (!primerAllocationValid || !bulletAllocationValid) {
     return failed(
       intent,
       idempotencyKey,
@@ -210,6 +252,8 @@ export async function submitProduction(form: FormData): Promise<ProductionAction
     productionDate,
     quantityProduced,
     bulletProductId,
+    primerUntracked,
+    bulletUntracked,
     primerLotAllocations,
     bulletLotAllocations,
     notes: notes || null,

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { WorkshopInventory } from "@morwalpizvideo/models";
-import { allocateOldestLots, isValidOldestLotAllocation } from "./productionAllocations";
+import {
+  allocateOldestLots,
+  isValidOldestLotAllocation,
+  matchesRecipeBulletWeight,
+} from "./productionAllocations";
 
 const inventory: WorkshopInventory = {
   products: [],
@@ -17,6 +21,13 @@ const inventory: WorkshopInventory = {
 };
 
 describe("production lot allocation", () => {
+  it("matches complete numeric product names to recipe weight without guessing from descriptions", () => {
+    expect(matchesRecipeBulletWeight(" 124,0 ", 124)).toBe(true);
+    expect(matchesRecipeBulletWeight("124.5", 124.5)).toBe(true);
+    expect(matchesRecipeBulletWeight("9mm 124gr", 124)).toBe(false);
+    expect(matchesRecipeBulletWeight("124", undefined)).toBe(true);
+  });
+
   it("allocates oldest available lots first and splits across lots", () => {
     expect(allocateOldestLots(inventory, "bullet", 40)).toEqual([
       { lotId: "lot-old", quantity: 30 },

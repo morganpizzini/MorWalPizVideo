@@ -8,7 +8,12 @@ import type {
 import type { FetcherWithComponents } from "react-router";
 import { formatDate, formatNumber, localDateInputValue } from "../i18n-formatters";
 import { useI18n } from "../i18n";
-import { allocateOldestLots, getAllocatableLots, isValidOldestLotAllocation } from "./productionAllocations";
+import {
+  allocateOldestLots,
+  getAllocatableLots,
+  isValidOldestLotAllocation,
+  matchesRecipeBulletWeight,
+} from "./productionAllocations";
 import type { ProductionActionResult } from "./submitProduction";
 
 type ProductionFetcher = FetcherWithComponents<ProductionActionResult>;
@@ -120,6 +125,8 @@ export default function ProductionForm({
   );
   const [notes, setNotes] = useState(session?.notes ?? "");
   const [bulletProductId, setBulletProductId] = useState(session?.bulletProductId ?? "");
+  const [primerUntracked, setPrimerUntracked] = useState(session?.primerUntracked ?? false);
+  const [bulletUntracked, setBulletUntracked] = useState(session?.bulletUntracked ?? false);
   const [primerLotAllocations, setPrimerLotAllocations] = useState(
     session?.primerLotAllocations ?? [],
   );
@@ -130,6 +137,9 @@ export default function ProductionForm({
   const lastResult = useRef<ProductionActionResult | undefined>(fetcher.data);
 
   const selectedRecipe = recipes.find((recipe) => recipe.id === recipeId) ?? fixedRecipe;
+  const recipeBulletWeight = session
+    ? session.recipeSnapshot.bulletWeight
+    : selectedRecipe?.bulletWeight;
   const primerProductId = session?.recipeSnapshot.primerProductId ?? selectedRecipe?.primerProductId ?? "";
   const powderProductId = session?.recipeSnapshot.powderProductId ?? selectedRecipe?.powderProductId ?? "";
   const recipeHasSupplyReferences = Boolean(
@@ -147,39 +157,51 @@ export default function ProductionForm({
   const primerPrevious = session?.primerLotAllocations ?? [];
   const bulletPrevious = session?.bulletLotAllocations ?? [];
   const bulletProducts = inventory.products.filter(
-    (product) => product.type === "Bullet" && !product.archived,
+    (product) => product.type === "Bullet"
+      && !product.archived
+      && matchesRecipeBulletWeight(product.name, recipeBulletWeight),
   );
   const priorBulletProduct = session
     ? inventory.products.find((product) => product.id === session.bulletProductId && product.type === "Bullet")
     : undefined;
-  const availableBulletProducts = priorBulletProduct && priorBulletProduct.archived
+  const availableBulletProducts = priorBulletProduct
+    && !bulletProducts.some((product) => product.id === priorBulletProduct.id)
     ? [...bulletProducts, priorBulletProduct]
     : bulletProducts;
+  const priorBulletIsException = Boolean(
+    priorBulletProduct && !bulletProducts.some((product) => product.id === priorBulletProduct.id),
+  );
   const requiredQuantity = Number.isSafeInteger(quantity) && quantity > 0 ? quantity : 0;
   const validAllocations = requiredQuantity > 0
-    && isValidOldestLotAllocation(
-      inventory,
-      primerProductId,
-      requiredQuantity,
-      primerLotAllocations,
-      session,
-      "primer",
-    )
-    && isValidOldestLotAllocation(
-      inventory,
-      bulletProductId,
-      requiredQuantity,
-      bulletLotAllocations,
-      session,
-      "bullet",
-    );
+    && (primerUntracked
+      ? primerLotAllocations.length === 0
+      : isValidOldestLotAllocation(
+          inventory,
+          primerProductId,
+          requiredQuantity,
+          primerLotAllocations,
+          session,
+          "primer",
+        ))
+    && (bulletUntracked
+      ? bulletLotAllocations.length === 0
+      : isValidOldestLotAllocation(
+          inventory,
+          bulletProductId,
+          requiredQuantity,
+          bulletLotAllocations,
+          session,
+          "bullet",
+        ));
   const referencesReady = Boolean(
     primerProduct
     && powderProduct
     && (editing || (!primerProduct.archived && !powderProduct.archived)),
   );
   const canSubmit = referencesReady
-    && Boolean(bulletProductId)
+    && (bulletUntracked || Boolean(bulletProductId))
+    && (!primerUntracked || inventory.supportsUntrackedProductionSupplies === true)
+    && (!bulletUntracked || inventory.supportsUntrackedProductionSupplies === true)
     && validAllocations
     && requiredQuantity >= minimumQuantityForRecord
     && fetcher.state === "idle";
@@ -202,6 +224,8 @@ export default function ProductionForm({
         setProductionDate(localDateInputValue());
         setNotes("");
         setBulletProductId("");
+        setPrimerUntracked(false);
+        setBulletUntracked(false);
         setPrimerLotAllocations([]);
         setBulletLotAllocations([]);
       }
@@ -213,31 +237,35 @@ export default function ProductionForm({
   const changeRecipe = (nextRecipeId: string) => {
     const nextRecipe = recipes.find((recipe) => recipe.id === nextRecipeId);
     setRecipeId(nextRecipeId);
-    setPrimerLotAllocations(allocationsFor(
-      inventory,
-      nextRecipe?.primerProductId ?? "",
-      requiredQuantity,
-      [],
-    ));
-    setBulletLotAllocations(allocationsFor(inventory, bulletProductId, requiredQuantity, []));
+    if (!primerUntracked) {
+      setPrimerLotAllocations(allocationsFor(
+        inventory,
+        nextRecipe?.primerProductId ?? "",
+        requiredQuantity,
+        [],
+      ));
+    }
+    const currentBullet = inventory.products.find((product) => product.id === bulletProductId);
+    if (currentBullet && !matchesRecipeBulletWeight(currentBullet.name, nextRecipe?.bulletWeight)) {
+      setBulletProductId("");
+      if (!bulletUntracked) {
+        setBulletLotAllocations([]);
+      }
+    } else if (!bulletUntracked) {
+      setBulletLotAllocations(allocationsFor(inventory, bulletProductId, requiredQuantity, []));
+    }
   };
 
   const changeQuantity = (value: string) => {
     const nextQuantity = Number(value);
     setQuantityText(value);
     const validNextQuantity = Number.isSafeInteger(nextQuantity) && nextQuantity > 0 ? nextQuantity : 0;
-    setPrimerLotAllocations(allocationsFor(
-      inventory,
-      primerProductId,
-      validNextQuantity,
-      primerPrevious,
-    ));
-    setBulletLotAllocations(allocationsFor(
-      inventory,
-      bulletProductId,
-      validNextQuantity,
-      bulletPrevious,
-    ));
+    setPrimerLotAllocations(primerUntracked
+      ? []
+      : allocationsFor(inventory, primerProductId, validNextQuantity, primerPrevious));
+    setBulletLotAllocations(bulletUntracked
+      ? []
+      : allocationsFor(inventory, bulletProductId, validNextQuantity, bulletPrevious));
   };
 
   const changeBulletProduct = (nextProductId: string) => {
@@ -245,6 +273,28 @@ export default function ProductionForm({
     setBulletLotAllocations(allocationsFor(
       inventory,
       nextProductId,
+      requiredQuantity,
+      bulletPrevious,
+    ));
+  };
+
+  const changePrimerTracking = (untracked: boolean) => {
+    setPrimerUntracked(untracked);
+    setPrimerLotAllocations(untracked
+      ? []
+      : allocationsFor(inventory, primerProductId, requiredQuantity, primerPrevious));
+  };
+
+  const changeBulletTracking = (untracked: boolean) => {
+    setBulletUntracked(untracked);
+    if (untracked) {
+      setBulletProductId("");
+      setBulletLotAllocations([]);
+      return;
+    }
+    setBulletLotAllocations(allocationsFor(
+      inventory,
+      bulletProductId,
       requiredQuantity,
       bulletPrevious,
     ));
@@ -273,6 +323,8 @@ export default function ProductionForm({
       <input type="hidden" name="powderProductId" value={powderProductId} />
       <input type="hidden" name="primerLotAllocations" value={JSON.stringify(primerLotAllocations)} />
       <input type="hidden" name="bulletLotAllocations" value={JSON.stringify(bulletLotAllocations)} />
+      <input type="hidden" name="primerUntracked" value={String(primerUntracked)} />
+      <input type="hidden" name="bulletUntracked" value={String(bulletUntracked)} />
       <h2>{t(editing ? "Edit production record" : "Record production")}</h2>
       {!editing && !fixedRecipe && (
         <label>
@@ -328,20 +380,74 @@ export default function ProductionForm({
             onChange={(event) => setProductionDate(event.target.value)}
           />
         </label>
+        {bulletUntracked && <input type="hidden" name="bulletProductId" value="" />}
         <label>
           {t("Bullet product")}
           <select
             name="bulletProductId"
-            required
+            required={!bulletUntracked}
+            disabled={bulletUntracked}
             value={bulletProductId}
             onChange={(event) => changeBulletProduct(event.target.value)}
           >
             <option value="">{t("Select bullet product")}</option>
             {availableBulletProducts.map((product) => (
-              <option value={product.id} key={product.id}>{product.name}{product.brand ? ` · ${product.brand}` : ""}</option>
+              <option value={product.id} key={product.id}>
+                {product.name}
+                {product.brand ? ` · ${product.brand}` : ""}
+                {priorBulletIsException && product.id === priorBulletProduct?.id
+                  ? ` · ${t("Previously recorded")}`
+                  : ""}
+              </option>
             ))}
           </select>
         </label>
+        {recipeId && (recipeBulletWeight === null || recipeBulletWeight === undefined) && (
+          <p className="status-note" role="status">
+            {t("This recipe has no bullet weight; all active bullet products are listed.")}
+          </p>
+        )}
+        {inventory.supportsUntrackedProductionSupplies && (
+          <>
+            <label>
+              <input
+                type="checkbox"
+                checked={primerUntracked}
+                onChange={(event) => changePrimerTracking(event.target.checked)}
+              />
+              {" "}
+              {t("Primers are not in inventory")}
+            </label>
+            {primerUntracked && (
+              <p className="status-note" role="status">
+                {t("No primer stock or cost will be recorded for this production.")}
+              </p>
+            )}
+            <label>
+              <input
+                type="checkbox"
+                checked={bulletUntracked}
+                onChange={(event) => changeBulletTracking(event.target.checked)}
+              />
+              {" "}
+              {t("Bullets are not in inventory")}
+            </label>
+            {bulletUntracked && (
+              <p className="status-note" role="status">
+                {t("No bullet stock or cost will be recorded for this production.")}
+              </p>
+            )}
+          </>
+        )}
+        {recipeBulletWeight !== null && recipeBulletWeight !== undefined
+          && availableBulletProducts.length === 0
+          && !bulletUntracked && (
+            <p className="status-note" role="status">
+              {t("No inventory bullet name matches this recipe weight.")}
+              {" "}
+              <a href="/inventory">{t("Add or update a bullet product")}</a>
+            </p>
+          )}
         <label>
           {t("Notes")}
           <textarea name="notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
@@ -349,22 +455,26 @@ export default function ProductionForm({
       </div>
       {referencesReady && (
         <div className="production-allocation-grid">
-          <LotAllocationSummary
-            inventory={inventory}
-            productId={primerProductId}
-            quantity={requiredQuantity}
-            previous={primerPrevious}
-            allocations={primerLotAllocations}
-            label="Primer lot allocations"
-          />
-          <LotAllocationSummary
-            inventory={inventory}
-            productId={bulletProductId}
-            quantity={requiredQuantity}
-            previous={bulletPrevious}
-            allocations={bulletLotAllocations}
-            label="Bullet lot allocations"
-          />
+          {!primerUntracked && (
+            <LotAllocationSummary
+              inventory={inventory}
+              productId={primerProductId}
+              quantity={requiredQuantity}
+              previous={primerPrevious}
+              allocations={primerLotAllocations}
+              label="Primer lot allocations"
+            />
+          )}
+          {!bulletUntracked && (
+            <LotAllocationSummary
+              inventory={inventory}
+              productId={bulletProductId}
+              quantity={requiredQuantity}
+              previous={bulletPrevious}
+              allocations={bulletLotAllocations}
+              label="Bullet lot allocations"
+            />
+          )}
         </div>
       )}
       {editing && minimumQuantityForRecord > 1 && (

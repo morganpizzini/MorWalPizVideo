@@ -12,7 +12,8 @@ public sealed record MongoIndexInitializationItem(
     string? Phase,
     string? ErrorCode,
     string? Message,
-    string? WarningCode);
+    string? WarningCode,
+    string? Diagnostic);
 
 public sealed record MongoIndexInitializationResult(
     string AttemptId,
@@ -59,9 +60,10 @@ public sealed class MongoIndexInitializationService(
                     if (applyFailure is not null)
                     {
                         logger.LogWarning(
-                            "Mongo index {IndexKey} was verified after apply reported {FailureType}",
+                            "Mongo index {IndexKey} was verified after apply reported {FailureType}: {FailureDetails}",
                             entry.Key,
-                            applyFailure.GetType().Name);
+                            applyFailure.GetType().Name,
+                            FormatDiagnostic(applyFailure));
                     }
 
                     items.Add(new MongoIndexInitializationItem(
@@ -73,7 +75,8 @@ public sealed class MongoIndexInitializationService(
                         null,
                         null,
                         null,
-                        applyFailure is null ? null : "apply_failed_but_verified"));
+                        applyFailure is null ? null : "apply_failed_but_verified",
+                        applyFailure is null ? null : FormatDiagnostic(applyFailure)));
                     continue;
                 }
 
@@ -86,10 +89,11 @@ public sealed class MongoIndexInitializationService(
                 var message = "Expected index definition was not found after the apply attempt.";
 
                 logger.LogError(
-                    "Mongo index {IndexKey} was not verified after initialization; failure phase {FailurePhase}, apply failure type {FailureType}",
+                    "Mongo index {IndexKey} was not verified after initialization; failure phase {FailurePhase}, apply failure type {FailureType}: {FailureDetails}",
                     entry.Key,
                     phase,
-                    applyFailure?.GetType().Name);
+                    applyFailure?.GetType().Name,
+                    applyFailure is null ? null : FormatDiagnostic(applyFailure));
                 items.Add(new MongoIndexInitializationItem(
                     entry.Key,
                     entry.Collection,
@@ -99,7 +103,8 @@ public sealed class MongoIndexInitializationService(
                     phase,
                     errorCode,
                     message,
-                    null));
+                    null,
+                    applyFailure is null ? null : FormatDiagnostic(applyFailure)));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -111,11 +116,16 @@ public sealed class MongoIndexInitializationService(
                     ? operationFailure.Phase
                     : "audit";
                 logger.LogError(
-                    "Could not audit Mongo index {IndexKey} after initialization; failure phase {FailurePhase}, audit failure type {FailureType}, apply failure type {ApplyFailureType}",
+                    "Could not audit Mongo index {IndexKey} after initialization; failure phase {FailurePhase}, audit failure type {FailureType}: {FailureDetails}, apply failure type {ApplyFailureType}: {ApplyFailureDetails}",
                     entry.Key,
                     phase,
                     auditFailure.GetType().Name,
-                    applyFailure?.GetType().Name);
+                    FormatDiagnostic(auditFailure),
+                    applyFailure?.GetType().Name,
+                    applyFailure is null ? null : FormatDiagnostic(applyFailure));
+                var diagnostic = applyFailure is null
+                    ? FormatDiagnostic(auditFailure)
+                    : $"Apply failure:{Environment.NewLine}{FormatDiagnostic(applyFailure)}{Environment.NewLine}{Environment.NewLine}Audit failure:{Environment.NewLine}{FormatDiagnostic(auditFailure)}";
                 items.Add(new MongoIndexInitializationItem(
                     entry.Key,
                     entry.Collection,
@@ -125,7 +135,8 @@ public sealed class MongoIndexInitializationService(
                     phase,
                     GetSafeErrorCode(auditFailure),
                     "Could not verify the expected index definition.",
-                    null));
+                    null,
+                    diagnostic));
             }
         }
 
@@ -142,5 +153,16 @@ public sealed class MongoIndexInitializationService(
         var mongoException = MongoDiagnosticExceptionInfo.Find(exception);
         var code = mongoException is null ? null : MongoDiagnosticExceptionInfo.GetErrorCode(mongoException);
         return code.HasValue ? $"mongo_error_{code.Value}" : "mongo_operation_failed";
+    }
+
+    private static string FormatDiagnostic(Exception exception)
+    {
+        var messages = new List<string>();
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            messages.Add($"{current.GetType().Name}: {current.Message}");
+        }
+
+        return string.Join(Environment.NewLine, messages);
     }
 }

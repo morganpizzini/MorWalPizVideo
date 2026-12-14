@@ -210,7 +210,9 @@ public class RecordWorkshopProductionRequest
     [Range(1, long.MaxValue)] public long RecipeVersion { get; init; }
     public DateTime ProductionDate { get; init; }
     [Range(1, long.MaxValue)] public long QuantityProduced { get; init; }
-    [Required, StringLength(80)] public string BulletProductId { get; init; } = string.Empty;
+    [StringLength(80)] public string BulletProductId { get; init; } = string.Empty;
+    public bool? PrimerUntracked { get; init; }
+    public bool? BulletUntracked { get; init; }
     public IReadOnlyList<WorkshopLotAllocationRequest> PrimerLotAllocations { get; init; } = [];
     public IReadOnlyList<WorkshopLotAllocationRequest> BulletLotAllocations { get; init; } = [];
     [StringLength(4000)] public string? Notes { get; init; }
@@ -325,7 +327,8 @@ public sealed record WorkshopInventoryContract(
     IReadOnlyList<WorkshopCurrencyTotalContract> PartialConsumptionCosts,
     IReadOnlyList<string> MissingComponentPrices,
     bool SupportsPackageQuantities = false,
-    bool SupportsProductManagement = false);
+    bool SupportsProductManagement = false,
+    bool SupportsUntrackedProductionSupplies = false);
 
 public sealed record WorkshopOperationMutationContract(
     string Id, WorkshopOperationType OperationType, DateTime EffectiveAt, DateTime RecordedAt,

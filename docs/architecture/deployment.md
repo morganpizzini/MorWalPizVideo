@@ -71,9 +71,15 @@ for an API key with the `mongoindexes.initialize` scope. Redirects are not
 followed. Missing secret, readiness timeout, HTTP/network error, or
 unverified indexes generate a workflow warning and summary but do not fail the
 pipeline; test, build, and deployment failures still block it. A green deploy
-does not prove indexes were created: review the step summary and use the
-authenticated audit endpoint after any warning. Calls outside this GitHub
-workflow require operator action.
+does not prove indexes were created: on initialization errors, the step
+summary includes the complete endpoint response, including provider exception
+messages and inner exception messages, to support diagnosis; it omits stack
+traces. The detailed response is
+restricted to the authenticated initialization call but may expose internal
+implementation details; treat the workflow summary accordingly. Use the
+authenticated audit endpoint after any warning. Warnings from apply attempts
+that are subsequently verified are also included in the summary. Calls outside
+this GitHub workflow require operator action.
 
 Shooting Range is an active exception: its workflow deploys the commit-SHA image after the mock and disposable SQL Server gates pass. Shooter Workshop's image deployment is also enabled in source, despite its workflow's stale image-only comment. Shooter Booking follows that active deployment pattern after nonempty client tests and a checked build. FreezerAnalysis image deployment remains skipped while image-only staging is prepared. Resuming any disabled deployment path requires verifying runtime configuration, health/readiness, and rollback. No image cleanup is performed by these workflows. The shop workflow follows image-only staging, but this does not lift its product or runtime hold.
 

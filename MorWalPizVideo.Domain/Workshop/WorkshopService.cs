@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Globalization;
 using MongoDB.Bson;
 using MorWalPizVideo.Models.Constraints;
@@ -47,7 +48,14 @@ public sealed record WorkshopRecipeJournalCommand(
 public sealed record WorkshopProductionCommand(string RecipeId, DateTime ProductionDate, long Quantity, string? Notes,
     string IdempotencyKey, long RecipeVersion = 0, string BulletProductId = "",
     IReadOnlyList<WorkshopProductionSelection>? PrimerLotAllocations = null,
-    IReadOnlyList<WorkshopProductionSelection>? BulletLotAllocations = null);
+    IReadOnlyList<WorkshopProductionSelection>? BulletLotAllocations = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PrimerUntracked { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? BulletUntracked { get; init; }
+}
 public sealed record WorkshopAllocationCommand(string BatchId, string FirearmId, long Quantity, string? Notes, string IdempotencyKey);
 public sealed record WorkshopReleaseCommand(string AllocationId, long Quantity, long ExpectedRevision, string IdempotencyKey);
 public sealed record WorkshopReallocateCommand(string SourceAllocationId, string DestinationFirearmId,

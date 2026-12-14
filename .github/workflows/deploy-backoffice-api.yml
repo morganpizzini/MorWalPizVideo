@@ -188,7 +188,7 @@ jobs:
             --silent --output "$response_file" --write-out '%{http_code}' \
             --request POST --proto '=https' --connect-timeout 10 --max-time 300 --max-redirs 0 \
             --header @- \
-            "$api_url/api/mongoindexes/initialize" 2>/dev/null)" || curl_status=$?
+            "$api_url/api/mongoindexes/initialize")" || curl_status=$?
           curl_status="${curl_status:-0}"
 
           if [ "$curl_status" = "0" ] && [ "$http_status" = "200" ] &&
@@ -201,18 +201,40 @@ jobs:
               echo "## MongoDB index initialization"
               echo
               echo "Initialization completed successfully: ${verified_count} indexes verified."
+              if jq -e 'any(.items[]; .warningCode != null or .diagnostic != null)' "$response_file" >/dev/null 2>&1; then
+                echo
+                echo "### Apply warnings"
+                echo
+                echo '```json'
+                jq '[.items[] | select(.warningCode != null or .diagnostic != null)]' "$response_file"
+                echo '```'
+              fi
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          echo "::warning::MongoDB index initialization did not complete successfully (HTTP ${http_status:-000}, curl exit ${curl_status}). The deployment pipeline will continue."
+          echo "::warning::MongoDB index initialization did not complete successfully (HTTP ${http_status:-000}, curl exit ${curl_status}). The deployment pipeline will continue; see the job summary for the response details."
           {
             echo "## MongoDB index initialization"
+            echo
+            echo "- HTTP status: ${http_status:-000}"
+            echo "- curl exit: ${curl_status}"
             echo
             if jq -e '.items | type == "array"' "$response_file" >/dev/null 2>&1; then
               jq -r '.items[] | select(.status != "verified") |
                 "- `\(.key)` - \(.phase // "unknown"): \(.errorCode // "no_error_code")"' "$response_file"
             fi
+            echo
+            echo "### Full initialization response"
+            echo
+            echo '```json'
+            if jq -e . "$response_file" >/dev/null 2>&1; then
+              jq . "$response_file"
+            else
+              jq -Rs . "$response_file"
+            fi
+            echo '```'
+            echo
             echo "Run the authenticated index audit and resolve any reported failures before relying on indexes."
           } >> "$GITHUB_STEP_SUMMARY"
 

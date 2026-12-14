@@ -157,12 +157,25 @@ purchase information have an unknown historical price and contribute nothing to
 recorded spending until entered; this zero baseline is not a claim about historical
 spend.
 
-Recipes reference primer and powder products. Production selects a bullet product
-and oldest available primer/bullet purchase lots; the production record retains the
-selected lot and purchase-price evidence. Editing an existing production record updates its date, quantity, notes, bullet
-product and lot effects and retains an auditable correction history. Recipe identity
-stays fixed so shooting-history links are not silently rewritten; the production's
-recipe snapshot also remains unchanged when the current recipe is later revised.
+Recipes reference primer and powder products. When a recipe has a bullet weight,
+production lists active bullet products whose entire trimmed `name` parses as
+that numeric weight (period and comma decimal separators are equivalent).
+Descriptive names are not parsed; without a recipe weight all active bullet
+products are listed. This is a recordkeeping filter, not a compatibility or
+safety assessment. An existing production may retain its historical bullet
+product as a labelled exception.
+
+Production tracks primer and bullet inventory by default and selects oldest
+available purchase lots. Users may independently mark either supply untracked;
+the production remains recorded, but no stock or cost is attributed for that
+supply. Recipe primer and powder references remain required. Tracked supplies
+retain their selected lot and purchase-price evidence. Tracking state is
+persisted with production sessions, batches and corrections. Editing a
+production updates its date, quantity, notes, bullet product, tracking modes
+and lot effects and retains an auditable correction history. Recipe identity
+stays fixed so shooting-history links are not silently rewritten; the
+production's recipe snapshot also remains unchanged when the current recipe is
+later revised.
 Crimp is stored as a numeric recipe value and copied unchanged into version and
 production snapshots.
 Corrected quantity cannot be less than the amount already consumed.

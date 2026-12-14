@@ -12,8 +12,13 @@ successful BackOffice ZIP deployment, the GitHub workflow calls the protected
 applies and audits each index, and continues after individual errors. The
 endpoint returns per-index verified, failed, or unverified outcomes and partial
 results with HTTP 500 when any expected index is not verified. The GitHub step
-summarizes failures without blocking the deployment pipeline; a green pipeline
-is not proof that every index exists. Use the authenticated audit endpoint to
+summarizes failures and includes the full response, including provider
+exception and inner exception messages, but not stack traces, in the job
+summary without blocking the deployment pipeline; a green pipeline is not
+proof that every index exists.
+Warnings from an apply failure followed by a successful audit are included too.
+Treat these diagnostics as operationally sensitive because they may disclose
+internal implementation details. Use the authenticated audit endpoint to
 confirm actual state. ServerAPI and ShortLinks do not create or verify indexes
 at startup. Initialization never removes/replaces an index or cleans/backfills
 documents. FreezerAnalysis's separate application database is outside this
@@ -26,6 +31,45 @@ variables, workflow files, or logs. A missing secret, readiness timeout, or
 failed initialization produces a warning but does not fail deployment. Manual
 deployments must invoke initialization or follow the operator audit/apply
 procedure below.
+
+## Collecting live index definitions
+
+Use the read-only, scope-protected
+`GET /api/mongoindexes/diagnostics` endpoint to inspect the actual definitions
+that caused a failed audit. It lists indexes once per manifest collection and
+returns the actual allowlisted index specs, expected definitions, same-name
+differences, same-key indexes, and exact definitions found under another name.
+It does not read documents, count duplicates, create or remove indexes, or expose
+database names. A complete inspection returns HTTP 200 even when conflicts are
+present; a partial inspection failure returns HTTP 500 and includes per-
+collection status. The API key must have the `mongoindexes.initialize` scope.
+
+To inspect every collection in the executable manifest:
+
+```bash
+curl --fail-with-body --silent --show-error \
+  "https://<BACKOFFICE_HOST>/api/mongoindexes/diagnostics" \
+  -H "X-API-Key: <YOUR_API_KEY>"
+```
+
+To inspect only selected manifest keys, repeat the `keys` query parameter,
+for example:
+
+```bash
+curl --fail-with-body --silent --show-error --get \
+  "https://<BACKOFFICE_HOST>/api/mongoindexes/diagnostics" \
+  -H "X-API-Key: <YOUR_API_KEY>" \
+  --data-urlencode "keys=blog.channel_slug.unique" \
+  --data-urlencode "keys=pages_url.unique"
+```
+
+In each collection, `actualIndexes[].specJson` is the index definition returned
+by the Mongo API with namespace metadata omitted. Each `expectedIndexes[]` item
+reports `exact_match`, `same_name_conflict`, `missing`, `missing_collection`,
+or `inspection_failed`; `differences` names mismatched options. The API does
+not report the Cosmos account's MongoDB compatibility version, throughput,
+partition key, or duplicate documents. Share the JSON response with secrets and
+host-specific values removed; never share the API key.
 
 ## Required evidence per rollout
 

@@ -28,7 +28,7 @@ const inventory: WorkshopInventory = {
   products: [
     { id: "primer-1", type: "Primer", name: "Primer", archived: false, revision: 0 },
     { id: "powder-1", type: "Powder", name: "Powder", archived: false, revision: 0 },
-    { id: "bullet-1", type: "Bullet", name: "Bullet", archived: false, revision: 0 },
+    { id: "bullet-1", type: "Bullet", name: "124", archived: false, revision: 0 },
   ],
   lots: [
     { id: "primer-lot", productId: "primer-1", purchaseDate: "2026-01-01", purchasedQuantity: 100, availableQuantity: 100, totalPrice: 10, currency: "EUR", isEmpty: false, revision: 1 },
@@ -71,7 +71,7 @@ function form(values: Record<string, string>) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   vi.stubGlobal("navigator", { onLine: true });
   vi.mocked(getWorkshopInventory).mockResolvedValue(inventory);
   vi.mocked(getWorkshopProductionRecords).mockResolvedValue([session]);
@@ -159,5 +159,59 @@ describe("production action", () => {
       uncertain: true,
       idempotencyKey: "same-key",
     });
+  });
+
+  it("submits a production with both supplies explicitly untracked", async () => {
+    vi.mocked(getWorkshopInventory).mockResolvedValue({
+      ...inventory,
+      supportsUntrackedProductionSupplies: true,
+    });
+
+    await expect(submitProduction(form({
+      intent: "produce",
+      idempotencyKey: "untracked-key",
+      recipeId: "recipe-1",
+      recipeVersion: "1",
+      productionDate: "2026-11-25",
+      quantityProduced: "10",
+      bulletProductId: "",
+      primerProductId: "primer-1",
+      powderProductId: "powder-1",
+      primerUntracked: "true",
+      bulletUntracked: "true",
+      primerLotAllocations: "[]",
+      bulletLotAllocations: "[]",
+      notes: "",
+    }))).resolves.toEqual({ ok: true, intent: "produce" });
+
+    expect(recordWorkshopProduction).toHaveBeenCalledWith(expect.objectContaining({
+      bulletProductId: "",
+      primerUntracked: true,
+      bulletUntracked: true,
+      primerLotAllocations: [],
+      bulletLotAllocations: [],
+    }));
+  });
+
+  it("does not submit untracked supplies when the server lacks the capability", async () => {
+    const result = await submitProduction(form({
+      intent: "produce",
+      idempotencyKey: "unsupported-untracked-key",
+      recipeId: "recipe-1",
+      recipeVersion: "1",
+      productionDate: "2026-11-25",
+      quantityProduced: "10",
+      bulletProductId: "",
+      primerProductId: "primer-1",
+      powderProductId: "powder-1",
+      primerUntracked: "true",
+      bulletUntracked: "true",
+      primerLotAllocations: "[]",
+      bulletLotAllocations: "[]",
+      notes: "",
+    }));
+
+    expect(result).toMatchObject({ ok: false, uncertain: false });
+    expect(recordWorkshopProduction).not.toHaveBeenCalled();
   });
 });

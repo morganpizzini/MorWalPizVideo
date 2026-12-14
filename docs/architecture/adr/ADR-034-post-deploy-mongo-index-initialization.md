@@ -38,14 +38,19 @@ database and does not change FreezerAnalysis's separate database.
   does not prevent attempts for later entries. The service never removes or
   replaces indexes, cleans data, or performs backfills.
 - The endpoint returns the attempt ID, verified/failed/unverified counts, and
-  per-index status, action, phase, safe error code, and generic diagnostic.
-  HTTP 200 means every index was verified. HTTP 500 includes partial results
-  if a definition is absent/different or cannot be audited. Provider messages,
-  stack traces, and request secrets are not returned. Cancellation propagates;
-  a disconnected caller may have an unknown partial outcome.
+  per-index status, action, phase, safe error code, generic message, and the
+  caught exception and inner exception messages when an apply or audit fails.
+  Stack traces are not returned. HTTP 200 means
+  every index was verified. HTTP 500 includes partial results if a definition
+  is absent/different or cannot be audited. Request secrets are never included
+  intentionally. The response is restricted to the authenticated
+  `mongoindexes.initialize` scope; provider diagnostics can disclose internal
+  implementation details and must be treated as operationally sensitive.
+  Cancellation propagates; a disconnected caller may have an unknown partial
+  outcome.
 - Index failures are no longer recorded as feedback by initialization or the
-  existing manual apply endpoint. Server logs retain structured index and
-  failure-type context without exception text. Historical feedback remains
+  existing manual apply endpoint. Server logs retain structured index context
+  and exception messages without stack traces. Historical feedback remains
   readable; unrelated diagnostics and ServerAPI feedback capture are unchanged.
 - The GitHub `production` environment workflow calls the endpoint once, only
   after a successful BackOffice ZIP deployment. It waits up to five minutes

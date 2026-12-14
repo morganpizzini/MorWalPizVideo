@@ -12,6 +12,16 @@ export interface AllocatableLot {
   availableQuantity: number;
 }
 
+export function matchesRecipeBulletWeight(
+  productName: string,
+  recipeWeight: number | null | undefined,
+): boolean {
+  if (recipeWeight === null || recipeWeight === undefined) return true;
+  const name = productName.trim();
+  if (!/^\d+(?:[.,]\d+)?$/.test(name)) return false;
+  return Number(name.replace(",", ".")) === recipeWeight;
+}
+
 function priorAllocations(
   session: WorkshopProductionSession | undefined,
   kind: AllocationKind,

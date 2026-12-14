@@ -1,22 +1,23 @@
 # Shooter Workshop production supply tracking handoff
 
-Status: proposed for user review; not implemented or validated.
+Status: implemented and focused source tests pass; not deployed.
 
 ## Outcome
 
-Refine the existing production create/edit experience so users can find
-inventory bullets by the selected recipe's recorded weight and independently
-record primers and bullets as untracked. Tracked supplies remain the default
-and retain existing stock, cost, and correction semantics.
+The existing production create/edit flow filters inventory bullets by the
+selected recipe weight and lets users independently record primers and bullets
+as untracked. Tracked supplies remain the default and retain existing stock,
+cost, and correction semantics.
 
-Assumptions for review: product `name` is the user's recorded weight for this
-purpose; the filter uses weight only, not inferred caliber, form, or safety
-compatibility. An untracked selection means the entire quantity for that
-supply is untracked; mixed tracked/untracked quantities are out of scope.
-Recipe primer and powder product references remain required. This is
-recordkeeping, not technical assessment or loading advice.
+Product `name` is compared as a whole trimmed numeric value (period or comma
+decimal separator) with the recipe's numeric bullet weight. Descriptive names
+are not parsed; if no recipe weight is recorded, all active bullets are listed.
+An untracked selection applies to the full quantity for that supply; mixed
+tracked/untracked quantities are out of scope. Recipe primer and powder product
+references remain required. This is recordkeeping, not technical assessment or
+loading advice.
 
-## Current Evidence
+## Baseline Evidence
 
 - [ProductionForm](../../frontend/shooter-workshop.client/src/routes/ProductionForm.tsx)
   lists all active Bullet products by `name` and optional brand. Both FIFO
@@ -48,16 +49,15 @@ recordkeeping, not technical assessment or loading advice.
   document purchase-cost semantics, immutable history, and accepted partial-write
   limitations. Source and current tests remain authoritative.
 
-## Proposed Design
+## Implemented Behavior
 
 ### Matching and interaction
 
 - Use `name`, not brand or a new inventory field, as the displayed bullet
-  identity. Recommend comparing the entire trimmed name as an unsigned
-  decimal with either a period or comma decimal separator to the recipe's
-  numeric weight; equal numeric values match. Do not extract numbers from
-  descriptive names, infer units, or use substring matching. This explicit
-  rule needs user confirmation because current names are unrestricted text.
+  identity. Compare the entire trimmed name as an unsigned decimal with either
+  a period or comma decimal separator to the recipe's numeric weight; equal
+  numeric values match. Do not extract numbers from descriptive names, infer
+  units, or use substring matching.
 - With no recipe weight, show all otherwise eligible active bullets and explain
   that no weight filter is available. If a weight exists but no names match,
   show an accessible empty state with a link to inventory and the untracked
@@ -74,13 +74,11 @@ recordkeeping, not technical assessment or loading advice.
   that no stock or cost is recorded for that supply. Re-enabling requires a
   valid current selection and full FIFO allocations. Reset defaults after a
   successful create. On edit initialize from persisted state, not create
-  defaults, and show existing unknown legacy state explicitly.
+  defaults.
 - Use the existing form layout, labels, localized feedback, keyboard controls,
   and route revalidation. This is an **Operate** refinement, not a redesign.
-  No Workshop-local PRODUCT.md or DESIGN.md was found. The implementing
-  developer should apply the installed Impeccable `harden` workflow to this
-  surface, preserving the incumbent visual system; capture narrow and desktop
-  create/edit states and verify keyboard, focus, labels, errors and contrast.
+  No Workshop-local PRODUCT.md or DESIGN.md was found. The incumbent visual
+  system is preserved. Automated and browser visual captures were not performed.
 
 ### Contract and accounting
 
@@ -171,12 +169,15 @@ recordkeeping, not technical assessment or loading advice.
   and [Recipe Production](../../frontend/shooter-workshop.client/src/routes/RecipeProduction/route.test.ts)
   tests: focused regression coverage at each boundary.
 
-### Add
+### Added Coverage
 
-- A focused form component test in the existing Workshop route-test pattern if
-  the current tests cannot exercise create/edit transitions.
-- ServerAPI behavior coverage in the existing backend test project if no
-  suitable existing controller test covers this endpoint.
+- Production form filtering and both untracked controls in the existing
+  AmmunitionPanel test.
+- Weight comparison and action handling/capability fallback in focused client
+  tests.
+- Domain creation, tracked/untracked edits, lot restoration, session/batch
+  consistency, projection state, legacy retries, and weight validation in
+  Workshop service tests.
 
 ### Generated/Migration
 
@@ -186,9 +187,9 @@ legacy retry identities are mandatory; verify representative existing BSON.
 ### Documentation
 
 - Update the [Workshop architecture](../architecture/shooter-workshop.md)
-  and the finance addendum of [ADR-027](../architecture/adr/ADR-027-shooter-workshop-immutable-ledger-reconciliation.md)
-  after implementation; update this handoff with actual changes, validation,
-  and residual risks.
+  and the production supply tracking addendum of
+  [ADR-027](../architecture/adr/ADR-027-shooter-workshop-immutable-ledger-reconciliation.md)
+  document the implemented behavior.
 
 ### Verify Only
 
@@ -228,16 +229,17 @@ client, transaction mechanism or shared UI package.
 
 ## Risks
 
-1. **High — incorrect stock/cost after edit or retry.** Mode-only edits can
-   currently miss batch updates; restore/apply only actual lot effects and
-   verify replay, costs, session/batch parity and retry after interrupted edit.
-2. **High — legacy retry incompatibility or old-client overwrite.** Adding
-   command fields changes serialized hashes; preserve old identity and reject
-   ambiguous legacy edits of opted-out records. Verify pre-deployment retry,
-   changed-payload conflict and both client/API deployment combinations.
+1. **High — incorrect stock/cost after edit or retry.** Focused tests cover
+   tracked-to-untracked and re-enabled edits, lot restoration, session/batch
+   parity, pending state, and a legacy retry shape. Live interrupted-write
+   recovery remains unverified.
+2. **High — legacy retry incompatibility or old-client overwrite.** The server
+   preserves legacy serialized payload identities and rejects edits of
+   untracked records when old clients omit mode fields. Deployment combinations
+   and live retry behavior remain unverified.
 3. **Medium — user-defined names do not encode a comparable weight.**
    Whole-field comparison avoids guessing but can exclude descriptive names.
-   Explain empty results and confirm the matching rule before implementation.
+   The form explains empty results and the exact-match rule is documented.
 4. **Medium — false confidence in a match.** Text matching is only a
    recordkeeping filter, not a compatibility or safety determination. Keep
    that distinction in copy and avoid technical claims.
@@ -263,53 +265,34 @@ client, transaction mechanism or shared UI package.
 - Some historical records may lack supply references or complete allocations;
   isolate and expose ambiguity rather than inventing provenance.
 
-## Implementation Roadmap
+## Completed Implementation
 
-1. **Confirm matching decision:** approve the whole-name numeric rule and
-   missing-weight behavior. Stop before implementation if the intended naming
-   format differs.
-2. **Contracts and data:** add capability, explicit modes and historical
-   defaults across shared .NET and TypeScript types. Verify old documents,
-   request absence and existing serialized identity fixtures.
-3. **Domain and API:** implement mode-aware validation, production effects,
-   edit correction, replay recovery and session/batch parity; retain legacy
-   hashes and guard old-client edits. Verify tracked and opted-out combinations.
-4. **Client:** add weight filtering and opt-outs to the existing shared
-   production form and route action; localize and gate by capability. Preserve
-   historical edit exceptions, identity and online/uncertain-state behavior.
-5. **Validation and release:** run the focused backend and frontend checks
-   below, inspect desktop/mobile accessible states and verify deployment
-   compatibility. Update architecture, ADR and this handoff.
+- Added the inventory capability and optional-on-wire mode flags. Persisted
+  sessions, batches and corrections default missing historical fields to
+  tracked. Legacy request serialization remains retry-compatible; older clients
+  cannot edit opted-out records.
+- Implemented server-side mode validation, name/weight equality for newly
+  selected bullets, tracked-only stock deltas and cost facts, correction
+  restoration/reapplication, and mode-aware session/batch consistency checks.
+- Updated the common create/edit form and submit action with exact weight
+  filtering, no-weight and no-match states, labelled historical exceptions,
+  independent default-off opt-outs, capability gating, localization, and
+  conditional allocations. Both production entry routes reuse this path.
+- No migration, backfill, new inventory field, transaction, or deployment was
+  added. Authentication and CSRF behavior are unchanged.
+- The implemented assumption is exact full-name numeric matching. Structured
+  product weight, parsing units/descriptive names, mixed tracking within a
+  production, safety advice, offline support and concurrency redesign remain
+  out of scope.
 
-Completion ends at these acceptance conditions; partial allocations, new
-inventory schemas, safety advice, offline support and concurrency redesign need
-separate approval. An independent post-validation review is recommended
-because this changes accounting, historical corrections and rollout behavior;
-the user decides whether to request it.
+## Validation Performed
 
-## Testing Strategy
-
-- **Unit/component:** weight exact numeric match, decimal notation, missing
-  weight, descriptive names, empty results, recipe switch, prior
-  archived/renamed bullet, snapshot versus changed recipe, both opt-outs and
-  toggling back, localization, accessible error and reset.
-- **Action/contracts:** all four tracking combinations; capability absent or
-  present; malformed flags, supplied allocations while opted out, missing
-  required tracked stock, offline and uncertain outcomes; both entry routes.
-- **Domain/integration:** create and edit each tracking combination, switching
-  in both directions including mode-only changes, quantity adjustments, stock
-  restoration, FIFO, cost facts, replay and pending state, corrections,
-  already-consumed minimum, stale revisions and insufficient stock.
-- **Security:** authenticated account and CSRF enforcement, foreign-account
-  product/lot rejection, and no inventory deduction on opted-out supplies.
-- **Compatibility/migration:** old BSON with missing fields, legacy fully
-  tracked requests and retry hashes from before deployment; idempotency
-  conflict for changed modes; reject old-client edits of untracked records;
-  old API capability absent; interrupted edit followed by retry.
-- **End-to-end/visual:** authenticated create and edit from Ammunition and
-  recipe detail at narrow and desktop sizes; confirm relevant inventory and
-  history, keyboard focus, translated labels and uncertain-outcome messaging.
-  These checks do not prove deployed Mongo concurrency or atomicity.
+- `dotnet build MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore -m:1 -p:BuildInParallel=false` — passed; existing dependency advisories were reported.
+- `dotnet test MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore --no-build --filter "FullyQualifiedName~WorkshopServiceTests|FullyQualifiedName~WorkshopReplayTests"` — 39 passed.
+- `cd frontend && yarn workspace shooter-workshop.client test src/routes/productionAllocations.test.ts src/routes/submitProduction.test.ts src/routes/Ammunition/AmmunitionPanel.test.tsx --passWithNoTests=false` — 13 passed.
+- `cd frontend && yarn workspace shooter-workshop.client exec tsc --noEmit -p tsconfig.app.json` — passed.
+- `cd frontend && yarn workspace @morwalpizvideo/services test src/workshopService.test.ts` — 17 passed.
+- Shared models and services builds passed. Visual/browser captures, ServerAPI deployment, live authenticated flows, and concurrent/interrupted Mongo writes were not tested.
 
 ## Migration And Rollback
 
@@ -326,10 +309,10 @@ correctly honor explicit modes, correction facts and retry identities; otherwise
 keep the compatible API and disable the client affordance. Do not delete,
 rewrite, or backfill ledger facts as a rollback shortcut.
 
-## Open Questions
+## Residual Verification
 
-1. Does inventory `name` contain just a numeric weight, or commonly include a
-   unit or descriptive product text? The proposed exact numeric rule should be
-   confirmed before implementation.
-2. When a recipe has no weight, is showing all active bullets acceptable, or
-   should the form require the user to enter a recipe weight first?
+Deploy the capability-reporting API before the capability-gated client. Verify
+the authenticated create/edit flow and stock/cost summaries in the deployed
+Workshop, then monitor pending records and uncertain outcomes. Visual captures
+and deployed MongoDB failure/concurrency behavior remain outside the focused
+source-level validation above.

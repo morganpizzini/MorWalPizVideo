@@ -25,6 +25,33 @@ public sealed record MongoIndexAuditItem(
     bool Exists,
     string SpecJson);
 
+public sealed record MongoIndexDiagnosticsResult(
+    string AttemptId,
+    DateTime CapturedAtUtc,
+    IReadOnlyList<MongoIndexCollectionDiagnostic> Collections)
+{
+    public bool HasInspectionFailures => Collections.Any(collection => collection.Status == "failed");
+}
+
+public sealed record MongoIndexCollectionDiagnostic(
+    string Collection,
+    string Status,
+    IReadOnlyList<MongoIndexActualDefinition> ActualIndexes,
+    IReadOnlyList<MongoIndexExpectedDefinition> ExpectedIndexes,
+    string? ErrorCode);
+
+public sealed record MongoIndexActualDefinition(string Name, string SpecJson);
+
+public sealed record MongoIndexExpectedDefinition(
+    string Key,
+    string Name,
+    string Status,
+    string ExpectedSpecJson,
+    string? ActualSameNameSpecJson,
+    IReadOnlyList<string> Differences,
+    IReadOnlyList<string> SameKeyPatternIndexNames,
+    IReadOnlyList<string> EquivalentIndexNames);
+
 public sealed record MongoIndexApplyResult(
     string Key,
     string Collection,
@@ -60,6 +87,8 @@ public sealed class MongoIndexOperationException(
 
 public interface IMongoIndexOperationsService
 {
+    Task<MongoIndexDiagnosticsResult> DiagnoseAsync(
+        IList<string>? keys = null, CancellationToken cancellationToken = default);
     Task<IList<MongoIndexAuditItem>> AuditAsync(
         IList<string>? keys = null, CancellationToken cancellationToken = default, string? attemptId = null);
     Task<IList<MongoIndexApplyResult>> ApplyAsync(
@@ -69,6 +98,30 @@ public interface IMongoIndexOperationsService
 
 public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMongoIndexOperationsService
 {
+    private static readonly HashSet<string> DiagnosticIndexFields = new(StringComparer.Ordinal)
+    {
+        "name",
+        "key",
+        "unique",
+        "sparse",
+        "partialFilterExpression",
+        "collation",
+        "expireAfterSeconds",
+        "v",
+        "hidden",
+        "wildcardProjection",
+        "weights",
+        "default_language",
+        "language_override",
+        "textIndexVersion",
+        "2dsphereIndexVersion",
+        "bits",
+        "min",
+        "max",
+        "bucketSize",
+        "storageEngine"
+    };
+
     internal static readonly IReadOnlyList<MongoIndexManifestEntry> Manifest =
     [
         new(
@@ -473,6 +526,190 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
         return results;
     }
 
+    public async Task<MongoIndexDiagnosticsResult> DiagnoseAsync(
+        IList<string>? keys = null,
+        CancellationToken cancellationToken = default)
+    {
+        var selected = FilterManifest(keys, rejectUnknownKeys: true);
+        var collections = new List<MongoIndexCollectionDiagnostic>();
+
+        foreach (var group in selected.GroupBy(entry => entry.Collection, StringComparer.Ordinal))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var collection = database.GetCollection<BsonDocument>(group.Key);
+
+            try
+            {
+                var cursor = await collection.Indexes.ListAsync(cancellationToken);
+                var indexDocuments = await cursor.ToListAsync(cancellationToken);
+                var actualIndexes = indexDocuments
+                    .Select(index => new MongoIndexActualDefinition(
+                        index.GetValue("name", string.Empty).AsString,
+                        ToDiagnosticSpec(index).ToJson()))
+                    .ToArray();
+                var expectedIndexes = group
+                    .Select(entry => BuildExpectedDefinitionDiagnostic(entry, indexDocuments))
+                    .ToArray();
+
+                collections.Add(new MongoIndexCollectionDiagnostic(
+                    group.Key,
+                    "inspected",
+                    actualIndexes,
+                    expectedIndexes,
+                    null));
+            }
+            catch (MongoCommandException exception) when (IsNamespaceNotFound(exception))
+            {
+                collections.Add(new MongoIndexCollectionDiagnostic(
+                    group.Key,
+                    "missing_collection",
+                    [],
+                    group.Select(entry =>
+                            BuildExpectedDefinitionDiagnostic(entry, []) with
+                            {
+                                Status = "missing_collection"
+                            })
+                        .ToArray(),
+                    null));
+            }
+            catch (MongoException exception)
+            {
+                collections.Add(new MongoIndexCollectionDiagnostic(
+                    group.Key,
+                    "failed",
+                    [],
+                    group.Select(entry => new MongoIndexExpectedDefinition(
+                            entry.Key,
+                            entry.Name,
+                            "inspection_failed",
+                            BuildExpectedSpec(entry).ToJson(),
+                            null,
+                            [],
+                            [],
+                            []))
+                        .ToArray(),
+                    GetDiagnosticErrorCode(exception)));
+            }
+        }
+
+        return new MongoIndexDiagnosticsResult(
+            Guid.NewGuid().ToString("N"),
+            DateTime.UtcNow,
+            collections);
+    }
+
+    internal static MongoIndexExpectedDefinition BuildExpectedDefinitionDiagnostic(
+        MongoIndexManifestEntry expected,
+        IReadOnlyList<BsonDocument> actualIndexes)
+    {
+        var namedIndex = actualIndexes.FirstOrDefault(index =>
+            string.Equals(index.GetValue("name", string.Empty).AsString, expected.Name, StringComparison.Ordinal));
+        var differences = namedIndex is null ? [] : GetDefinitionDifferences(namedIndex, expected);
+        var matches = namedIndex is not null &&
+            differences.Count == 0 &&
+            HasExpectedDefinition(namedIndex, expected);
+
+        return new MongoIndexExpectedDefinition(
+            expected.Key,
+            expected.Name,
+            matches ? "exact_match" : namedIndex is null ? "missing" : "same_name_conflict",
+            BuildExpectedSpec(expected).ToJson(),
+            namedIndex is null ? null : ToDiagnosticSpec(namedIndex).ToJson(),
+            differences,
+            actualIndexes
+                .Where(index =>
+                    index.TryGetValue("key", out var keys) &&
+                    keys.IsBsonDocument &&
+                    keys.AsBsonDocument.Equals(expected.Keys))
+                .Select(index => index.GetValue("name", string.Empty).AsString)
+                .ToArray(),
+            actualIndexes
+                .Where(index =>
+                    !string.Equals(
+                        index.GetValue("name", string.Empty).AsString,
+                        expected.Name,
+                        StringComparison.Ordinal) &&
+                    GetDefinitionDifferences(index, expected).Count == 0 &&
+                    HasExpectedDefinition(index, expected))
+                .Select(index => index.GetValue("name", string.Empty).AsString)
+                .ToArray());
+    }
+
+    internal static BsonDocument ToDiagnosticSpec(BsonDocument indexDocument) =>
+        new(indexDocument.Elements.Where(element => DiagnosticIndexFields.Contains(element.Name)));
+
+    private static BsonDocument BuildExpectedSpec(MongoIndexManifestEntry entry)
+    {
+        var spec = new BsonDocument
+        {
+            { "name", entry.Name },
+            { "key", entry.Keys },
+            { "unique", entry.Unique },
+            { "sparse", false }
+        };
+        if (entry.PartialFilter is not null)
+            spec.Add("partialFilterExpression", entry.PartialFilter);
+        if (entry.Collation is not null)
+            spec.Add("collation", entry.Collation.ToBsonDocument());
+        if (entry.ExpireAfter is not null)
+            spec.Add("expireAfterSeconds", (long)entry.ExpireAfter.Value.TotalSeconds);
+
+        return spec;
+    }
+
+    private static List<string> GetDefinitionDifferences(
+        BsonDocument actual,
+        MongoIndexManifestEntry expected)
+    {
+        var differences = new List<string>();
+        if (!actual.TryGetValue("key", out var actualKeys) ||
+            !actualKeys.IsBsonDocument ||
+            !actualKeys.AsBsonDocument.Equals(expected.Keys))
+            differences.Add("key");
+        if (actual.GetValue("unique", false).ToBoolean() != expected.Unique)
+            differences.Add("unique");
+        if (actual.GetValue("sparse", false).ToBoolean())
+            differences.Add("sparse");
+        if (!OptionalDocumentMatches(actual, "partialFilterExpression", expected.PartialFilter))
+            differences.Add("partialFilterExpression");
+        if (!OptionalDocumentMatches(
+                actual,
+                "collation",
+                expected.Collation?.ToBsonDocument()))
+            differences.Add("collation");
+        if (!OptionalExpirationMatches(actual, expected.ExpireAfter))
+            differences.Add("expireAfterSeconds");
+
+        return differences;
+    }
+
+    private static bool OptionalDocumentMatches(
+        BsonDocument actual,
+        string field,
+        BsonDocument? expected)
+    {
+        if (expected is null)
+            return !actual.Contains(field);
+
+        return actual.TryGetValue(field, out var value) &&
+            value.IsBsonDocument &&
+            value.AsBsonDocument.Equals(expected);
+    }
+
+    private static bool OptionalExpirationMatches(BsonDocument actual, TimeSpan? expected)
+    {
+        if (expected is null)
+            return !actual.Contains("expireAfterSeconds");
+
+        return actual.TryGetValue("expireAfterSeconds", out var value) &&
+            value.ToInt64() == (long)expected.Value.TotalSeconds;
+    }
+
+    private static string GetDiagnosticErrorCode(MongoException exception) =>
+        exception is MongoCommandException commandException
+            ? $"mongo_error_{commandException.Code}"
+            : exception.GetType().Name;
+
     public async Task<IList<MongoIndexApplyResult>> ApplyAsync(
         IList<string> approvedKeys,
         CancellationToken cancellationToken = default,
@@ -749,6 +986,10 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
 
     private static bool IsIndexNotFound(MongoCommandException exception) =>
         exception.Code == 27 || string.Equals(exception.CodeName, "IndexNotFound", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsNamespaceNotFound(MongoCommandException exception) =>
+        exception.Code == 26 ||
+        string.Equals(exception.CodeName, "NamespaceNotFound", StringComparison.OrdinalIgnoreCase);
 
     private static MongoIndexOperationException CreateOperationException(
         string message,

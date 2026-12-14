@@ -736,6 +736,174 @@ public sealed class WorkshopServiceTests
     }
 
     [Fact]
+    public async Task Production_can_opt_out_of_supply_tracking_and_restore_stock_when_tracking_is_reenabled()
+    {
+        var (service, scenario, _) = CreateService();
+        var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "untracked-primer");
+        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "124", "untracked-bullet");
+        var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "untracked-powder");
+        var primerPurchase = await service.RecordSupplyPurchaseAsync("account-1", primer.Id,
+            DateTime.UtcNow.AddDays(-2), 100, 10m, "USD", "untracked-primer-purchase");
+        var bulletPurchase = await service.RecordSupplyPurchaseAsync("account-1", bullet.Id,
+            DateTime.UtcNow.AddDays(-1), 100, 20m, "USD", "untracked-bullet-purchase");
+        var recipe = await service.CreateRecipeAsync("account-1",
+            new("Practice", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id));
+        var originalCommand = new WorkshopProductionCommand(
+            recipe.Id, DateTime.UtcNow, 20, null, "untracked-production-create", recipe.Version, bullet.Id,
+            [new(primerPurchase.Lots.Single().Id, 20)],
+            [new(bulletPurchase.Lots.Single().Id, 20)]);
+
+        var created = await service.RecordProductionWithSuppliesAsync("account-1", originalCommand);
+        var legacyRetry = await service.RecordProductionWithSuppliesAsync("account-1",
+            originalCommand with { PrimerUntracked = false, BulletUntracked = false });
+
+        Assert.True(legacyRetry.Idempotent);
+        var originalEditCommand = new WorkshopProductionCommand(
+            recipe.Id, DateTime.UtcNow, 20, "legacy edit", "untracked-production-legacy-edit",
+            recipe.Version, bullet.Id, [new(primerPurchase.Lots.Single().Id, 20)],
+            [new(bulletPurchase.Lots.Single().Id, 20)]);
+        var originalEdit = await service.UpdateProductionAsync("account-1", created.Session.Id,
+            new(originalEditCommand, created.Session.Revision));
+        var legacyEditRetry = await service.UpdateProductionAsync("account-1", created.Session.Id,
+            new(originalEditCommand with { PrimerUntracked = false, BulletUntracked = false },
+                created.Session.Revision));
+        Assert.True(legacyEditRetry.Idempotent);
+        var untracked = await service.UpdateProductionAsync("account-1", created.Session.Id,
+            new(new(recipe.Id, DateTime.UtcNow, 20, null, "untracked-production-edit-1", recipe.Version, "",
+                [], [])
+            {
+                PrimerUntracked = true,
+                BulletUntracked = true
+            }, originalEdit.Session.Revision));
+
+        Assert.True(untracked.Session.PrimerUntracked);
+        Assert.True(untracked.Session.BulletUntracked);
+        Assert.Equal("", untracked.Session.BulletProductId);
+        Assert.True(untracked.Batch.PrimerUntracked);
+        Assert.True(untracked.Batch.BulletUntracked);
+        Assert.Equal(100, scenario.Read<WorkshopSupplyLot>(DbCollections.WorkshopSupplyLots)
+            .Single(x => x.Id == primerPurchase.Lots.Single().Id).AvailableQuantity);
+        Assert.Equal(100, scenario.Read<WorkshopSupplyLot>(DbCollections.WorkshopSupplyLots)
+            .Single(x => x.Id == bulletPurchase.Lots.Single().Id).AvailableQuantity);
+        var untrackedRecord = Assert.Single(await service.GetProductionRecordsAsync("account-1"));
+        Assert.False(untrackedRecord.ProjectionPending);
+        Assert.Equal(2, untrackedRecord.Corrections.Count);
+        Assert.Contains(untrackedRecord.Corrections, correction => correction.Correction.BulletUntracked);
+        await Assert.ThrowsAsync<WorkshopValidationException>(() => service.UpdateProductionAsync(
+            "account-1", created.Session.Id,
+            new(new(recipe.Id, DateTime.UtcNow, 20, null, "untracked-production-old-client-edit",
+                recipe.Version, "", [], []), untracked.Session.Revision)));
+
+        var tracked = await service.UpdateProductionAsync("account-1", created.Session.Id,
+            new(new(recipe.Id, DateTime.UtcNow, 20, null, "untracked-production-edit-2", recipe.Version,
+                bullet.Id, [new(primerPurchase.Lots.Single().Id, 20)],
+                [new(bulletPurchase.Lots.Single().Id, 20)])
+            {
+                PrimerUntracked = false,
+                BulletUntracked = false
+            }, untracked.Session.Revision));
+
+        Assert.False(tracked.Session.PrimerUntracked);
+        Assert.False(tracked.Session.BulletUntracked);
+        Assert.False(tracked.Batch.PrimerUntracked);
+        Assert.False(tracked.Batch.BulletUntracked);
+        Assert.Equal(80, scenario.Read<WorkshopSupplyLot>(DbCollections.WorkshopSupplyLots)
+            .Single(x => x.Id == primerPurchase.Lots.Single().Id).AvailableQuantity);
+        Assert.Equal(80, scenario.Read<WorkshopSupplyLot>(DbCollections.WorkshopSupplyLots)
+            .Single(x => x.Id == bulletPurchase.Lots.Single().Id).AvailableQuantity);
+        Assert.False(Assert.Single(await service.GetProductionRecordsAsync("account-1")).ProjectionPending);
+    }
+
+    [Fact]
+    public async Task Production_can_be_created_with_both_supplies_untracked_and_no_inventory_products()
+    {
+        var (service, scenario, _) = CreateService();
+        var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "new-untracked-primer");
+        var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "new-untracked-powder");
+        var recipe = await service.CreateRecipeAsync("account-1",
+            new("Practice", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id));
+
+        var result = await service.RecordProductionWithSuppliesAsync("account-1",
+            new(recipe.Id, DateTime.UtcNow, 25, null, "new-untracked-production", recipe.Version, "", [], [])
+            {
+                PrimerUntracked = true,
+                BulletUntracked = true
+            });
+
+        Assert.True(result.Session.PrimerUntracked);
+        Assert.True(result.Session.BulletUntracked);
+        Assert.Equal(25, result.Batch.ProducedQuantity);
+        Assert.Empty(scenario.Read<WorkshopSupplyLot>(DbCollections.WorkshopSupplyLots));
+        Assert.All(result.Operation.Deltas, delta => Assert.Equal(WorkshopAggregateKind.Batch, delta.AggregateKind));
+        Assert.False(Assert.Single(await service.GetProductionRecordsAsync("account-1")).ProjectionPending);
+    }
+
+    [Fact]
+    public async Task Production_can_track_each_supply_independently()
+    {
+        var (service, scenario, _) = CreateService();
+        var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "independent-primer");
+        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "Bullet", "independent-bullet");
+        var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "independent-powder");
+        var primerPurchase = await service.RecordSupplyPurchaseAsync("account-1", primer.Id,
+            DateTime.UtcNow.AddDays(-2), 100, 10m, "USD", "independent-primer-purchase");
+        var bulletPurchase = await service.RecordSupplyPurchaseAsync("account-1", bullet.Id,
+            DateTime.UtcNow.AddDays(-1), 100, 20m, "USD", "independent-bullet-purchase");
+        var recipe = await service.CreateRecipeAsync("account-1",
+            new("Practice", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id));
+
+        var primerUntracked = await service.RecordProductionWithSuppliesAsync("account-1",
+            new(recipe.Id, DateTime.UtcNow, 10, null, "primer-untracked", recipe.Version, bullet.Id, [],
+                [new(bulletPurchase.Lots.Single().Id, 10)])
+            {
+                PrimerUntracked = true,
+                BulletUntracked = false
+            });
+        var bulletUntracked = await service.RecordProductionWithSuppliesAsync("account-1",
+            new(recipe.Id, DateTime.UtcNow, 10, null, "bullet-untracked", recipe.Version, "",
+                [new(primerPurchase.Lots.Single().Id, 10)], [])
+            {
+                PrimerUntracked = false,
+                BulletUntracked = true
+            });
+
+        Assert.True(primerUntracked.Session.PrimerUntracked);
+        Assert.False(primerUntracked.Session.BulletUntracked);
+        Assert.False(bulletUntracked.Session.PrimerUntracked);
+        Assert.True(bulletUntracked.Session.BulletUntracked);
+        Assert.Equal(90, scenario.Read<WorkshopSupplyLot>(DbCollections.WorkshopSupplyLots)
+            .Single(x => x.Id == primerPurchase.Lots.Single().Id).AvailableQuantity);
+        Assert.Equal(90, scenario.Read<WorkshopSupplyLot>(DbCollections.WorkshopSupplyLots)
+            .Single(x => x.Id == bulletPurchase.Lots.Single().Id).AvailableQuantity);
+        Assert.Equal(3m, Assert.Single((await service.GetInventoryAsync("account-1")).PartialConsumptionCosts).Total);
+    }
+
+    [Fact]
+    public async Task Production_requires_a_bullet_name_that_matches_a_defined_recipe_weight()
+    {
+        var (service, _, _) = CreateService();
+        var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "weight-primer");
+        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "124,0", "weight-bullet");
+        var wrongBullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "9mm 124gr", "weight-wrong-bullet");
+        var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "weight-powder");
+        var primerPurchase = await service.RecordSupplyPurchaseAsync("account-1", primer.Id,
+            DateTime.UtcNow.AddDays(-2), 100, 10m, "USD", "weight-primer-purchase");
+        var bulletPurchase = await service.RecordSupplyPurchaseAsync("account-1", bullet.Id,
+            DateTime.UtcNow.AddDays(-1), 100, 20m, "USD", "weight-bullet-purchase");
+        var recipe = await service.CreateRecipeAsync("account-1",
+            new("Practice", "9mm", null, 124m, null, null, null, null, null, primer.Id, powder.Id));
+
+        await Assert.ThrowsAsync<WorkshopValidationException>(() => service.RecordProductionWithSuppliesAsync("account-1",
+            new(recipe.Id, DateTime.UtcNow, 10, null, "weight-mismatch", recipe.Version, wrongBullet.Id,
+                [new(primerPurchase.Lots.Single().Id, 10)], [])));
+
+        var created = await service.RecordProductionWithSuppliesAsync("account-1",
+            new(recipe.Id, DateTime.UtcNow, 10, null, "weight-match", recipe.Version, bullet.Id,
+                [new(primerPurchase.Lots.Single().Id, 10)], [new(bulletPurchase.Lots.Single().Id, 10)]));
+        Assert.Equal(bullet.Id, created.Session.BulletProductId);
+    }
+
+    [Fact]
     public async Task Production_edit_preserves_the_original_recipe_snapshot_after_recipe_changes()
     {
         var (service, _, _) = CreateService();

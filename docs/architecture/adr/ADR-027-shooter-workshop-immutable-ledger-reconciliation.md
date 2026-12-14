@@ -35,6 +35,43 @@ multi-document check cannot exclude every concurrent reference write without a
 new coordination mechanism. This is a known residual limitation, and archival
 is preferred when concurrent writes are possible.
 
+## Production supply tracking addendum (2026-12-14)
+
+Production tracks primer and bullet inventory by default. Each supply may
+independently be recorded as untracked. An untracked supply has no inventory
+lot allocation, stock delta, or purchase-cost fact; the production quantity and
+batch are still recorded. Recipe primer and powder product references remain
+required. The selected modes are stored on production sessions and batches and
+in correction facts, so edits can restore prior tracked stock or apply new
+tracked stock without inferring provenance. Existing documents missing these
+fields deserialize as tracked.
+
+The inventory response advertises support for this additive request and
+persisted-data behavior. The client exposes the opt-outs only when that
+capability is present. Requests from older clients omit the nullable mode
+fields and retain the original tracked behavior. A client that omits a mode
+cannot edit a session already recorded with untracked supplies. For
+idempotency, commands with omitted mode fields preserve their historical
+serialized identity; explicit tracked flags also match that old identity when
+retrying a pre-feature operation. Different modes under a reused key remain a
+conflict. No operation facts or hashes are rewritten.
+
+Where recipe bullet weight is present, the client filters by exact numeric
+equality with the entire trimmed bullet product name; period and comma decimal
+separators are equivalent. The server enforces the same rule for newly selected
+products. With no weight, all active bullet products remain eligible. The
+previously recorded product may remain selected while editing an existing
+production as a labelled historical exception. This is recordkeeping only and
+does not validate compatibility or safety. No structured weight field or name
+migration is introduced.
+
+The change is additive: existing BSON fields default to tracked, no backfill or
+index is required, and current account/CSRF boundaries, FIFO checks, stock
+non-negativity, consumed-quantity limits, audit facts, and accepted
+multi-document partial-write limitations remain unchanged. Deploy the
+capability-reporting API before the client; rollback must retain a server that
+can deserialize and correctly handle the new persisted modes.
+
 ## Context
 
 Shooter Workshop records one user operation that can affect several independently

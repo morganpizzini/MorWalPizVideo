@@ -14,7 +14,8 @@ const inventory: WorkshopInventory = {
   products: [
     { id: "primer-1", type: "Primer", name: "Primer", archived: false, revision: 0 },
     { id: "powder-1", type: "Powder", name: "Powder", archived: false, revision: 0 },
-    { id: "bullet-1", type: "Bullet", name: "Bullet", archived: false, revision: 0 },
+    { id: "bullet-1", type: "Bullet", name: "124", archived: false, revision: 0 },
+    { id: "bullet-2", type: "Bullet", name: "125", archived: false, revision: 0 },
   ],
   lots: [
     { id: "primer-lot", productId: "primer-1", purchaseDate: "2026-01-01", purchasedQuantity: 100, availableQuantity: 100, totalPrice: 10, currency: "EUR", isEmpty: false, revision: 1 },
@@ -24,6 +25,7 @@ const inventory: WorkshopInventory = {
   spending: [],
   partialConsumptionCosts: [],
   missingComponentPrices: [],
+  supportsUntrackedProductionSupplies: true,
 };
 
 const SubmitFormContext = createContext<() => void>(() => {});
@@ -36,6 +38,7 @@ const recipes: WorkshopRecipe[] = [
     caliber: "9x19",
     primerProductId: "primer-1",
     powderProductId: "powder-1",
+    bulletWeight: 124,
     status: "Active",
     version: 1,
     updatedAt: "2026-11-15T00:00:00Z",
@@ -94,6 +97,29 @@ function ProductionFormHarness({ result }: { result: ProductionActionResult }) {
 afterEach(cleanup);
 
 describe("AmmunitionPanel", () => {
+  it("filters inventory bullets by the selected recipe weight", () => {
+    render(<ProductionFormHarness result={{ ok: true, intent: "produce" }} />);
+    fireEvent.change(screen.getByLabelText("Recipe"), { target: { value: "recipe-1" } });
+
+    const bulletSelect = screen.getByLabelText("Bullet product") as HTMLSelectElement;
+    const optionLabels = Array.from(bulletSelect.options).map((option) => option.textContent);
+    expect(optionLabels).toContain("124");
+    expect(optionLabels).not.toContain("125");
+  });
+
+  it("allows both supply allocations to be opted out explicitly", () => {
+    render(<ProductionFormHarness result={{ ok: true, intent: "produce" }} />);
+    fireEvent.change(screen.getByLabelText("Recipe"), { target: { value: "recipe-1" } });
+    fireEvent.change(screen.getByLabelText("Quantity produced"), { target: { value: "10" } });
+    fireEvent.click(screen.getByLabelText("Primers are not in inventory"));
+    fireEvent.click(screen.getByLabelText("Bullets are not in inventory"));
+
+    expect((screen.getByLabelText("Bullet product") as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.getAllByDisplayValue("true").map((input) => (input as HTMLInputElement).name))
+      .toEqual(["primerUntracked", "bulletUntracked"]);
+    expect((screen.getByRole("button", { name: "Create batch" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("resets the production form after a successful submission", async () => {
     render(<ProductionFormHarness result={{ ok: true, intent: "produce" }} />);
 

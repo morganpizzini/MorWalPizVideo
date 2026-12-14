@@ -264,6 +264,8 @@ export interface WorkshopAmmunitionBatch {
   producedQuantity: number;
   onHandQuantity: number;
   revision: number;
+  primerUntracked?: boolean;
+  bulletUntracked?: boolean;
   notes?: string | null;
 }
 
@@ -308,12 +310,16 @@ export interface WorkshopProductionCorrectionContract {
     previousNotes?: string | null;
     previousPrimerLotAllocations: WorkshopProductionLotAllocation[];
     previousBulletLotAllocations: WorkshopProductionLotAllocation[];
+    previousPrimerUntracked?: boolean;
+    previousBulletUntracked?: boolean;
     productionDate: string;
     quantity: number;
     bulletProductId: string;
     notes?: string | null;
     primerLotAllocations: WorkshopProductionLotAllocation[];
     bulletLotAllocations: WorkshopProductionLotAllocation[];
+    primerUntracked?: boolean;
+    bulletUntracked?: boolean;
   };
 }
 
@@ -328,6 +334,8 @@ export interface CreateWorkshopProductionRequest {
   productionDate: string;
   quantityProduced: number;
   bulletProductId: string;
+  primerUntracked: boolean;
+  bulletUntracked: boolean;
   primerLotAllocations: WorkshopProductionLotAllocation[];
   bulletLotAllocations: WorkshopProductionLotAllocation[];
   notes?: string | null;
@@ -355,6 +363,8 @@ export interface WorkshopProductionSession {
   bulletProductId: string;
   primerLotAllocations: WorkshopProductionLotAllocation[];
   bulletLotAllocations: WorkshopProductionLotAllocation[];
+  primerUntracked?: boolean;
+  bulletUntracked?: boolean;
   revision: number;
   notes?: string | null;
 }
@@ -500,6 +510,7 @@ export interface WorkshopInventory {
   missingComponentPrices: string[];
   supportsPackageQuantities?: boolean;
   supportsProductManagement?: boolean;
+  supportsUntrackedProductionSupplies?: boolean;
 }
 
 export interface WorkshopInventorySummary {

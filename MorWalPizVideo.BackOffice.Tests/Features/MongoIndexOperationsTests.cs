@@ -205,6 +205,91 @@ public sealed class MongoIndexOperationsTests
     }
 
     [Fact]
+    public void Diagnostics_distinguishes_same_name_conflicts_and_hides_namespace_metadata()
+    {
+        var expected = MongoIndexOperationsService.Manifest.Single(item => item.Key == "pages_url.unique");
+        var conflicting = new BsonDocument
+        {
+            { "name", expected.Name },
+            { "ns", "application.pages" },
+            { "key", expected.Keys },
+            { "unique", false },
+            { "v", 2 }
+        };
+        var equivalentUnderAnotherName = new BsonDocument
+        {
+            { "name", "pages_url_unique_v2" },
+            { "key", expected.Keys },
+            { "unique", true }
+        };
+
+        var diagnostic = MongoIndexOperationsService.BuildExpectedDefinitionDiagnostic(
+            expected,
+            [conflicting, equivalentUnderAnotherName]);
+
+        Assert.Equal("same_name_conflict", diagnostic.Status);
+        Assert.Equal(["unique"], diagnostic.Differences);
+        Assert.Equal([expected.Name, "pages_url_unique_v2"], diagnostic.SameKeyPatternIndexNames);
+        Assert.Equal(["pages_url_unique_v2"], diagnostic.EquivalentIndexNames);
+        Assert.Contains("\"unique\" : true", diagnostic.ExpectedSpecJson);
+        Assert.Contains("\"unique\" : false", diagnostic.ActualSameNameSpecJson);
+        Assert.DoesNotContain("application.pages", diagnostic.ActualSameNameSpecJson);
+        Assert.DoesNotContain("\"ns\"", diagnostic.ActualSameNameSpecJson);
+    }
+
+    [Fact]
+    public void Diagnostics_reports_partial_filter_and_exact_definition()
+    {
+        var expected = MongoIndexOperationsService.Manifest
+            .Single(item => item.Key == "customforms_channelid_url.unique");
+        var actual = new BsonDocument
+        {
+            { "name", expected.Name },
+            { "key", expected.Keys },
+            { "unique", true },
+            { "partialFilterExpression", expected.PartialFilter },
+            { "v", 2 }
+        };
+
+        var diagnostic = MongoIndexOperationsService.BuildExpectedDefinitionDiagnostic(expected, [actual]);
+
+        Assert.Equal("exact_match", diagnostic.Status);
+        Assert.Empty(diagnostic.Differences);
+        Assert.Contains("partialFilterExpression", diagnostic.ExpectedSpecJson);
+        Assert.Contains("partialFilterExpression", diagnostic.ActualSameNameSpecJson);
+    }
+
+    [Fact]
+    public async Task Diagnostics_rejects_unknown_keys_before_database_access()
+    {
+        var service = new MongoIndexOperationsService(null!);
+
+        var exception = await Assert.ThrowsAsync<MongoIndexOperationValidationException>(() =>
+            service.DiagnoseAsync(["not-allowlisted"]));
+
+        Assert.Contains("Unknown Mongo index key(s): not-allowlisted.", exception.Message);
+    }
+
+    [Fact]
+    public async Task Diagnostics_endpoint_requires_operational_scope_and_returns_read_only_report()
+    {
+        var service = new RecordingMongoIndexOperationsService();
+        var controller = new MongoIndexesController(service);
+        var action = typeof(MongoIndexesController).GetMethod(nameof(MongoIndexesController.Diagnostics));
+
+        Assert.Equal("diagnostics", action?.GetCustomAttributes<HttpGetAttribute>().Single().Template);
+        Assert.Equal(
+            AuthorizationPermissionKeys.MongoIndexesInitialize,
+            Assert.Single(action!.GetCustomAttributes<RequireApiKeyScopeAttribute>()).Scope);
+
+        var response = Assert.IsType<OkObjectResult>(
+            await controller.Diagnostics(["pages_url.unique"], CancellationToken.None));
+
+        Assert.Same(service.DiagnosticsResult, response.Value);
+        Assert.Equal(["pages_url.unique"], service.DiagnosticKeys);
+    }
+
+    [Fact]
     public void Shortlink_manifest_requires_unique_normalized_code_index_without_collation()
     {
         var entry = MongoIndexOperationsService.Manifest.Single(item => item.Key == "shortlinks.code.unique");
@@ -435,15 +520,19 @@ public sealed class MongoIndexOperationsTests
         Assert.Equal(MongoIndexOperationsService.Manifest.Count - 1, result.VerifiedCount);
         Assert.Equal(0, result.UnverifiedCount);
         Assert.Equal("mongo_operation_failed", result.Items[0].ErrorCode);
+        Assert.Contains("Simulated index creation failure.", result.Items[0].Diagnostic);
+        Assert.Contains(nameof(InvalidOperationException), result.Items[0].Diagnostic);
+        Assert.DoesNotContain("   at ", result.Items[0].Diagnostic);
     }
 
     [Fact]
     public async Task Initialization_reports_apply_failure_when_follow_up_audit_verifies_the_index()
     {
-        var failedKey = MongoIndexOperationsService.Manifest[0].Key;
         var service = new RecordingMongoIndexOperationsService
         {
-            FailingApplyKey = failedKey,
+            ApplyFailure = new MongoIndexOperationException(
+                "Simulated wrapped apply failure.",
+                new MongoException("Provider-specific explanation.")),
             AuditExistsOverride = _ => true
         };
         var initialization = new MongoIndexInitializationService(
@@ -456,6 +545,9 @@ public sealed class MongoIndexOperationsTests
         Assert.Equal("verified", result.Items[0].Status);
         Assert.Equal("verified_after_apply_error", result.Items[0].Action);
         Assert.Equal("apply_failed_but_verified", result.Items[0].WarningCode);
+        Assert.Contains("Simulated wrapped apply failure.", result.Items[0].Diagnostic);
+        Assert.Contains("Provider-specific explanation.", result.Items[0].Diagnostic);
+        Assert.DoesNotContain("   at ", result.Items[0].Diagnostic);
     }
 
     [Fact]
@@ -475,6 +567,9 @@ public sealed class MongoIndexOperationsTests
         Assert.Equal(MongoIndexOperationsService.Manifest.Count - 1, result.VerifiedCount);
         Assert.Equal("unverified", result.Items[0].Status);
         Assert.Equal("mongo_operation_failed", result.Items[0].ErrorCode);
+        Assert.Contains("provider details", result.Items[0].Diagnostic);
+        Assert.Contains(nameof(MongoException), result.Items[0].Diagnostic);
+        Assert.DoesNotContain("   at ", result.Items[0].Diagnostic);
         Assert.Equal(MongoIndexOperationsService.Manifest.Count, service.AppliedKeys.Count);
     }
 
@@ -507,6 +602,7 @@ public sealed class MongoIndexOperationsTests
         var result = Assert.IsType<MongoIndexInitializationResult>(response.Value);
         Assert.Equal(1, result.FailedCount);
         Assert.Equal(MongoIndexOperationsService.Manifest.Count, result.Items.Count);
+        Assert.Contains("Simulated index creation failure.", result.Items[0].Diagnostic);
     }
 
     [Fact]
@@ -559,12 +655,25 @@ public sealed class MongoIndexOperationsTests
     {
         public IList<string> RemovalKeys { get; private set; } = [];
         public IList<MongoIndexRemovalResult> RemovalResults { get; set; } = [];
+        public IList<string>? DiagnosticKeys { get; private set; }
+        public MongoIndexDiagnosticsResult DiagnosticsResult { get; } = new(
+            "attempt",
+            DateTime.UnixEpoch,
+            []);
         public List<string> AppliedKeys { get; } = [];
         public List<string> AuditedKeys { get; } = [];
         public string? FailingApplyKey { get; set; }
         public string? FailingAuditKey { get; set; }
         public Exception? ApplyFailure { get; set; }
         public Func<string, bool>? AuditExistsOverride { get; set; }
+
+        public Task<MongoIndexDiagnosticsResult> DiagnoseAsync(
+            IList<string>? keys = null,
+            CancellationToken cancellationToken = default)
+        {
+            DiagnosticKeys = keys;
+            return Task.FromResult(DiagnosticsResult);
+        }
 
         public Task<IList<MongoIndexAuditItem>> AuditAsync(
             IList<string>? keys = null,

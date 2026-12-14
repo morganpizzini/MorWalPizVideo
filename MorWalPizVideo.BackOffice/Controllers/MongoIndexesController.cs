@@ -32,6 +32,26 @@ public class MongoIndexesController(
         return Ok(audit);
     }
 
+    [HttpGet("diagnostics")]
+    [RequireApiKeyScope(AuthorizationPermissionKeys.MongoIndexesInitialize)]
+    public async Task<IActionResult> Diagnostics([FromQuery] string[]? keys, CancellationToken cancellationToken)
+    {
+        if (operationsService is null)
+            return OperationsUnavailable();
+
+        try
+        {
+            var diagnostics = await operationsService.DiagnoseAsync(keys, cancellationToken);
+            return diagnostics.HasInspectionFailures
+                ? StatusCode(StatusCodes.Status500InternalServerError, diagnostics)
+                : Ok(diagnostics);
+        }
+        catch (MongoIndexOperationValidationException exception)
+        {
+            return BadRequest(exception.Message);
+        }
+    }
+
     [HttpPost("apply")]
     public async Task<IActionResult> Apply([FromBody] ApplyMongoIndexesRequest request, CancellationToken cancellationToken)
     {

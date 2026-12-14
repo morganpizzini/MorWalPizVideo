@@ -135,6 +135,8 @@ describe("Workshop account transport", () => {
       productionDate: "2026-11-13T00:00:00Z",
       quantityProduced: 250,
       bulletProductId: "bullet-product",
+      primerUntracked: false,
+      bulletUntracked: false,
       primerLotAllocations: [{ lotId: "primer-lot", quantity: 250 }],
       bulletLotAllocations: [{ lotId: "bullet-lot", quantity: 250 }],
       notes: "range session",
@@ -207,6 +209,7 @@ describe("Workshop account transport", () => {
     expect(inventory.products.every((product) => product.revision === 0)).toBe(true);
     expect(inventory.supportsPackageQuantities).toBe(false);
     expect(inventory.supportsProductManagement).toBe(false);
+    expect(inventory.supportsUntrackedProductionSupplies).toBe(false);
   });
 
   it("rejects unknown supply type strings instead of silently casting them", async () => {
@@ -238,6 +241,8 @@ describe("Workshop account transport", () => {
       productionDate: "2026-11-14T00:00:00Z",
       quantityProduced: 75,
       bulletProductId: "bullet-product",
+      primerUntracked: false,
+      bulletUntracked: false,
       primerLotAllocations: [{ lotId: "primer-lot", quantity: 75 }],
       bulletLotAllocations: [{ lotId: "bullet-lot", quantity: 75 }],
       notes: "corrected",

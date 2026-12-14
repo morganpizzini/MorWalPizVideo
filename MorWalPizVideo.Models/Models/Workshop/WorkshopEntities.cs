@@ -218,6 +218,8 @@ public sealed record ProductionSession : BaseEntity
     [BsonElement("bulletProductId")] public string BulletProductId { get; init; } = string.Empty;
     [BsonElement("primerLotAllocations")] public IReadOnlyList<WorkshopLotAllocation> PrimerLotAllocations { get; init; } = [];
     [BsonElement("bulletLotAllocations")] public IReadOnlyList<WorkshopLotAllocation> BulletLotAllocations { get; init; } = [];
+    [BsonElement("primerUntracked")] public bool PrimerUntracked { get; init; }
+    [BsonElement("bulletUntracked")] public bool BulletUntracked { get; init; }
     [BsonElement("revision")] public long Revision { get; init; }
 }
 
@@ -236,7 +238,11 @@ public sealed record WorkshopProductionCorrectionFact(
     string BulletProductId,
     string? Notes,
     IReadOnlyList<WorkshopLotAllocation> PrimerLotAllocations,
-    IReadOnlyList<WorkshopLotAllocation> BulletLotAllocations);
+    IReadOnlyList<WorkshopLotAllocation> BulletLotAllocations,
+    bool PreviousPrimerUntracked = false,
+    bool PreviousBulletUntracked = false,
+    bool PrimerUntracked = false,
+    bool BulletUntracked = false);
 
 public sealed record AmmoBatch : BaseEntity
 {
@@ -252,6 +258,8 @@ public sealed record AmmoBatch : BaseEntity
     [BsonElement("bulletProductId")] public string BulletProductId { get; init; } = string.Empty;
     [BsonElement("primerLotAllocations")] public IReadOnlyList<WorkshopLotAllocation> PrimerLotAllocations { get; init; } = [];
     [BsonElement("bulletLotAllocations")] public IReadOnlyList<WorkshopLotAllocation> BulletLotAllocations { get; init; } = [];
+    [BsonElement("primerUntracked")] public bool PrimerUntracked { get; init; }
+    [BsonElement("bulletUntracked")] public bool BulletUntracked { get; init; }
 }
 
 public sealed record AmmoAllocation : BaseEntity
