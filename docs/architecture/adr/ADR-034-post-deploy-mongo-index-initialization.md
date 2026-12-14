@@ -36,7 +36,13 @@ database and does not change FreezerAnalysis's separate database.
   For each key it attempts the existing additive apply operation, then audits
   the actual index definition even when apply fails. An error for one index
   does not prevent attempts for later entries. The service never removes or
-  replaces indexes, cleans data, or performs backfills.
+  replaces indexes, cleans data, or performs backfills. An index registered in
+  the removal manifest as a legacy predecessor may satisfy audit/apply
+  verification for its replacement key only when its full expected definition
+  matches; the removal operation still requires the canonical replacement
+  index by name before it can drop that legacy index. This supports the
+  equivalent legacy `ux_shortlinks_code_ci` index without creating a duplicate
+  index under `ux_shortlinks_code`.
 - The endpoint returns the attempt ID, verified/failed/unverified counts, and
   per-index status, action, phase, safe error code, generic message, and the
   caught exception and inner exception messages when an apply or audit fails.

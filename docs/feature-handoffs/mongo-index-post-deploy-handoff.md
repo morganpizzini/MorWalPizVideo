@@ -1,7 +1,7 @@
 # Indici MongoDB BackOffice dopo il deploy
 
-Stato: implementato nel sorgente e verificato con test mirati; deploy e
-configurazione GitHub/Azure non eseguiti né verificati.
+Stato: completato nel sorgente e verificato con test mirati. Il deploy reale e
+la configurazione GitHub/Azure restano verifiche operative successive.
 
 ## Outcome
 
@@ -29,6 +29,10 @@ secret, non come variabile GitHub non cifrata.
   rimozione. L'apply verifica prima gli indici esistenti e può interrompersi
   al primo errore; il servizio di inizializzazione applica quindi un indice
   alla volta e audita dopo ogni tentativo. Non rimuove né sostituisce indici.
+  Per la voce short link accetta in audit/apply il nome legacy
+  `ux_shortlinks_code_ci` solo se tutte le opzioni e le chiavi attese
+  corrispondono; così evita di creare un secondo indice equivalente. La
+  rimozione legacy continua a richiedere l'indice sostitutivo col nome canonico.
 - [MongoIndexesController](../../MorWalPizVideo.BackOffice/Controllers/MongoIndexesController.cs)
   espone audit, apply e remove esistenti più initialize con `[ApiKeyAuth]` e
   verifica dello scope dedicato. Initialize restituisce 200 solo se ogni
@@ -62,6 +66,10 @@ secret, non come variabile GitHub non cifrata.
 - [ADR-033](../architecture/adr/ADR-033-feedback-report-ai-github-triage.md)
   documenta anche diagnostiche ServerAPI indipendenti. I record storici degli
   indici sono mostrati dalla UI feedback e non richiedono cancellazione.
+- Validazione completata: build Release del progetto test riuscita; tutti i 42
+  `MongoIndexOperationsTests` passati. Il build segnala anche advisory ImageSharp
+  e warning di dipendenze/nullabilità non causati da questa modifica.
+  L'esito del workflow e l'indice live restano da verificare al prossimo deploy.
 
 ## Implemented Design
 

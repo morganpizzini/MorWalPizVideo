@@ -517,9 +517,7 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
                     attemptId);
             }
 
-            var exists = indexDocs.Any(x =>
-                x.GetValue("name", string.Empty).AsString == entry.Name &&
-                HasExpectedDefinition(x, entry));
+            var exists = HasExpectedOrApprovedLegacyDefinition(indexDocs, entry);
             results.Add(new MongoIndexAuditItem(entry.Key, entry.Collection, entry.Name, exists, entry.Keys.ToJson()));
         }
 
@@ -608,11 +606,19 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
         var matches = namedIndex is not null &&
             differences.Count == 0 &&
             HasExpectedDefinition(namedIndex, expected);
+        var matchesApprovedLegacyName = namedIndex is null &&
+            HasExpectedOrApprovedLegacyDefinition(actualIndexes, expected);
 
         return new MongoIndexExpectedDefinition(
             expected.Key,
             expected.Name,
-            matches ? "exact_match" : namedIndex is null ? "missing" : "same_name_conflict",
+            matches
+                ? "exact_match"
+                : namedIndex is not null
+                    ? "same_name_conflict"
+                    : matchesApprovedLegacyName
+                        ? "equivalent"
+                        : "missing",
             BuildExpectedSpec(expected).ToJson(),
             namedIndex is null ? null : ToDiagnosticSpec(namedIndex).ToJson(),
             differences,
@@ -765,9 +771,7 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
                         "audit",
                         currentAttemptId);
                 }
-                if (currentIndexes.Any(index =>
-                    index.GetValue("name", string.Empty).AsString == entry.Name &&
-                    HasExpectedDefinition(index, entry)))
+                if (HasExpectedOrApprovedLegacyDefinition(currentIndexes, entry))
                 {
                     results.Add(new MongoIndexApplyResult(entry.Key, entry.Collection, entry.Name, "skipped_existing"));
                     continue;
@@ -883,6 +887,28 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             collationMatches &&
             partialFilterMatches &&
             expirationMatches;
+    }
+
+    internal static bool HasExpectedOrApprovedLegacyDefinition(
+        IReadOnlyList<BsonDocument> indexDocuments,
+        MongoIndexManifestEntry expected)
+    {
+        var expectedNameIndex = indexDocuments.FirstOrDefault(index =>
+            string.Equals(
+                index.GetValue("name", string.Empty).AsString,
+                expected.Name,
+                StringComparison.Ordinal));
+        if (expectedNameIndex is not null)
+            return HasExpectedDefinition(expectedNameIndex, expected);
+
+        return indexDocuments.Any(index =>
+            RemovalManifest.Any(removal =>
+                string.Equals(removal.ReplacementKey, expected.Key, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(
+                    removal.Name,
+                    index.GetValue("name", string.Empty).AsString,
+                    StringComparison.Ordinal)) &&
+            HasExpectedDefinition(index, expected));
     }
 
     private async Task<List<BsonDocument>> ListIndexesAsync(

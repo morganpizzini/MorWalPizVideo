@@ -65,11 +65,11 @@ curl --fail-with-body --silent --show-error --get \
 
 In each collection, `actualIndexes[].specJson` is the index definition returned
 by the Mongo API with namespace metadata omitted. Each `expectedIndexes[]` item
-reports `exact_match`, `same_name_conflict`, `missing`, `missing_collection`,
-or `inspection_failed`; `differences` names mismatched options. The API does
-not report the Cosmos account's MongoDB compatibility version, throughput,
-partition key, or duplicate documents. Share the JSON response with secrets and
-host-specific values removed; never share the API key.
+reports `exact_match`, `equivalent`, `same_name_conflict`, `missing`,
+`missing_collection`, or `inspection_failed`; `differences` names mismatched
+options. The API does not report the Cosmos account's MongoDB compatibility
+version, throughput, partition key, or duplicate documents. Share the JSON
+response with secrets and host-specific values removed; never share the API key.
 
 ## One-collection backup and index migration
 
@@ -260,6 +260,14 @@ An index is `skipped_existing` only when its key pattern and declared uniqueness
 partial filter, collation and expiration options match the manifest. A same-name
 index with a different definition is not treated as a match and must be reconciled
 through an explicit reviewed operation.
+
+An alternate index name is accepted for initialization verification only when
+that exact name is listed as a legacy predecessor for the manifest key and its
+key pattern and declared options match. For example, `ux_shortlinks_code_ci`
+can satisfy `shortlinks.code.unique` when it is the expected unique binary
+`{ "code": 1 }` index. Initialization then skips creating a duplicate named
+`ux_shortlinks_code`. This does not satisfy legacy removal: removal still
+requires the canonical replacement index by its manifest name.
 
 ## Legacy removal contract
 

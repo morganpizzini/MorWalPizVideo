@@ -431,6 +431,56 @@ public sealed class MongoIndexOperationsTests
     }
 
     [Fact]
+    public void Approved_legacy_shortlink_name_verifies_only_when_its_definition_matches()
+    {
+        var expected = MongoIndexOperationsService.Manifest
+            .Single(item => item.Key == "shortlinks.code.unique");
+        var legacy = new BsonDocument
+        {
+            { "name", "ux_shortlinks_code_ci" },
+            { "key", new BsonDocument("code", 1) },
+            { "unique", true }
+        };
+        var nonUnique = legacy.DeepClone().AsBsonDocument;
+        nonUnique["unique"] = false;
+        var collated = legacy.DeepClone().AsBsonDocument;
+        collated["collation"] = new BsonDocument { { "locale", "en" }, { "strength", 2 } };
+        var unapprovedName = legacy.DeepClone().AsBsonDocument;
+        unapprovedName["name"] = "some_other_code_index";
+        var conflictingCanonical = legacy.DeepClone().AsBsonDocument;
+        conflictingCanonical["name"] = expected.Name;
+        conflictingCanonical["unique"] = false;
+
+        Assert.True(MongoIndexOperationsService.HasExpectedOrApprovedLegacyDefinition([legacy], expected));
+        Assert.False(MongoIndexOperationsService.HasExpectedOrApprovedLegacyDefinition([nonUnique], expected));
+        Assert.False(MongoIndexOperationsService.HasExpectedOrApprovedLegacyDefinition([collated], expected));
+        Assert.False(MongoIndexOperationsService.HasExpectedOrApprovedLegacyDefinition([unapprovedName], expected));
+        Assert.False(MongoIndexOperationsService.HasExpectedOrApprovedLegacyDefinition(
+            [legacy, conflictingCanonical],
+            expected));
+    }
+
+    [Fact]
+    public void Diagnostics_reports_approved_legacy_shortlink_index_as_equivalent()
+    {
+        var expected = MongoIndexOperationsService.Manifest
+            .Single(item => item.Key == "shortlinks.code.unique");
+        var legacy = new BsonDocument
+        {
+            { "name", "ux_shortlinks_code_ci" },
+            { "key", new BsonDocument("code", 1) },
+            { "unique", true }
+        };
+
+        var diagnostic = MongoIndexOperationsService.BuildExpectedDefinitionDiagnostic(expected, [legacy]);
+
+        Assert.Equal("equivalent", diagnostic.Status);
+        Assert.Null(diagnostic.ActualSameNameSpecJson);
+        Assert.Empty(diagnostic.Differences);
+        Assert.Equal(["ux_shortlinks_code_ci"], diagnostic.EquivalentIndexNames);
+    }
+
+    [Fact]
     public void Replacement_definition_requires_unique_url_index()
     {
         var desired = MongoIndexOperationsService.Manifest.Single(item => item.Key == "pages_url.unique");
