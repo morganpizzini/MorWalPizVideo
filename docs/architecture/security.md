@@ -237,9 +237,15 @@ with the dedicated `mongoindexes.initialize` scope. The GitHub `production`
 environment supplies its key through the `MONGO_INDEX_INITIALIZATION_API_KEY`
 secret. This scope gates only the new initialization action; existing
 `/api/mongoindexes/audit`, `/apply`, and `/remove` routes retain their previous
-API-key authorization behavior. Treat the GitHub key as privileged, keep it in
-the protected environment, and rotate or revoke it through existing API-key
-controls.
+API-key authorization behavior. The API-key administration screen supports
+optional per-key scopes; unscoped keys retain their existing access to
+endpoints that do not explicitly require a scope. A method-level
+`RequireApiKeyScope` requirement checks the matching scope on the API-key
+identity, not on a separate JWT identity. The key's last-used timestamp records
+successful API-key authentication and does not indicate that endpoint
+authorization succeeded. Treat the GitHub key as privileged, keep it in the
+protected environment, and grant the initialization scope through existing
+API-key controls.
 
 The effective impersonated target identity is used for ordinary content/channel authorization, while the primary actor remains the audit and CSRF identity. Administrators can select any channel; normal users can select only owned channels. Video collaborators can read but not mutate shared videos. Compilation management and other BackOffice resources remain scoped, but public compilation URLs and short-link redirects are anonymous global lookups. Scoped responses and caches must include channel and effective-identity authorization inputs; public URL caches must remain global.
 

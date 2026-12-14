@@ -12,15 +12,20 @@ export default async function action({ request, params }: ActionFunctionArgs) {
   const rateLimitPerMinute = parseInt(formData.get('rateLimitPerMinute') as string, 10);
   const expiresAt = formData.get('expiresAt') as string;
   const allowedIpAddressesStr = formData.get('allowedIpAddresses') as string;
-  const requestedChannelId = (formData.get('channelId') as string | null)?.trim() || getSelectedChannelId();
+  const scopes = String(formData.get('scopes') ?? '')
+    .split(/\r?\n/)
+    .map(scope => scope.trim())
+    .filter(scope => scope.length > 0);
+  const requestedChannelId =
+    (formData.get('channelId') as string | null)?.trim() || getSelectedChannelId();
 
   if (!name) {
     return {
       success: false,
       errors: {
         fields: { name: 'Name is required' },
-        generics: []
-      }
+        generics: [],
+      },
     };
   }
 
@@ -29,13 +34,16 @@ export default async function action({ request, params }: ActionFunctionArgs) {
       success: false,
       errors: {
         fields: { rateLimitPerMinute: 'Rate limit must be at least 1' },
-        generics: []
-      }
+        generics: [],
+      },
     };
   }
 
   const allowedIpAddresses = allowedIpAddressesStr
-    ? allowedIpAddressesStr.split('\n').map(ip => ip.trim()).filter(ip => ip.length > 0)
+    ? allowedIpAddressesStr
+        .split('\n')
+        .map(ip => ip.trim())
+        .filter(ip => ip.length > 0)
     : [];
 
   const payload = {
@@ -44,15 +52,21 @@ export default async function action({ request, params }: ActionFunctionArgs) {
     rateLimitPerMinute,
     expiresAt: expiresAt || null,
     allowedIpAddresses,
-    ...(id && authService.getPermissions().includes(permissions.apikeys.manage) && requestedChannelId
+    scopes,
+    ...(id &&
+    authService.getPermissions().includes(permissions.apikeys.manage) &&
+    requestedChannelId
       ? { channelId: requestedChannelId }
-      : {})
+      : {}),
   };
 
   try {
     if (id) {
       // Update existing API key
-      const response = await put(ComposeUrl(endpoints.APIKEYS_DETAIL, { id: encodeURIComponent(id) }), { ...payload, id });
+      const response = await put(
+        ComposeUrl(endpoints.APIKEYS_DETAIL, { id: encodeURIComponent(id) }),
+        { ...payload, id }
+      );
       if (response?.errors) {
         return {
           success: false,
@@ -74,15 +88,15 @@ export default async function action({ request, params }: ActionFunctionArgs) {
       // Return the response with the new key to display it
       return {
         success: true,
-        data: response
+        data: response,
       };
     }
   } catch (error) {
     return {
       success: false,
       errors: {
-        generics: [(error as Error).message || 'An unexpected error occurred']
-      }
+        generics: [(error as Error).message || 'An unexpected error occurred'],
+      },
     };
   }
 }

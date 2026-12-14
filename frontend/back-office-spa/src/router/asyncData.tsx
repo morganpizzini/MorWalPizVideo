@@ -8,7 +8,10 @@ export interface DeferredRouteData<T> {
 }
 
 export function deferRouteData<T>(data: T | Promise<T>): DeferredRouteData<T> {
-  return { data: Promise.resolve(data) };
+  const promise = Promise.resolve(data);
+  // Await surfaces the original rejection, but may mount after the promise settles.
+  void promise.catch(() => undefined);
+  return { data: promise };
 }
 
 export function useResolvedLoaderData<T>(): T {

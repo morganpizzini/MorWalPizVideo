@@ -385,6 +385,7 @@ builder.Services.AddAuthorization(options =>
 });
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, AllowUserPolicyProvider>();
 builder.Services.AddScoped<IAuthorizationHandler, AllowUserAuthorizationHandler>();
+builder.Services.AddSingleton<IAuthorizationHandler, ApiKeyScopeAuthorizationHandler>();
 builder.Services.AddScoped<IUserAuthorizationEvaluator, UserAuthorizationEvaluator>();
 builder.Services.AddScoped<IUserAccessResolver, UserAccessResolver>();
 builder.Services.AddScoped<IImpersonationService, ImpersonationService>();
@@ -402,7 +403,9 @@ builder.Services.AddScoped<IApiKeyService, ApiKeyService>();
 builder.Services.AddSingleton<IApiKeyRateLimitingService, ApiKeyRateLimitingService>();
 
 builder.Services.AddAuthentication()
-    .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>("ApiKey", options => { });
+    .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(
+        ApiKeyAuthenticationDefaults.Scheme,
+        options => { });
 
 // ADR-002: internal cache operations authenticated service identity (BackOffice -> ServerAPI CacheController).
 builder.Services.Configure<InternalServiceSettings>(builder.Configuration.GetSection("InternalServiceSettings"));

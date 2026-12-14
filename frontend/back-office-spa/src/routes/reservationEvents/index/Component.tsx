@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Link, useLoaderData } from 'react-router';
+import { Link } from 'react-router';
+import { useResolvedLoaderData } from '@/router/asyncData';
 import type { ReservationEventSummary } from '@morwalpizvideo/models';
 import type { ReservationPage } from '@morwalpizvideo/models';
 import { getAdminReservationEvents, getPublicAccountErrorMessage } from '@morwalpizvideo/services';
 import PageHeader from '@components/PageHeader';
 
 export default function ReservationEventsIndex() {
-  const page = useLoaderData() as ReservationPage<ReservationEventSummary>;
+  const page = useResolvedLoaderData<ReservationPage<ReservationEventSummary>>();
   const [items, setItems] = useState(page.items);
   const [cursor, setCursor] = useState(page.nextCursor);
   const [loading, setLoading] = useState(false);

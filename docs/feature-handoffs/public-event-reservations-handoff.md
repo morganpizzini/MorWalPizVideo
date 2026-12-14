@@ -20,6 +20,24 @@ BackOffice reservation endpoints are included in the shared admin transport's
 channel-scoped route families, so reservation requests carry the selected
 `X-Channel-Id` header.
 
+The BackOffice list and detail now use the existing `useResolvedLoaderData`
+hook instead of treating the protected route's deferred wrapper as an API
+payload. This fixes the empty-list `items.length` crash and the corresponding
+detail initialization failure without substituting defaults for failed loads.
+The detail editor refreshes its event, form sources and drafts after route
+revalidation. The shared deferred-data helper observes early rejections while
+preserving the rejected promise for the existing error boundary.
+
+This loading correction modifies the reservation index/detail components,
+`frontend/back-office-spa/src/router/asyncData.tsx` and its rejection test,
+and adds `frontend/back-office-spa/src/routes/reservationEvents/routes.test.tsx`.
+The new tests use the actual protected lazy routes, loaders and deferred
+boundary with mocked API services. They cover loading, the exact
+`{"items":[],"nextCursor":null}` response, pagination, list-to-detail navigation,
+form sources, attendee answers, configuration/form-copy/slot submissions,
+publish/unpublish, accept/revoke, mutation/load errors, orphaned events, and
+list/detail revalidation.
+
 Public discovery now computes available future slots in the Mongo aggregation,
 joins only same-channel live calendar events, sorts by the next available slot,
 and limits returned records to 20. This avoids the prior fixed 100-document
@@ -38,6 +56,10 @@ the services they own.
 
 Focused validation performed:
 
+- Loading correction: `yarn --cwd frontend workspace back-office-spa test --passWithNoTests=false --run src/routes/reservationEvents/routes.test.tsx src/routes/reservationEvents/detail/Component.test.tsx src/router/asyncData.test.tsx src/router/guards.test.ts` — 30 passed, with no unhandled rejections.
+- Loading correction: `yarn --cwd frontend workspace back-office-spa test --passWithNoTests=false` — all 466 tests passed; existing Node `TimeoutNaNWarning` warnings remain.
+- Loading correction: `yarn --cwd frontend workspace back-office-spa build` — TypeScript and production bundling passed; existing chunk-size warnings remain.
+- Loading correction: headless Chromium smoke check against the production preview with intercepted local API fixtures passed. Verified desktop (1440px) and mobile (390px) empty/detail rendering, actual fetch `X-Channel-Id` headers, navigation, configuration save with a new slot, and publish/unpublish, with no page errors. Captures were inspected; this is not deployed-backend or real-account verification.
 - `RESERVATION_TEST_MONGO_URI=mongodb://127.0.0.1:27018 dotnet test MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore -m:1 -p:BuildInParallel=false --filter "FullyQualifiedName~ReservationEventTests|FullyQualifiedName~ReservationEventEndpointTests|FullyQualifiedName~ReservationEventMongoTests"` — 11 passed against unit/mock, host, and disposable Mongo coverage. Real Mongo checks exercised availability aggregation with same-channel calendar lookup and CAS using independent repository clients.
 - `yarn --cwd frontend workspace morwalpizvideo.client test src/routes/reservations/Component.test.tsx src/routes/account/ReservationHistory.test.tsx` — 4 passed.
 - Focused public reservation route, profile, question, and homepage loader tests — 12 passed.
@@ -70,8 +92,9 @@ Still required before production activation:
   blocker; do not weaken authorization to bypass it.
 - Verify Hangfire scheduling/monitoring and backup expiry plus restore-time
   redaction. Source cleanup cannot erase a retained backup.
-- Add focused BackOffice route/component and mobile/keyboard visual evidence;
-  type/build success does not establish those runtime behaviors.
+- Complete real-backend BackOffice browser flows and keyboard/accessibility
+  qualification. The protected-route tests and desktop/mobile Chromium checks
+  above use mocked APIs, not production permissions or persistence.
 
 ## Outcome
 

@@ -23,6 +23,7 @@ export interface CreateApiKeyRequest {
   rateLimitPerMinute?: number;
   allowedIpAddresses?: string[];
   expiresAt?: string;
+  scopes?: string[];
   channelId?: string;
 }
 
@@ -36,6 +37,7 @@ export interface CreateApiKeyResponse {
   expiresAt: string | null;
   createdAt: string;
   channelId: string | null;
+  scopes: string[];
   message: string;
 }
 
@@ -45,6 +47,7 @@ export interface UpdateApiKeyRequest {
   rateLimitPerMinute?: number;
   allowedIpAddresses?: string[];
   expiresAt?: string;
+  scopes?: string[];
   channelId?: string;
 }
 

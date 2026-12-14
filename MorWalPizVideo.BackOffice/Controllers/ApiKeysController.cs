@@ -48,6 +48,11 @@ public class ApiKeysController : ControllerBase
             return BadRequest(new { message = "Name is required" });
         }
 
+        if (request.Scopes?.Any(scope => scope is null) == true)
+        {
+            return BadRequest(new { message = "Scopes cannot contain null values." });
+        }
+
         var channelId = HttpContext.GetChannelContext().ChannelId;
 
         // Check if name already exists
@@ -148,6 +153,11 @@ public class ApiKeysController : ControllerBase
             return NotFound(new { message = "API key not found" });
         }
 
+        if (request.Scopes?.Any(scope => scope is null) == true)
+        {
+            return BadRequest(new { message = "Scopes cannot contain null values." });
+        }
+
         var channelContext = HttpContext.GetChannelContext();
         var targetChannelId = apiKey.ChannelId;
         if (request.ChannelId is not null)
@@ -176,7 +186,9 @@ public class ApiKeysController : ControllerBase
             RateLimitPerMinute = request.RateLimitPerMinute ?? apiKey.RateLimitPerMinute,
             AllowedIpAddresses = request.AllowedIpAddresses ?? apiKey.AllowedIpAddresses,
             ExpiresAt = request.ExpiresAt ?? apiKey.ExpiresAt,
-            Scopes = request.Scopes ?? apiKey.Scopes,
+            Scopes = request.Scopes is null
+                ? apiKey.Scopes
+                : ApiKeyScopeNormalizer.Normalize(request.Scopes),
             ChannelId = targetChannelId
         };
 
@@ -274,7 +286,7 @@ public record CreateApiKeyRequest
     public int? RateLimitPerMinute { get; init; }
     public List<string>? AllowedIpAddresses { get; init; }
     public DateTime? ExpiresAt { get; init; }
-    public List<string>? Scopes { get; init; }
+    public List<string?>? Scopes { get; init; }
 }
 
 public record CreateApiKeyResponse
@@ -299,7 +311,7 @@ public record UpdateApiKeyRequest
     public int? RateLimitPerMinute { get; init; }
     public List<string>? AllowedIpAddresses { get; init; }
     public DateTime? ExpiresAt { get; init; }
-    public List<string>? Scopes { get; init; }
+    public List<string?>? Scopes { get; init; }
     public string? ChannelId { get; init; }
 }
 

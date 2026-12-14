@@ -49,10 +49,8 @@ describe('async route data boundary', () => {
   });
 
   it('renders the shared error state when route data rejects', async () => {
-    const rejected = Promise.reject(new Error('Request failed'));
-    rejected.catch(() => undefined);
     const router = renderRoute(
-      () => deferRouteData(rejected),
+      () => deferRouteData(Promise.reject(new Error('Request failed'))),
       () => <div>ready</div>
     );
 

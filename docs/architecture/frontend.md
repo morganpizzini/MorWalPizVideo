@@ -67,6 +67,10 @@ unchanged unless they import the theme subpath.
 - React 19 and React Router data routes.
 - Protected root loader validates authentication.
 - Feature routes use loaders, actions, and fetchers.
+- Protected lazy loaders return a deferred `{ data: Promise<T> }` wrapper.
+  Feature components consume `useResolvedLoaderData<T>()` inside the shared
+  async boundary, not the wrapper returned by `useLoaderData`. The boundary
+  renders rejected loads as errors, including promises that reject before mount.
 - React Bootstrap, Lucide icons, shared services, and local reusable management components. Toasts use the shared opt-in layout notification provider through the existing BackOffice compatibility imports.
 - The installable shell uses the same-origin `manifest.webmanifest` and the existing `/push-sw.js` registration. `beforeinstallprompt` is captured before router bootstrap and exposed only inside the authenticated shell; no offline cache or authenticated response caching is introduced.
 

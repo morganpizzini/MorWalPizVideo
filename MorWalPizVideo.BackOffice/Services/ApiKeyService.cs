@@ -29,7 +29,7 @@ public class ApiKeyService : IApiKeyService
         int? rateLimitPerMinute = null,
         List<string>? allowedIpAddresses = null,
         DateTime? expiresAt = null,
-        List<string>? scopes = null)
+        IEnumerable<string?>? scopes = null)
     {
         var unhashedKey = GenerateApiKey();
         var hashedKey = HashApiKey(unhashedKey);
@@ -44,7 +44,7 @@ public class ApiKeyService : IApiKeyService
             RateLimitPerMinute = rateLimitPerMinute ?? _settings.DefaultRateLimitPerMinute,
             AllowedIpAddresses = allowedIpAddresses ?? new List<string>(),
             ExpiresAt = expiresAt,
-            Scopes = scopes?.Select(scope => scope.Trim().ToLowerInvariant()).Where(scope => scope.Length > 0).Distinct().ToList() ?? [],
+            Scopes = ApiKeyScopeNormalizer.Normalize(scopes),
             CreationDateTime = DateTime.UtcNow
         };
 

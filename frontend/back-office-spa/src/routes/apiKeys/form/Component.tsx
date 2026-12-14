@@ -26,6 +26,7 @@ const ApiKeyForm: React.FC = () => {
   const [allowedIpAddresses, setAllowedIpAddresses] = useState(
     existingApiKey?.allowedIpAddresses?.join('\n') || ''
   );
+  const [scopes, setScopes] = useState(existingApiKey?.scopes?.join('\n') || '');
   const { channels, selectedChannelId } = useChannelContext();
   const effectivePermissions = useAppStore(state => state.effectivePermissions);
   const canReassignChannel = effectivePermissions.includes(permissions.apikeys.manage);
@@ -60,6 +61,7 @@ const ApiKeyForm: React.FC = () => {
       formData.append('expiresAt', expiresAt);
     }
     formData.append('allowedIpAddresses', allowedIpAddresses);
+    formData.append('scopes', scopes);
     if (isEditMode && canReassignChannel && channelId) {
       formData.append('channelId', channelId);
     }
@@ -167,6 +169,25 @@ const ApiKeyForm: React.FC = () => {
               />
               <Form.Text className="text-muted">
                 Leave empty to allow all IP addresses. Enter one IP address per line.
+              </Form.Text>
+            </Form.Group>
+
+            <Form.Group className="mb-3">
+              <Form.Label htmlFor="api-key-scopes">Scopes</Form.Label>
+              <Form.Control
+                as="textarea"
+                id="api-key-scopes"
+                rows={3}
+                value={scopes}
+                onChange={event => setScopes(event.target.value)}
+                disabled={busy}
+                aria-describedby="api-key-scopes-help"
+                placeholder="mongoindexes.initialize"
+              />
+              <Form.Text id="api-key-scopes-help" className="text-muted">
+                Optional. Enter one scope per line. Only endpoints that require a specific scope
+                check it; unscoped keys remain valid for other endpoints. Example:{' '}
+                <code>mongoindexes.initialize</code>
               </Form.Text>
             </Form.Group>
 

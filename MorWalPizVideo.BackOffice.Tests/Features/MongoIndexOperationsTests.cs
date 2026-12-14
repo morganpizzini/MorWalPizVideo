@@ -332,7 +332,7 @@ public sealed class MongoIndexOperationsTests
     }
 
     [Fact]
-    public async Task Initialize_route_requires_api_key_scope_and_initializes_the_manifest()
+    public async Task Initialize_action_declares_scope_requirement_and_initializes_the_manifest()
     {
         var service = new RecordingMongoIndexOperationsService();
         var initialization = new MongoIndexInitializationService(
@@ -344,24 +344,14 @@ public sealed class MongoIndexOperationsTests
         Assert.NotNull(typeof(MongoIndexesController)
             .GetCustomAttributes(typeof(ApiKeyAuthAttribute), inherit: true)
             .SingleOrDefault());
+        var scopeRequirement = Assert.Single(action!.GetCustomAttributes<RequireApiKeyScopeAttribute>());
+        Assert.Equal(AuthorizationPermissionKeys.MongoIndexesInitialize, scopeRequirement.Scope);
+        Assert.Equal(ApiKeyAuthenticationDefaults.Scheme, scopeRequirement.AuthenticationSchemes);
         Assert.Equal("initialize", action?.GetCustomAttributes<HttpPostAttribute>().Single().Template);
 
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext()
-        };
-        var denied = await controller.Initialize(CancellationToken.None);
-        Assert.IsType<ForbidResult>(denied);
-
-        controller.ControllerContext = new ControllerContext
-        {
-            HttpContext = new DefaultHttpContext
-            {
-                User = new ClaimsPrincipal(new ClaimsIdentity(
-                [
-                    new Claim("scope", AuthorizationPermissionKeys.MongoIndexesInitialize)
-                ], "ApiKey"))
-            }
         };
         var allowed = await controller.Initialize(CancellationToken.None);
 

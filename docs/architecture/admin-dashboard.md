@@ -51,6 +51,13 @@ The mock `MorWalPiz` user belongs to the `admin` group. The group receives `back
 
 The SPA filters navigation using server-expanded `effectivePermissions` returned by `/api/auth/validate` and contains no local hierarchy rules. This is a presentation concern only: every protected API operation must also enforce its permission server-side.
 
+API-key create/edit forms support optional, one-per-line API-key scopes, and
+the detail page displays the assigned values. An empty scope list is valid;
+only endpoints declaring a scope requirement enforce one. Clearing the field
+removes assigned scopes, while editing a key without changing the field keeps
+its current scopes. Endpoint authorization remains server-side and checks the
+API-key identity.
+
 ## Dashboard API
 
 ### Feedback and Shooter Booking triage

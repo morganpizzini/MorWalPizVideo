@@ -98,6 +98,26 @@ const ApiKeyDetail: React.FC = () => {
               <label className="text-muted small">Expires At</label>
               <div>{apiKey.expiresAt ? new Date(apiKey.expiresAt).toLocaleString() : 'Never'}</div>
             </div>
+
+            <div className="col-12 mb-3">
+              <label className="text-muted small">Scopes</label>
+              {apiKey.scopes?.length ? (
+                <div className="d-flex flex-wrap gap-2" aria-label="Assigned API key scopes">
+                  {apiKey.scopes.map(scope => (
+                    <Badge
+                      key={scope}
+                      bg="secondary"
+                      className="text-break"
+                      style={{ overflowWrap: 'anywhere' }}
+                    >
+                      {scope}
+                    </Badge>
+                  ))}
+                </div>
+              ) : (
+                <div>No scopes assigned</div>
+              )}
+            </div>
           </div>
 
           <div className="mt-4">

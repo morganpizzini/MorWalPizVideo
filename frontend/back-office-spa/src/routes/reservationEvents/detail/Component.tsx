@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Alert, Button, Card, Form, Table } from 'react-bootstrap';
-import { Link, useLoaderData } from 'react-router';
+import { Link } from 'react-router';
+import { useResolvedLoaderData } from '@/router/asyncData';
 import type {
   AdminReservationEvent,
   AdminReservationFormSource,
@@ -99,9 +100,9 @@ function displayAnswer(answer: AnyAnswer, question: AnyQuestion | undefined): st
 }
 
 export default function ReservationEventEditor() {
-  const data = useLoaderData() as LoaderData;
+  const data = useResolvedLoaderData<LoaderData>();
   const [event, setEvent] = useState(data.reservationEvent);
-  const [formSources] = useState(data.formSources);
+  const [formSources, setFormSources] = useState(data.formSources);
   const [slots, setSlots] = useState<SlotDraft[]>(() => draftsFrom(data.reservationEvent));
   const [questions, setQuestions] = useState<AnyQuestion[]>(data.reservationEvent.form.questions);
   const [formTitle, setFormTitle] = useState(data.reservationEvent.form.title);
@@ -113,7 +114,7 @@ export default function ReservationEventEditor() {
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const updateEvent = (updated: AdminReservationEvent) => {
+  const updateEvent = useCallback((updated: AdminReservationEvent) => {
     setEvent(updated);
     setSlots(draftsFrom(updated));
     setQuestions(updated.form.questions);
@@ -121,7 +122,15 @@ export default function ReservationEventEditor() {
     setFormDescription(updated.form.description);
     setTimeZone(updated.timeZone);
     setAccountLimit(updated.maxActiveRequestsPerAccount);
-  };
+  }, []);
+
+  useEffect(() => {
+    updateEvent(data.reservationEvent);
+    setFormSources(data.formSources);
+    setSourceFormId('');
+    setError('');
+    setMessage('');
+  }, [data, updateEvent]);
 
   const saveConfiguration = async (formEvent: FormEvent) => {
     formEvent.preventDefault();

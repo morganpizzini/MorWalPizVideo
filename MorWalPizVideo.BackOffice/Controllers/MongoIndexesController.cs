@@ -65,18 +65,9 @@ public class MongoIndexesController(
     }
 
     [HttpPost("initialize")]
+    [RequireApiKeyScope(AuthorizationPermissionKeys.MongoIndexesInitialize)]
     public async Task<IActionResult> Initialize(CancellationToken cancellationToken)
     {
-        if (!User.Claims.Any(claim =>
-                claim.Type == "scope" &&
-                string.Equals(
-                    claim.Value,
-                    AuthorizationPermissionKeys.MongoIndexesInitialize,
-                    StringComparison.OrdinalIgnoreCase)))
-        {
-            return Forbid();
-        }
-
         if (initializationService is null)
             return OperationsUnavailable();
 

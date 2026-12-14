@@ -25,8 +25,12 @@ database and does not change FreezerAnalysis's separate database.
 - `POST /api/mongoindexes/initialize` requires the existing API-key
   authentication scheme and the dedicated `mongoindexes.initialize` API-key
   scope. Missing or invalid keys receive 401; valid keys without this scope
-  receive 403. The endpoint is unavailable in mock mode and returns 503 rather
-  than reporting false success.
+  receive 403. A method-level scope authorization attribute checks the claim
+  on the API-key identity. API-key scopes remain optional; the BackOffice key
+  administration screen lets an operator assign the initialization scope
+  without rotating the key. Unscoped keys retain access to endpoints that do
+  not declare a scope requirement. The endpoint is unavailable in mock mode
+  and returns 503 rather than reporting false success.
 - A scoped BackOffice service walks every entry in the executable
   `MongoIndexOperationsService.Manifest`, sequentially and independently.
   For each key it attempts the existing additive apply operation, then audits
