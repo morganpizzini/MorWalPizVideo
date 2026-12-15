@@ -67,12 +67,15 @@ aggregation and stable cursor. Public discovery computes slot availability in
 Mongo and returns the earliest 20 eligible events, excluding missing or
 cross-channel calendar sources.
 
-The source index manifest contains a unique channel/event key plus public-list,
-history and retention query indexes. The existing post-deploy index operation
-is non-blocking, so its successful HTTP response or deployment does not itself
-authorize activation. The configured public account host currently has a
-separate deployed CSRF/authentication release blocker; this decision does not
-weaken the host policy to work around it.
+The source index manifest contains a unique channel/event key plus channel
+paging, public-list, history and retention query indexes. Channel paging
+filters by `channelId` and sorts by `calendarEventId`, then `_id`; the
+`calendarEventId`/`_id` compound index matches the provider's required sort
+definition while retaining the continuation cursor. The existing post-deploy
+index operation is non-blocking, so its successful HTTP response or deployment
+does not itself authorize activation. The configured public account host
+currently has a separate deployed CSRF/authentication release blocker; this
+decision does not weaken the host policy to work around it.
 
 ## Migration And Rollback
 

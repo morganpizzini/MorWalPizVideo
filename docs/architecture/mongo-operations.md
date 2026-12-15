@@ -56,6 +56,7 @@ Source-owned index operations now exist:
   privacy review. See [ADR-032](adr/ADR-032-platform-email-history.md).
 - Public event reservations add the unique
   `reservationevents_channel_calendar.unique` index and the
+  `reservationevents_calendar_id_sort`,
   `reservationevents_channel_published_slotstart`,
   `reservationevents_account_slotstart_request`, and
   `reservationevents_retention_deadline` query indexes. Audit the actual
@@ -232,6 +233,36 @@ Indexes provide no benefit when repositories materialize entire collections. Rep
 - Use atomic increment/update operators for counters and state transitions.
 - Use optimistic concurrency or conditional updates where lost updates matter.
 
+For each new or changed shared-platform query, assess the required index and
+register it in the executable BackOffice manifest in the same feature change.
+Include the exact sort direction and pagination tie-breakers when assessing
+compound indexes, and test the query on the target-compatible Mongo provider.
+The deployment initializer only processes manifest entries; it does not infer
+indexes from queries. Deploy the manifest-bearing BackOffice version, inspect
+the initialization result, and audit the target database before exposing
+dependent behavior. The workflow's index step is non-blocking, and a deployment
+on another path or host does not guarantee that it ran. Follow the
+[developer checklist](development.md#mongodb-indexes-for-feature-changes) and
+[operator guide](operations/mongo-index-audits/README.md).
+
+### Reservation Event Paging Incident
+
+A reported Cosmos DB for MongoDB error says that the `ORDER BY` query in
+[`GetChannelPageAsync`](../../MorWalPizVideo.Domain/Interfaces/ReservationEventRepository.cs)
+has no corresponding composite index. The query filters by `channelId` and
+sorts by `calendarEventId` then `_id`, including for continuation pages. The
+The executable manifest now includes `reservationevents_calendar_id_sort`, an
+ascending compound index on `calendarEventId` and `_id`, alongside the existing
+unique channel/event index. The sort-only definition matches the exact
+two-field ordering, following the established Cosmos index correction pattern;
+the channel filter remains unchanged. The deployed index state and
+provider-compatible behavior remain unverified. Deploy the updated BackOffice
+manifest, inspect initialization, audit the resulting definition, and rerun
+both initial and continuation-page queries against the target-compatible
+provider before treating the incident as resolved. Review index conflicts and
+data-safety prerequisites using the operator guide; initialization does not
+replace existing indexes.
+
 ## Public Match Publication Ordering
 
 Channel-scoped public matches are filtered by `isPrivate = false` and a matching
@@ -331,11 +362,11 @@ reconciliation; compare their actual specifications separately.
 
 The `(channelId, calendarEventId)` unique index enforces one reservation
 aggregate per channel event and is a prerequisite for enabling admission.
-The three query indexes support public discovery, account history and bounded
-retention candidate lookup. All four definitions are in the executable
-BackOffice index manifest. The non-blocking post-deploy initializer does not
-make them a release gate; inspect its per-index result and run an authenticated
-audit against the target database before setting
+The four query indexes support channel paging, public discovery, account
+history and bounded retention candidate lookup. All five definitions are in
+the executable BackOffice index manifest. The non-blocking post-deploy
+initializer does not make them a release gate; inspect its per-index result and
+run an authenticated audit against the target database before setting
 `FeatureManagement:EnablePublicEventReservations=true`.
 
 The Hangfire cleanup job physically removes expired request records with

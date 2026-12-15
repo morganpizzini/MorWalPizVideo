@@ -43,6 +43,17 @@ database and does not change FreezerAnalysis's separate database.
   index by name before it can drop that legacy index. This supports the
   equivalent legacy `ux_shortlinks_code_ci` index without creating a duplicate
   index under `ux_shortlinks_code`.
+- Each shared-platform feature change that introduces or changes Mongo query
+  index requirements must update the executable manifest, directly or through
+  an included feature-owned manifest, together with focused tests. The
+  initializer consumes that manifest; it cannot discover an index merely from
+  a repository query or a historical inventory. Change the endpoint or workflow
+  only if their existing behavior cannot support the required operation.
+  Release planning must deploy the updated BackOffice artifact and verify the
+  index on the target provider before enabling or exposing dependent behavior.
+  The workflow's path filters and deployment ordering across hosts must be
+  checked; changes that do not trigger BackOffice deployment and deployments
+  outside the workflow need an explicit operator-managed initialization.
 - The endpoint returns the attempt ID, verified/failed/unverified counts, and
   per-index status, action, phase, safe error code, generic message, and the
   caught exception and inner exception messages when an apply or audit fails.

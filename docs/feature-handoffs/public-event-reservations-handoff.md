@@ -70,6 +70,10 @@ Focused validation performed:
 - Shared models/services/layout build passed.
 - `dotnet build MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore -m:1 -p:BuildInParallel=false` — passed with 0 errors; existing ImageSharp vulnerability advisories and Domain `NU1510` package warnings remain.
 - `dotnet test MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore --no-build --filter "FullyQualifiedName~ReservationEventTests"` — 8 passed, including a regression test for retaining an elapsed slot with request history while adding a future slot and unpublishing/republishing.
+- The source manifest now includes the exact ascending
+  `calendarEventId`/`_id` compound index required by reservation channel-page
+  sorting. The focused manifest regression test passed; Cosmos provider
+  execution and deployment verification remain outstanding.
 
 The .NET run reports existing ImageSharp vulnerability advisories and Domain
 `NU1510` package warnings. Frontend builds report existing chunk-size,
@@ -79,9 +83,10 @@ feature.
 Still required before production activation:
 
 - Expand real-Mongo testing to contention/stress cases and verify the complete
-  four-index manifest against actual production-provider definitions and query
-  plans. The disposable Mongo tests cover aggregation and independent-client
-  CAS but do not establish production-provider parity or contention limits.
+  five-index manifest against actual production-provider definitions and query
+  plans, including the reported channel-page order-by query. The disposable
+  Mongo tests cover aggregation and independent-client CAS but do not
+  establish production-provider parity or contention limits.
 - Add/run host-level tests for claim ownership, cross-account/channel denial,
   permissions, CSRF, no-store, feature-disabled behavior and admission limits.
 - Add a passing feature-enabled ServerAPI discovery test with a configured

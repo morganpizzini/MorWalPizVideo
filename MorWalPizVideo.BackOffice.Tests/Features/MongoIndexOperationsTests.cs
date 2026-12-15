@@ -115,6 +115,22 @@ public sealed class MongoIndexOperationsTests
     }
 
     [Fact]
+    public void Reservation_channel_paging_has_an_exact_compound_sort_index()
+    {
+        var index = MongoIndexOperationsService.Manifest
+            .Single(item => item.Key == "reservationevents_calendar_id_sort");
+
+        Assert.Equal("reservationEvents", index.Collection);
+        Assert.Equal("ix_reservationevents_calendar_id_sort", index.Name);
+        Assert.Equal(new BsonDocument
+        {
+            { "calendarEventId", 1 },
+            { "_id", 1 }
+        }, index.Keys);
+        Assert.False(index.Unique);
+    }
+
+    [Fact]
     public void Feedback_owner_listing_has_an_additive_reporter_query_index()
     {
         var index = MongoIndexOperationsService.Manifest

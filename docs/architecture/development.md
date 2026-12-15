@@ -29,6 +29,30 @@ Target scenario characteristics:
 
 Repository interfaces remain unchanged between Mongo and mock modes.
 
+## MongoDB Indexes For Feature Changes
+
+Every new or changed shared-platform Mongo query must be reviewed for its index
+requirements, including filters, compound sort order, pagination tie-breakers,
+and provider-specific behavior. When an index is needed, add or update its
+definition in the executable BackOffice
+[`MongoIndexOperationsService.Manifest`](../../MorWalPizVideo.BackOffice/Services/MongoIndexOperationsService.cs),
+including any feature-owned manifest that feeds it, in the same change as the
+feature. Update the focused manifest and query tests. A repository-local
+definition or a historical JSON snapshot alone is not picked up by the
+post-deploy initializer; changing the endpoint itself is unnecessary when its
+existing manifest-driven behavior already handles the definition.
+
+Plan deployment of the updated BackOffice artifact and verification of the
+required indexes before enabling or exposing the dependent functionality. The
+BackOffice GitHub ZIP workflow invokes `POST /api/mongoindexes/initialize`
+after deployment, but the operation is non-blocking and the workflow may not
+run for changes outside its path filters. Check the per-index results, audit the
+target database, and exercise the actual query against the target-compatible
+provider; mock tests and a green pipeline are not proof that the query works.
+For deployments outside that workflow, arrange the operator initialization and
+verification explicitly. See [MongoDB Operations](mongo-operations.md) and
+[ADR-034](adr/ADR-034-post-deploy-mongo-index-initialization.md).
+
 ## External Fakes
 
 Provide deterministic implementations for:

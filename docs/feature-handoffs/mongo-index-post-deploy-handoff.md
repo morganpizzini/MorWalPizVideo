@@ -33,6 +33,9 @@ secret, non come variabile GitHub non cifrata.
   `ux_shortlinks_code_ci` solo se tutte le opzioni e le chiavi attese
   corrispondono; così evita di creare un secondo indice equivalente. La
   rimozione legacy continua a richiedere l'indice sostitutivo col nome canonico.
+  Il manifest include anche `reservationevents_calendar_id_sort`, l'indice
+  composto ascendente su `calendarEventId` e `_id` per il paging prenotazioni;
+  il normale initialize post-deploy lo tenterà al prossimo deploy BackOffice.
 - [MongoIndexesController](../../MorWalPizVideo.BackOffice/Controllers/MongoIndexesController.cs)
   espone audit, apply e remove esistenti più initialize con `[ApiKeyAuth]` e
   verifica dello scope dedicato. Initialize restituisce 200 solo se ogni
@@ -230,6 +233,7 @@ riutilizzo della procedura di rimozione.
   `dotnet test MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore --no-build --filter "Category=TestGroup:BackOffice|Category=TestGroup:Shared|Category=TestGroup:CrossApi" --verbosity minimal`
   — 626 passed, 2 skipped, 0 failed.
 - **Warnings:** restore audit emitted existing NU1902/NU1903 advisories for SixLabors.ImageSharp 3.1.12; existing NU1510 package-pruning and test nullable warnings also appeared. No unrelated package or warning cleanup was made.
+- **Passed:** focused `Reservation_channel_paging_has_an_exact_compound_sort_index` test — 1 passed, 0 failed; asserts the exact sort-only index definition in the executable manifest.
 - **Not run:** full BackOffice test matrix, real Mongo/Cosmos compatibility or index effects, live GitHub workflow, GitHub environment secret provisioning, and Azure deployment. No live database change or production readiness is claimed.
 - **Operational acceptance:** configure the `production` environment secret, verify the documented API host and key/scope, and audit actual index state after deployment. The GitHub step's success is not an index-readiness gate.
 
