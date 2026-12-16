@@ -10,6 +10,7 @@ using MorWalPizVideo.Models.Models;
 using MorWalPizVideo.Server.Models;
 using MorWalPizVideo.Server.Services;
 using MorWalPizVideo.Server.Services.Interfaces;
+using MorWalPizVideo.Server.Utils;
 
 namespace MorWalPizVideo.BackOffice.Controllers;
 
@@ -215,8 +216,8 @@ public sealed class ReservationEventsController(
         bool published)
     {
         if (published &&
-            (!configuration.GetValue<bool>("FeatureManagement:EnablePublicEventReservations") ||
-             !configuration.GetValue<bool>("FeatureManagement:EnableHangFire")))
+            (!configuration.GetValue<bool>($"FeatureManagement:{MyFeatureFlags.EnablePublicEventReservations}") ||
+             !configuration.GetValue<bool>($"FeatureManagement:{MyFeatureFlags.EnableHangFire}")))
             return Conflict(new { code = "reservations_disabled" });
 
         var channelId = HttpContext.GetChannelContext().ChannelId;

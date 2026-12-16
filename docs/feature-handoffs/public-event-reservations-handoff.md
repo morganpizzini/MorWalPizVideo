@@ -16,6 +16,10 @@ moderation. Public responses are no-store, private state loads only after
 browser-session restoration, and the Hangfire cleanup retains lifetime counters
 while removing expired request data.
 
+`EnablePublicEventReservations` is declared in the shared `MyFeatureFlags`
+catalog, and both API hosts reference that constant when reading their existing
+`FeatureManagement` setting. The host configuration remains safe-off by default.
+
 BackOffice reservation endpoints are included in the shared admin transport's
 channel-scoped route families, so reservation requests carry the selected
 `X-Channel-Id` header.
@@ -56,6 +60,7 @@ the services they own.
 
 Focused validation performed:
 
+- `dotnet test MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore -m:1 -p:BuildInParallel=false --filter "FullyQualifiedName~BackOffice_diagnostics_report_every_declared_feature_flag_and_its_effective_value"` — passed; compiles both API hosts and verifies the shared feature-flag catalog is reported.
 - Loading correction: `yarn --cwd frontend workspace back-office-spa test --passWithNoTests=false --run src/routes/reservationEvents/routes.test.tsx src/routes/reservationEvents/detail/Component.test.tsx src/router/asyncData.test.tsx src/router/guards.test.ts` — 30 passed, with no unhandled rejections.
 - Loading correction: `yarn --cwd frontend workspace back-office-spa test --passWithNoTests=false` — all 466 tests passed; existing Node `TimeoutNaNWarning` warnings remain.
 - Loading correction: `yarn --cwd frontend workspace back-office-spa build` — TypeScript and production bundling passed; existing chunk-size warnings remain.

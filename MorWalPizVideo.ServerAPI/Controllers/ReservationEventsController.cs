@@ -7,6 +7,7 @@ using MorWalPizVideo.MvcHelpers.Authentication;
 using MorWalPizVideo.ServerAPI.Security;
 using MorWalPizVideo.Server.Models;
 using MorWalPizVideo.Server.Services;
+using MorWalPizVideo.Server.Utils;
 
 namespace MorWalPizVideo.ServerAPI.Controllers;
 
@@ -198,7 +199,7 @@ public sealed class ReservationEventsController(
     }
 
     private bool IsFeatureEnabled() =>
-        configuration.GetValue<bool>("FeatureManagement:EnablePublicEventReservations");
+        configuration.GetValue<bool>($"FeatureManagement:{MyFeatureFlags.EnablePublicEventReservations}");
 
     private async Task<string?> ResolvePublicChannelIdAsync()
     {
