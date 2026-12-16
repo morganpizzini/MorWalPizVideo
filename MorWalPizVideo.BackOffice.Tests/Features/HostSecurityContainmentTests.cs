@@ -15,10 +15,12 @@ using Microsoft.FeatureManagement;
 using MorWalPizVideo.Domain.BlogInteractions;
 using MorWalPizVideo.Domain;
 using MorWalPizVideo.Domain.ContentIndexes;
+using MorWalPizVideo.Server.Utils;
 using MorWalPizVideo.Server.Services;
 using MorWalPizVideo.ServerAPI.Controllers;
 using MorWalPizVideo.BackOffice.Tests.Infrastructure;
 using System.Net;
+using System.Reflection;
 using System.Text.Json;
 
 namespace MorWalPizVideo.BackOffice.Tests.Features;
@@ -132,6 +134,36 @@ public sealed class HostSecurityContainmentTests
         Assert.DoesNotContain("private-sender@example.test", json.GetRawText());
     }
 
+    [Fact]
+    public void BackOffice_diagnostics_report_every_declared_feature_flag_and_its_effective_value()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["FeatureManagement:EnableDev"] = "true",
+            ["FeatureManagement:EnableMock"] = "true",
+            ["FeatureManagement:EnableAiOrchestration"] = "true"
+        }).Build();
+        var controller = new MorWalPizVideo.BackOffice.Controllers.DevelopmentDiagnosticsController(
+            configuration, new EnvironmentStub("Development"), Options.Create(new NewsletterSmtpOptions()));
+
+        var response = Assert.IsType<OkObjectResult>(controller.GetConfiguration());
+        var featureFlags = JsonSerializer.SerializeToElement(response.Value).GetProperty("featureFlags");
+        var declaredFlags = typeof(MyFeatureFlags)
+            .GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(field => field.IsLiteral && !field.IsInitOnly && field.FieldType == typeof(string))
+            .Select(field => (string)field.GetRawConstantValue()!)
+            .ToArray();
+
+        Assert.Equal(
+            declaredFlags.Select(ToJsonFlagName).Order(),
+            featureFlags.EnumerateObject().Select(property => property.Name).Order());
+        foreach (var flag in declaredFlags)
+        {
+            var expected = configuration.GetValue<bool>($"FeatureManagement:{flag}");
+            Assert.Equal(expected, featureFlags.GetProperty(ToJsonFlagName(flag)).GetBoolean());
+        }
+    }
+
     [Theory]
     [InlineData("Development", false)]
     [InlineData("Production", true)]
@@ -167,6 +199,8 @@ public sealed class HostSecurityContainmentTests
         public string WebRootPath { get; set; } = AppContext.BaseDirectory;
         public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
     }
+
+    private static string ToJsonFlagName(string flag) => char.ToLowerInvariant(flag[0]) + flag[1..];
 }
 
 [ApiController, Route("__host-security-probe")]

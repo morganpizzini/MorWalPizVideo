@@ -33,10 +33,4 @@
     <ProjectReference Include="..\MorWalPizVideo.YouTubeUtilities\MorWalPizVideo.YouTubeUtilities.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <None Update="credentials-morwalpiz.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-  </ItemGroup>
-
 </Project>

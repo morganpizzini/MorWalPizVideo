@@ -10,6 +10,30 @@ namespace MorWalPiz.VideoImporter.Tests;
 public sealed class DatabaseMigrationTests
 {
     [Fact]
+    public async Task Initialize_database_creates_and_reopens_a_blank_database_without_losing_data()
+    {
+        await RunWithDatabaseAsync(async database =>
+        {
+            await File.WriteAllBytesAsync(database.DatabasePath, []);
+            database.InitializeDatabase();
+
+            using (var context = database.CreateContext())
+            {
+                Assert.Empty(await context.Database.GetPendingMigrationsAsync());
+                var tenant = await context.Tenants.SingleAsync(tenant => tenant.Id == 1);
+                tenant.ChannelId = "saved-channel";
+                await context.SaveChangesAsync();
+            }
+
+            database.InitializeDatabase();
+
+            using var reopened = database.CreateContext();
+            Assert.Equal("saved-channel", (await reopened.Tenants.SingleAsync(tenant => tenant.Id == 1)).ChannelId);
+            Assert.Equal(2, await reopened.Tenants.CountAsync());
+        });
+    }
+
+    [Fact]
     public async Task Initialize_database_applies_recent_migrations_before_loading_tenants()
     {
         var originalDirectory = Directory.GetCurrentDirectory();

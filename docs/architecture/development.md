@@ -12,6 +12,7 @@ Only these feature flags are enabled by default in development:
 - `EnableSwagger`
 
 Development environment and `EnableDev` must both be true before fake authentication or permissive CORS is active. Production startup rejects development-only providers.
+The BackOffice development diagnostics endpoint reports the effective value of every string constant declared by `MyFeatureFlags`; adding a flag does not require a separate diagnostics-field update.
 
 ## Scenario-Based Mocks
 

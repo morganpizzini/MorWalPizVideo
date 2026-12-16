@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using MorWalPiz.VideoImporter.Data;
 using System.Data;
@@ -75,7 +76,7 @@ namespace MorWalPiz.VideoImporter.Services
 
             try
             {
-                var relationalModel = context.Model.GetRelationalModel();
+                var relationalModel = context.GetService<IDesignTimeModel>().Model.GetRelationalModel();
                 foreach (var table in relationalModel.Tables.Where(table => !table.IsExcludedFromMigrations))
                     VerifyTable(connection, table);
             }

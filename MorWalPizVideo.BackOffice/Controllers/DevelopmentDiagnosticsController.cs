@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using MorWalPizVideo.Domain;
 using MorWalPizVideo.Server.Utils;
+using System.Reflection;
 
 namespace MorWalPizVideo.BackOffice.Controllers;
 
@@ -42,13 +43,7 @@ public sealed class DevelopmentDiagnosticsController : ControllerBase
         return Ok(new
         {
             environment = _environment.EnvironmentName,
-            featureFlags = new
-            {
-                enableDev = true,
-                enableMock = _configuration.IsFeatureEnabled(MyFeatureFlags.EnableMock),
-                enableKeyVault = _configuration.IsFeatureEnabled(MyFeatureFlags.EnableKeyVault),
-                enableSwagger = _configuration.IsFeatureEnabled(MyFeatureFlags.EnableSwagger)
-            },
+            featureFlags = GetFeatureFlags(),
             keyVault = new
             {
                 enabled = _configuration.IsFeatureEnabled(MyFeatureFlags.EnableKeyVault),
@@ -89,6 +84,18 @@ public sealed class DevelopmentDiagnosticsController : ControllerBase
             siteUrlConfigured = HasValue(_configuration["SiteUrl"])
         });
     }
+
+    private Dictionary<string, bool> GetFeatureFlags() =>
+        typeof(MyFeatureFlags)
+            .GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(field => field.IsLiteral && !field.IsInitOnly && field.FieldType == typeof(string))
+            .ToDictionary(
+                field =>
+                {
+                    var name = (string)field.GetRawConstantValue()!;
+                    return char.ToLowerInvariant(name[0]) + name[1..];
+                },
+                field => _configuration.IsFeatureEnabled((string)field.GetRawConstantValue()!));
 
     private static bool HasValue(string? value) => !string.IsNullOrWhiteSpace(value);
 }
