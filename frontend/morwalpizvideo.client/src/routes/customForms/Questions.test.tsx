@@ -26,6 +26,13 @@ const questions: AnyQuestion[] = [
     order: 5,
   },
   {
+    questionId: "number",
+    questionText: "Amount",
+    questionType: QuestionType.Number,
+    isRequired: false,
+    order: 7,
+  },
+  {
     questionId: "multiple",
     questionText: "Choose several",
     questionType: QuestionType.MultipleChoice,
@@ -83,6 +90,8 @@ describe("reusable custom-form questions", () => {
     expect(markup).toContain('type="radio"');
     expect(markup).toContain('type="checkbox"');
     expect(markup).toContain('type="email"');
+    expect(markup).toContain('type="number"');
+    expect(markup).toContain('step="any"');
     expect(markup).toContain("Option A");
     expect(markup).toContain("Option B");
     expect(markup).toContain("text-danger");
@@ -90,6 +99,7 @@ describe("reusable custom-form questions", () => {
 
   it("creates correctly typed empty answers for all supported questions", () => {
     expect(questions.map((question) => emptyFormAnswer(question).answerType)).toEqual([
+      AnswerType.Open,
       AnswerType.Open,
       AnswerType.Open,
       AnswerType.MultipleChoice,

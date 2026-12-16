@@ -54,6 +54,7 @@ namespace MorWalPizVideo.Models.Converters
             {
                 "OpenQuestion" => JsonSerializer.Deserialize<OpenQuestion>(ref reader, options),
                 "TextInputQuestion" => JsonSerializer.Deserialize<TextInputQuestion>(ref reader, options),
+                "NumberQuestion" => JsonSerializer.Deserialize<NumberQuestion>(ref reader, options),
                 "MultipleChoiceQuestion" => JsonSerializer.Deserialize<MultipleChoiceQuestion>(ref reader, options),
                 "SingleChoiceQuestion" => JsonSerializer.Deserialize<SingleChoiceQuestion>(ref reader, options),
                 "BooleanQuestion" => JsonSerializer.Deserialize<BooleanQuestion>(ref reader, options),
@@ -98,6 +99,7 @@ namespace MorWalPizVideo.Models.Converters
             {
                 OpenQuestion => "OpenQuestion",
                 TextInputQuestion => "TextInputQuestion",
+                NumberQuestion => "NumberQuestion",
                 MultipleChoiceQuestion => "MultipleChoiceQuestion",
                 SingleChoiceQuestion => "SingleChoiceQuestion",
                 BooleanQuestion => "BooleanQuestion",

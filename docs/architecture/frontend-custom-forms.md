@@ -1,8 +1,17 @@
 # Frontend Custom Forms
 
-Custom form definitions are loaded from the anonymous ServerAPI custom-form endpoints. The reusable `CustomFormRenderer` is exported by `@morwalpiz/layout` and supports open text (textarea and single-line text input), single choice, multiple choice, required validation, loading, errors, success, and an injectable reCAPTCHA token provider.
+Custom form definitions are loaded from the anonymous ServerAPI custom-form endpoints. The reusable `CustomFormRenderer` is exported by `@morwalpiz/layout` and supports open text (textarea and single-line text input), number, single choice, multiple choice, required validation, loading, errors, success, and an injectable reCAPTCHA token provider.
 
-Form answer requests are serialized by `@morwalpizvideo/services`. Each polymorphic question or answer includes the backend-compatible `_t` discriminator (`OpenQuestion`, `MultipleChoiceQuestion`, `SingleChoiceQuestion`, `BooleanQuestion`, `EmailQuestion`, `OpenAnswer`, `MultipleChoiceAnswer`, `SingleChoiceAnswer`, `BooleanAnswer`, or `EmailAnswer`).
+Form answer requests are serialized by `@morwalpizvideo/services`. Each polymorphic question or answer includes the backend-compatible `_t` discriminator (`OpenQuestion`, `TextInputQuestion`, `NumberQuestion`, `MultipleChoiceQuestion`, `SingleChoiceQuestion`, `BooleanQuestion`, `EmailQuestion`, `OpenAnswer`, `MultipleChoiceAnswer`, `SingleChoiceAnswer`, `BooleanAnswer`, or `EmailAnswer`).
+
+Number questions use question type `6` and the existing `OpenAnswer` string
+`textResponse`. Both API hosts and reservation writes validate nonblank values
+as invariant decimal numbers, including signs, fractions, and exponents; zero
+is valid and optional blanks are allowed. Locale-comma notation, non-finite
+values, and values outside the .NET decimal range are rejected. Reservation
+history hides incompatible old answers without deleting them. Deploy both API
+readers and public assets before allowing Number questions to be authored;
+older API binaries cannot read the new persisted BSON discriminator.
 
 Custom-form response submission uses `POST api/customforms/{id}/responses` and rejects non-success HTTP responses before the renderer displays success. ASP.NET validation fields are retained in the client error so they remain visible to the form UI.
 

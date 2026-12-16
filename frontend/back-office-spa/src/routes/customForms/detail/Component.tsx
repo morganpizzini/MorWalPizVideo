@@ -64,6 +64,10 @@ const CustomFormDetail: React.FC = () => {
     switch (type) {
       case QuestionType.Open:
         return <Badge bg="primary">Open Text</Badge>;
+      case QuestionType.TextInput:
+        return <Badge bg="primary">Text Input</Badge>;
+      case QuestionType.Number:
+        return <Badge bg="primary">Number</Badge>;
       case QuestionType.MultipleChoice:
         return <Badge bg="info">Multiple Choice</Badge>;
       case QuestionType.SingleChoice:

@@ -9,6 +9,7 @@ import {
   QuestionOption,
   OpenQuestion,
   TextInputQuestion,
+  NumberQuestion,
   MultipleChoiceQuestion,
   SingleChoiceQuestion,
 } from '@morwalpizvideo/models';
@@ -196,9 +197,11 @@ const CustomFormForm: React.FC = () => {
                 ? 'OpenQuestion'
                 : q.questionType === QuestionType.TextInput
                   ? 'TextInputQuestion'
-                  : q.questionType === QuestionType.MultipleChoice
-                    ? 'MultipleChoiceQuestion'
-                    : 'SingleChoiceQuestion',
+                  : q.questionType === QuestionType.Number
+                    ? 'NumberQuestion'
+                    : q.questionType === QuestionType.MultipleChoice
+                      ? 'MultipleChoiceQuestion'
+                      : 'SingleChoiceQuestion',
         questionId: q.questionId,
         questionText: q.questionText,
         questionType: q.questionType,
@@ -210,6 +213,8 @@ const CustomFormForm: React.FC = () => {
         return base as OpenQuestion;
       } else if (q.questionType === QuestionType.TextInput) {
         return base as TextInputQuestion;
+      } else if (q.questionType === QuestionType.Number) {
+        return base as NumberQuestion;
       } else if (q.questionType === QuestionType.Boolean) {
         return base as AnyQuestion;
       } else if (q.questionType === QuestionType.MultipleChoice) {
@@ -243,6 +248,8 @@ const CustomFormForm: React.FC = () => {
         return 'Text Area';
       case QuestionType.TextInput:
         return 'Text Input';
+      case QuestionType.Number:
+        return 'Number';
       case QuestionType.MultipleChoice:
         return 'Multiple Choice';
       case QuestionType.SingleChoice:
@@ -435,6 +442,7 @@ const CustomFormForm: React.FC = () => {
                             }
                           >
                             <option value={QuestionType.TextInput}>Text Input</option>
+                            <option value={QuestionType.Number}>Number</option>
                             <option value={QuestionType.Open}>Text Area</option>
                             <option value={QuestionType.SingleChoice}>Single Choice</option>
                             <option value={QuestionType.MultipleChoice}>Multiple Choice</option>

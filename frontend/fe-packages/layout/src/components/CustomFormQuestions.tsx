@@ -16,6 +16,7 @@ export function emptyFormAnswer(question: AnyQuestion): AnyAnswer {
   switch (question.questionType) {
     case QuestionType.Open:
     case QuestionType.TextInput:
+    case QuestionType.Number:
       return {
         _t: "OpenAnswer",
         questionId: question.questionId,
@@ -71,7 +72,8 @@ export function CustomFormQuestions({
             {question.isRequired && <span className="text-danger"> *</span>}
           </legend>
           {(question.questionType === QuestionType.Open ||
-            question.questionType === QuestionType.TextInput) &&
+            question.questionType === QuestionType.TextInput ||
+            question.questionType === QuestionType.Number) &&
             (question.questionType === QuestionType.Open ? (
               <textarea
                 className="form-control"
@@ -94,7 +96,9 @@ export function CustomFormQuestions({
             ) : (
               <input
                 className="form-control"
-                type="text"
+                type={question.questionType === QuestionType.Number ? "number" : "text"}
+                step={question.questionType === QuestionType.Number ? "any" : undefined}
+                aria-label={question.questionText}
                 value={
                   answer.answerType === AnswerType.Open
                     ? answer.textResponse

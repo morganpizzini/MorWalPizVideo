@@ -1,4 +1,6 @@
 using System.Text.Json;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using Microsoft.Extensions.Logging.Abstractions;
 using MorWalPizVideo.BackOffice.Jobs;
 using MorWalPizVideo.Domain;
@@ -48,7 +50,7 @@ public sealed class CustomFormResponseProcessingTests
     [Fact]
     public void EmailQuestionAndAnswer_RoundTripThroughPolymorphicJson()
     {
-        var options = new JsonSerializerOptions();
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         options.Converters.Add(new CustomFormQuestionJsonConverter());
         options.Converters.Add(new CustomFormAnswerJsonConverter());
 
@@ -64,6 +66,74 @@ public sealed class CustomFormResponseProcessingTests
         Assert.Equal(QuestionType.Email, question!.QuestionType);
         Assert.IsType<EmailAnswer>(answer);
         Assert.Equal("person@example.com", ((EmailAnswer)answer!).Email);
+    }
+
+    [Fact]
+    public void EverySupportedQuestionType_RoundTripsThroughPolymorphicJson()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new CustomFormQuestionJsonConverter());
+        CustomFormQuestion[] questions =
+        [
+            new OpenQuestion("open", "Open", true, 0),
+            new MultipleChoiceQuestion(
+                "multiple",
+                "Multiple choice",
+                false,
+                1,
+                [new QuestionOption("option-multiple", "First", 0)]),
+            new SingleChoiceQuestion(
+                "single",
+                "Single choice",
+                false,
+                2,
+                [new QuestionOption("option-single", "First", 0)]),
+            new BooleanQuestion("boolean", "Yes or no", false, 3),
+            new EmailQuestion("email", "Email", false, 4),
+            new TextInputQuestion("text", "Short text", true, 5),
+            new NumberQuestion("number", "Number", false, 6)
+        ];
+
+        foreach (var question in questions)
+        {
+            var json = JsonSerializer.Serialize<CustomFormQuestion>(question, options);
+            using var document = JsonDocument.Parse(json);
+            var restored = JsonSerializer.Deserialize<CustomFormQuestion>(json, options);
+
+            Assert.Equal(question.GetType().Name, document.RootElement.GetProperty("_t").GetString());
+            Assert.NotNull(restored);
+            Assert.Equal(question.GetType(), restored.GetType());
+            Assert.Equal(question.QuestionType, restored.QuestionType);
+            Assert.Equal(question.QuestionId, restored.QuestionId);
+        }
+    }
+
+    [Theory]
+    [InlineData("0", true)]
+    [InlineData("-12.50", true)]
+    [InlineData("+1.2e3", true)]
+    [InlineData("79228162514264337593543950335", true)]
+    [InlineData("79228162514264337593543950336", false)]
+    [InlineData("1,2", false)]
+    [InlineData("NaN", false)]
+    [InlineData("1e100", false)]
+    [InlineData("", false)]
+    [InlineData("1\n", false)]
+    public void NumberValidation_UsesInvariantDecimal(string value, bool expected) =>
+        Assert.Equal(expected, NumberQuestionValidation.IsValid(value));
+
+    [Fact]
+    public void NumberQuestion_RoundTripsBsonAndHierarchyJson()
+    {
+        CustomFormQuestion original = new NumberQuestion("number", "Amount", true, 0);
+        var bson = original.ToBsonDocument(typeof(CustomFormQuestion));
+        var restored = BsonSerializer.Deserialize<CustomFormQuestion>(bson);
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new CustomFormQuestionJsonConverter());
+        var json = """{"_t":["CustomFormQuestion","NumberQuestion"],"questionId":"number","questionText":"Amount","questionType":6,"isRequired":true,"order":0}""";
+
+        Assert.IsType<NumberQuestion>(restored);
+        Assert.IsType<NumberQuestion>(JsonSerializer.Deserialize<CustomFormQuestion>(json, options));
     }
 
     [Fact]

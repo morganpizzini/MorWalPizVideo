@@ -161,7 +161,7 @@ namespace MorWalPizVideo.ServerAPI.Controllers
                     }
 
                     // Validate answer type matches question type
-                    if (question is OpenQuestion && answer is not OpenAnswer)
+                    if ((question is OpenQuestion or TextInputQuestion or NumberQuestion) && answer is not OpenAnswer)
                     {
                         return BadRequest($"Question '{question.QuestionText}' expects an open text answer");
                     }
@@ -180,6 +180,13 @@ namespace MorWalPizVideo.ServerAPI.Controllers
                     else if (question is EmailQuestion && answer is not EmailAnswer)
                     {
                         return BadRequest($"Question '{question.QuestionText}' expects an email answer");
+                    }
+
+                    if (question is NumberQuestion && answer is OpenAnswer number &&
+                        !string.IsNullOrWhiteSpace(number.TextResponse) &&
+                        !NumberQuestionValidation.IsValid(number.TextResponse))
+                    {
+                        return BadRequest($"Question '{question.QuestionText}' expects a valid number");
                     }
 
                     // Validate required questions are answered

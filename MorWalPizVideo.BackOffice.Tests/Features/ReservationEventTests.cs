@@ -1,4 +1,5 @@
 using MongoDB.Bson;
+using MorWalPiz.Contracts.Contracts;
 using MorWalPizVideo.Domain.Scenarios;
 using MorWalPizVideo.Models.Constraints;
 using MorWalPizVideo.Server.Models;
@@ -10,6 +11,68 @@ namespace MorWalPizVideo.BackOffice.Tests.Features;
 [Trait("Category", "TestGroup:BackOffice")]
 public sealed class ReservationEventTests
 {
+    [Fact]
+    public async Task Number_question_is_copied_from_source_form_with_a_new_id()
+    {
+        var forms = new CustomFormMockRepository(new PrimaryScenario());
+        var form = new CustomForm("Source", "Description", "source",
+            [new NumberQuestion("source-number", "Amount", false, 0)],
+            channelId: "channel-1") { Id = "source-form" };
+        await forms.AddItemAsync(form);
+        var (service, eventId, _) = CreateService(formRepository: forms);
+
+        var configured = await service.SaveConfigurationAsync("channel-1", eventId,
+            new SaveReservationConfigurationCommand(0, form.Id, "Europe/Rome", 1,
+                "Reservations", "", [], []));
+        var copy = Assert.IsType<NumberQuestion>(Assert.Single(configured.Questions));
+        Assert.NotEqual("source-number", copy.QuestionId);
+        Assert.Equal("Amount", copy.QuestionText);
+    }
+
+    [Fact]
+    public async Task Number_questions_validate_creation_updates_and_historical_visibility()
+    {
+        var (service, eventId, _) = CreateService();
+        var configured = await service.SaveConfigurationAsync(
+            "channel-1", eventId, new SaveReservationConfigurationCommand(
+                0, null, "Europe/Rome", 1, "Reservations", "",
+                [new NumberQuestion("temporary", "Amount", true, 0)],
+                [new ReservationSlotCommand(null, "2035-05-01T10:00", "2035-05-01T11:00", 2)]));
+        var question = Assert.IsType<NumberQuestion>(Assert.Single(configured.Questions));
+        Assert.NotEqual("temporary", question.QuestionId);
+        var published = await service.SetPublishedAsync("channel-1", eventId, configured.Revision, true);
+        CreateReservationCommand Command(CustomFormAnswer[] answers) =>
+            new(published.Slots[0].Id, published.FormVersion, answers, "number-request-key");
+
+        var invalid = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.CreateRequestAsync("channel-1", eventId, "account-a",
+                Command([new OpenAnswer(question.QuestionId, "1,5")])));
+        Assert.Equal("invalid_number", invalid.Code);
+        var missing = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.CreateRequestAsync("channel-1", eventId, "account-a", Command([])));
+        Assert.Equal("required_answer", missing.Code);
+        var wrongType = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.CreateRequestAsync("channel-1", eventId, "account-a",
+                Command([new BooleanAnswer(question.QuestionId, true)])));
+        Assert.Equal("answer_type_mismatch", wrongType.Code);
+
+        var created = await service.CreateRequestAsync("channel-1", eventId, "account-a",
+            Command([new OpenAnswer(question.QuestionId, "0")]));
+        var rejectedUpdate = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.UpdateAnswersAsync("account-a", created.Request.Id, created.Request.Revision,
+                published.FormVersion, [new OpenAnswer(question.QuestionId, "NaN")]));
+        Assert.Equal("invalid_number", rejectedUpdate.Code);
+        var updated = await service.UpdateAnswersAsync("account-a", created.Request.Id,
+            created.Request.Revision, published.FormVersion, [new OpenAnswer(question.QuestionId, "-1.25e2")]);
+        Assert.Equal("-1.25e2", Assert.IsType<OpenAnswer>(Assert.Single(updated.Request.Answers)).TextResponse);
+
+        var visible = ReservationContractUtils.ToRequest(updated.Event, updated.Request, "Event");
+        Assert.Single(visible.Answers);
+        var historical = updated.Request with { Answers = [new OpenAnswer(question.QuestionId, "old text")] };
+        Assert.Empty(ReservationContractUtils.ToRequest(updated.Event, historical, "Event").Answers);
+        Assert.Single(historical.Answers);
+    }
+
     [Fact]
     public async Task History_pages_are_account_filtered_ordered_and_bounded()
     {
@@ -342,7 +405,8 @@ public sealed class ReservationEventTests
     };
 
     private static (ReservationEventService Service, string EventId, DateTime Now) CreateService(
-        FixedTimeProvider? timeProvider = null)
+        FixedTimeProvider? timeProvider = null,
+        ICustomFormRepository? formRepository = null)
     {
         var now = new DateTime(2035, 4, 1, 0, 0, 0, DateTimeKind.Utc);
         var eventId = "calendar-event-1";
@@ -359,7 +423,7 @@ public sealed class ReservationEventTests
             new ReservationEventService(
                 repository,
                 calendarService,
-                formRepository: null!,
+                formRepository: formRepository!,
                 timeProvider ?? new FixedTimeProvider(now)),
             eventId,
             now);

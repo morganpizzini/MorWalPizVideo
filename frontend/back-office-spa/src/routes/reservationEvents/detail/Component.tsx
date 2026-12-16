@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Alert, Button, Card, Form, Table } from 'react-bootstrap';
 import { Link } from 'react-router';
 import { useResolvedLoaderData } from '@/router/asyncData';
@@ -12,13 +12,13 @@ import type {
 } from '@morwalpizvideo/models';
 import { AnswerType, QuestionType } from '@morwalpizvideo/models';
 import {
-  getAdminReservationEvent,
   getPublicAccountErrorMessage,
   moderateReservationRequest,
   saveReservationEventConfiguration,
   setReservationEventPublished,
 } from '@morwalpizvideo/services';
 import PageHeader from '@components/PageHeader';
+import { useToast } from '@components/ToastNotification/ToastContext';
 
 interface LoaderData {
   reservationEvent: AdminReservationEvent;
@@ -41,12 +41,12 @@ function localInput(instant: string, timeZone: string): string {
     hourCycle: 'h23',
   }).formatToParts(new Date(instant));
   const value = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? '';
+    parts.find(part => part.type === type)?.value ?? '';
   return `${value('year')}-${value('month')}-${value('day')}T${value('hour')}:${value('minute')}`;
 }
 
 function draftsFrom(event: AdminReservationEvent): SlotDraft[] {
-  return event.slots.map((slot) => ({
+  return event.slots.map(slot => ({
     id: slot.id,
     startLocal: localInput(slot.startUtc, event.timeZone),
     endLocal: localInput(slot.endUtc, event.timeZone),
@@ -87,20 +87,22 @@ function displayAnswer(answer: AnyAnswer, question: AnyQuestion | undefined): st
       return answer.value ? 'Yes' : 'No';
     case AnswerType.SingleChoice:
       return question && 'options' in question
-        ? question.options.find((option) => option.optionId === answer.selectedOptionId)?.optionText ?? ''
+        ? (question.options.find(option => option.optionId === answer.selectedOptionId)
+            ?.optionText ?? '')
         : '';
     case AnswerType.MultipleChoice:
       return question && 'options' in question
         ? answer.selectedOptionIds
-          .map((id) => question.options.find((option) => option.optionId === id)?.optionText ?? '')
-          .filter(Boolean)
-          .join(', ')
+            .map(id => question.options.find(option => option.optionId === id)?.optionText ?? '')
+            .filter(Boolean)
+            .join(', ')
         : '';
   }
 }
 
 export default function ReservationEventEditor() {
   const data = useResolvedLoaderData<LoaderData>();
+  const toast = useToast();
   const [event, setEvent] = useState(data.reservationEvent);
   const [formSources, setFormSources] = useState(data.formSources);
   const [slots, setSlots] = useState<SlotDraft[]>(() => draftsFrom(data.reservationEvent));
@@ -108,14 +110,23 @@ export default function ReservationEventEditor() {
   const [formTitle, setFormTitle] = useState(data.reservationEvent.form.title);
   const [formDescription, setFormDescription] = useState(data.reservationEvent.form.description);
   const [timeZone, setTimeZone] = useState(data.reservationEvent.timeZone);
-  const [accountLimit, setAccountLimit] = useState(data.reservationEvent.maxActiveRequestsPerAccount);
+  const [accountLimit, setAccountLimit] = useState(
+    data.reservationEvent.maxActiveRequestsPerAccount
+  );
+  const [configurationRevision, setConfigurationRevision] = useState(
+    data.reservationEvent.revision
+  );
   const [sourceFormId, setSourceFormId] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+  const draftDirty = useRef(false);
 
-  const updateEvent = useCallback((updated: AdminReservationEvent) => {
+  const updateEvent = useCallback((updated: AdminReservationEvent, resetConfiguration = true) => {
     setEvent(updated);
+    if (!resetConfiguration) return;
+    draftDirty.current = false;
+    setConfigurationRevision(updated.revision);
     setSlots(draftsFrom(updated));
     setQuestions(updated.form.questions);
     setFormTitle(updated.form.title);
@@ -125,6 +136,7 @@ export default function ReservationEventEditor() {
   }, []);
 
   useEffect(() => {
+    if (draftDirty.current) return;
     updateEvent(data.reservationEvent);
     setFormSources(data.formSources);
     setSourceFormId('');
@@ -136,9 +148,10 @@ export default function ReservationEventEditor() {
     formEvent.preventDefault();
     setError('');
     setMessage('');
+    draftDirty.current = true;
     setSaving(true);
     const request: ReservationConfigurationRequest = {
-      revision: event.revision,
+      revision: configurationRevision,
       sourceFormId: sourceFormId || undefined,
       timeZone,
       maxActiveRequestsPerAccount: accountLimit,
@@ -158,14 +171,19 @@ export default function ReservationEventEditor() {
       setSourceFormId('');
       setMessage('Attendance configuration saved.');
     } catch (requestError) {
-      setError(getPublicAccountErrorMessage(requestError));
-      if (event.calendarEventId) {
-        try {
-          updateEvent(await getAdminReservationEvent(event.calendarEventId));
-        } catch {
-          // Keep the original save error visible; reloading the page can retry the detail request.
-        }
-      }
+      const isRevisionConflict =
+        typeof requestError === 'object' &&
+        requestError !== null &&
+        'status' in requestError &&
+        requestError.status === 409;
+      const failureMessage = isRevisionConflict
+        ? 'This event changed since you loaded it. Your changes are still here; reload the page only if you are ready to discard them.'
+        : getPublicAccountErrorMessage(requestError);
+      setError(failureMessage);
+      toast.show('Attendance configuration not saved', failureMessage, {
+        variant: 'danger',
+        autohide: false,
+      });
     } finally {
       setSaving(false);
     }
@@ -175,11 +193,10 @@ export default function ReservationEventEditor() {
     setError('');
     setMessage('');
     try {
-      updateEvent(await setReservationEventPublished(
-        event.calendarEventId,
-        event.revision,
-        !event.published,
-      ));
+      updateEvent(
+        await setReservationEventPublished(event.calendarEventId, event.revision, !event.published),
+        !draftDirty.current
+      );
       setMessage(event.published ? 'Attendance unpublished.' : 'Attendance published.');
     } catch (requestError) {
       setError(getPublicAccountErrorMessage(requestError));
@@ -189,10 +206,13 @@ export default function ReservationEventEditor() {
   const moderate = async (requestId: string, status: 'Accepted' | 'Revoked') => {
     setError('');
     try {
-      updateEvent(await moderateReservationRequest(event.calendarEventId, requestId, {
-        revision: event.revision,
-        status,
-      }));
+      updateEvent(
+        await moderateReservationRequest(event.calendarEventId, requestId, {
+          revision: event.revision,
+          status,
+        }),
+        !draftDirty.current
+      );
       setMessage(`Request ${status.toLowerCase()}.`);
     } catch (requestError) {
       setError(getPublicAccountErrorMessage(requestError));
@@ -200,8 +220,9 @@ export default function ReservationEventEditor() {
   };
 
   const updateQuestion = (questionId: string, update: (question: AnyQuestion) => AnyQuestion) => {
-    setQuestions((current) => current.map((question) =>
-      question.questionId === questionId ? update(question) : question));
+    setQuestions(current =>
+      current.map(question => (question.questionId === questionId ? update(question) : question))
+    );
   };
 
   const changeQuestionType = (question: AnyQuestion, value: QuestionType) => {
@@ -211,34 +232,42 @@ export default function ReservationEventEditor() {
       isRequired: question.isRequired,
       order: question.order,
     };
-    const next: AnyQuestion = value === QuestionType.MultipleChoice
-      ? { ...common, _t: 'MultipleChoiceQuestion', questionType: value, options: [] }
-      : value === QuestionType.SingleChoice
-        ? { ...common, _t: 'SingleChoiceQuestion', questionType: value, options: [] }
-        : value === QuestionType.Boolean
-          ? { ...common, _t: 'BooleanQuestion', questionType: value }
-          : value === QuestionType.Email
-            ? { ...common, _t: 'EmailQuestion', questionType: value }
-            : value === QuestionType.TextInput
-              ? { ...common, questionType: value }
-              : { ...common, _t: 'OpenQuestion', questionType: QuestionType.Open };
+    const next: AnyQuestion =
+      value === QuestionType.MultipleChoice
+        ? { ...common, _t: 'MultipleChoiceQuestion', questionType: value, options: [] }
+        : value === QuestionType.SingleChoice
+          ? { ...common, _t: 'SingleChoiceQuestion', questionType: value, options: [] }
+          : value === QuestionType.Boolean
+            ? { ...common, _t: 'BooleanQuestion', questionType: value }
+            : value === QuestionType.Email
+              ? { ...common, _t: 'EmailQuestion', questionType: value }
+              : value === QuestionType.TextInput
+                ? { ...common, _t: 'TextInputQuestion', questionType: value }
+                : value === QuestionType.Number
+                  ? { ...common, _t: 'NumberQuestion', questionType: value }
+                  : { ...common, _t: 'OpenQuestion', questionType: QuestionType.Open };
     updateQuestion(question.questionId, () => next);
   };
 
   return (
     <>
-      <PageHeader
-        title={`Attendance: ${event.eventTitle}`}
-        backLink="/reservationevents"
-      />
+      <PageHeader title={`Attendance: ${event.eventTitle}`} backLink="/reservationevents" />
       {event.sourceEventMissing && (
         <Alert variant="warning">
-          The calendar event was deleted. Existing attendees remain available to manage,
-          but this event cannot be published again.
+          The calendar event was deleted. Existing attendees remain available to manage, but this
+          event cannot be published again.
         </Alert>
       )}
-      {error && <Alert variant="danger" role="alert">{error}</Alert>}
-      {message && <Alert variant="success" role="status">{message}</Alert>}
+      {error && (
+        <Alert variant="danger" role="alert">
+          {error}
+        </Alert>
+      )}
+      {message && (
+        <Alert variant="success" role="status">
+          {message}
+        </Alert>
+      )}
 
       {!event.sourceEventMissing && (
         <Card className="mb-4">
@@ -261,271 +290,378 @@ export default function ReservationEventEditor() {
       )}
 
       {!event.sourceEventMissing && (
-        <Form onSubmit={saveConfiguration}>
-          <Card className="mb-4">
-            <Card.Body>
-              <h2 className="h5">Reservation form</h2>
-              <Form.Group className="mb-3">
-                <Form.Label htmlFor="reservation-source-form">Copy questions from an online channel form</Form.Label>
-                <Form.Select
-                  id="reservation-source-form"
-                  value={sourceFormId}
-                  onChange={(input) => setSourceFormId(input.target.value)}
-                >
-                  <option value="">Keep and edit the current questions</option>
-                  {formSources.map((form) => (
-                    <option key={form.id} value={form.id}>{form.title}</option>
-                  ))}
-                </Form.Select>
-                <Form.Text>Importing replaces this event's question copy when you save.</Form.Text>
-              </Form.Group>
-              <Form.Group className="mb-3">
-                <Form.Label htmlFor="reservation-form-title">Form title</Form.Label>
-                <Form.Control id="reservation-form-title" value={formTitle} maxLength={200} required onChange={(input) => setFormTitle(input.target.value)} />
-              </Form.Group>
-              <Form.Group className="mb-3">
-                <Form.Label htmlFor="reservation-form-description">Description</Form.Label>
-                <Form.Control id="reservation-form-description" as="textarea" rows={3} value={formDescription} maxLength={2000} onChange={(input) => setFormDescription(input.target.value)} />
-              </Form.Group>
-              <Form.Group className="mb-3">
-                <Form.Label htmlFor="reservation-time-zone">Time zone</Form.Label>
-                <Form.Control
-                  id="reservation-time-zone"
-                  value={timeZone}
-                  disabled={slots.some((slot) => !!slot.id)}
-                  onChange={(input) => setTimeZone(input.target.value)}
-                  required
-                />
-                <Form.Text>Use an IANA time-zone identifier; default: Europe/Rome.</Form.Text>
-              </Form.Group>
-              <Form.Group className="mb-4">
-                <Form.Label htmlFor="reservation-account-limit">Maximum active requests per account</Form.Label>
-                <Form.Control
-                  id="reservation-account-limit"
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={accountLimit}
-                  onChange={(input) => setAccountLimit(Number(input.target.value))}
-                />
-              </Form.Group>
+        <Form
+          onSubmit={saveConfiguration}
+          onChange={() => {
+            draftDirty.current = true;
+          }}
+          onClick={formEvent => {
+            const target = formEvent.target;
+            if (target instanceof Element && target.closest('button[type="button"]')) {
+              draftDirty.current = true;
+            }
+          }}
+        >
+          <fieldset disabled={saving} className="border-0 p-0 m-0">
+            <Card className="mb-4">
+              <Card.Body>
+                <h2 className="h5">Reservation form</h2>
+                <Form.Group className="mb-3">
+                  <Form.Label htmlFor="reservation-source-form">
+                    Copy questions from an online channel form
+                  </Form.Label>
+                  <Form.Select
+                    id="reservation-source-form"
+                    value={sourceFormId}
+                    onChange={input => setSourceFormId(input.target.value)}
+                  >
+                    <option value="">Keep and edit the current questions</option>
+                    {formSources.map(form => (
+                      <option key={form.id} value={form.id}>
+                        {form.title}
+                      </option>
+                    ))}
+                  </Form.Select>
+                  <Form.Text>
+                    Importing replaces this event's question copy when you save.
+                  </Form.Text>
+                </Form.Group>
+                <Form.Group className="mb-3">
+                  <Form.Label htmlFor="reservation-form-title">Form title</Form.Label>
+                  <Form.Control
+                    id="reservation-form-title"
+                    value={formTitle}
+                    maxLength={200}
+                    required
+                    onChange={input => setFormTitle(input.target.value)}
+                  />
+                </Form.Group>
+                <Form.Group className="mb-3">
+                  <Form.Label htmlFor="reservation-form-description">Description</Form.Label>
+                  <Form.Control
+                    id="reservation-form-description"
+                    as="textarea"
+                    rows={3}
+                    value={formDescription}
+                    maxLength={2000}
+                    onChange={input => setFormDescription(input.target.value)}
+                  />
+                </Form.Group>
+                <Form.Group className="mb-3">
+                  <Form.Label htmlFor="reservation-time-zone">Time zone</Form.Label>
+                  <Form.Control
+                    id="reservation-time-zone"
+                    value={timeZone}
+                    disabled={slots.some(slot => !!slot.id)}
+                    onChange={input => setTimeZone(input.target.value)}
+                    required
+                  />
+                  <Form.Text>Use an IANA time-zone identifier; default: Europe/Rome.</Form.Text>
+                </Form.Group>
+                <Form.Group className="mb-4">
+                  <Form.Label htmlFor="reservation-account-limit">
+                    Maximum active requests per account
+                  </Form.Label>
+                  <Form.Control
+                    id="reservation-account-limit"
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={accountLimit}
+                    onChange={input => setAccountLimit(Number(input.target.value))}
+                  />
+                </Form.Group>
 
-              <h3 className="h6">Questions</h3>
-              {questions.map((question, index) => (
-                <fieldset key={question.questionId} className="border rounded p-3 mb-3">
-                  <legend className="float-none w-auto px-2">Question {index + 1}</legend>
-                  <div className="row g-3">
-                    <div className="col-md-8">
-                      <Form.Label htmlFor={`${question.questionId}-text`}>Question</Form.Label>
-                      <Form.Control
-                        id={`${question.questionId}-text`}
-                        value={question.questionText}
-                        maxLength={500}
-                        required
-                        onChange={(input) => updateQuestion(question.questionId, (current) => ({
-                          ...current,
-                          questionText: input.target.value,
-                        }))}
-                      />
+                <h3 className="h6">Questions</h3>
+                {questions.map((question, index) => (
+                  <fieldset key={question.questionId} className="border rounded p-3 mb-3">
+                    <legend className="float-none w-auto px-2">Question {index + 1}</legend>
+                    <div className="row g-3">
+                      <div className="col-md-8">
+                        <Form.Label htmlFor={`${question.questionId}-text`}>Question</Form.Label>
+                        <Form.Control
+                          id={`${question.questionId}-text`}
+                          value={question.questionText}
+                          maxLength={500}
+                          required
+                          onChange={input =>
+                            updateQuestion(question.questionId, current => ({
+                              ...current,
+                              questionText: input.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="col-md-4">
+                        <Form.Label htmlFor={`${question.questionId}-type`}>Type</Form.Label>
+                        <Form.Select
+                          id={`${question.questionId}-type`}
+                          value={question.questionType}
+                          onChange={input =>
+                            changeQuestionType(question, Number(input.target.value) as QuestionType)
+                          }
+                        >
+                          <option value={QuestionType.Open}>Open text</option>
+                          <option value={QuestionType.TextInput}>Short text</option>
+                          <option value={QuestionType.Number}>Number</option>
+                          <option value={QuestionType.MultipleChoice}>Multiple choice</option>
+                          <option value={QuestionType.SingleChoice}>Single choice</option>
+                          <option value={QuestionType.Boolean}>Yes/no</option>
+                          <option value={QuestionType.Email}>Email</option>
+                        </Form.Select>
+                      </div>
+                      <div className="col-md-8">
+                        <Form.Check
+                          id={`${question.questionId}-required`}
+                          type="checkbox"
+                          label="Required"
+                          checked={question.isRequired}
+                          onChange={input =>
+                            updateQuestion(question.questionId, current => ({
+                              ...current,
+                              isRequired: input.target.checked,
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="col-md-4 text-md-end">
+                        <Button
+                          type="button"
+                          variant="outline-danger"
+                          onClick={() =>
+                            setQuestions(current =>
+                              current.filter(item => item.questionId !== question.questionId)
+                            )
+                          }
+                        >
+                          Remove question
+                        </Button>
+                      </div>
                     </div>
-                    <div className="col-md-4">
-                      <Form.Label htmlFor={`${question.questionId}-type`}>Type</Form.Label>
-                      <Form.Select
-                        id={`${question.questionId}-type`}
-                        value={question.questionType}
-                        onChange={(input) => changeQuestionType(question, Number(input.target.value) as QuestionType)}
-                      >
-                        <option value={QuestionType.Open}>Open text</option>
-                        <option value={QuestionType.TextInput}>Short text</option>
-                        <option value={QuestionType.MultipleChoice}>Multiple choice</option>
-                        <option value={QuestionType.SingleChoice}>Single choice</option>
-                        <option value={QuestionType.Boolean}>Yes/no</option>
-                        <option value={QuestionType.Email}>Email</option>
-                      </Form.Select>
-                    </div>
-                    <div className="col-md-8">
-                      <Form.Check
-                        type="checkbox"
-                        label="Required"
-                        checked={question.isRequired}
-                        onChange={(input) => updateQuestion(question.questionId, (current) => ({
-                          ...current,
-                          isRequired: input.target.checked,
-                        }))}
-                      />
-                    </div>
-                    <div className="col-md-4 text-md-end">
-                      <Button
-                        type="button"
-                        variant="outline-danger"
-                        onClick={() => setQuestions((current) =>
-                          current.filter((item) => item.questionId !== question.questionId))}
-                      >
-                        Remove question
-                      </Button>
-                    </div>
-                  </div>
-                  {'options' in question && (
-                    <div className="mt-3">
-                      <p className="form-label">Choices</p>
-                      {question.options.map((option, optionIndex) => (
-                        <div key={option.optionId} className="d-flex gap-2 mb-2">
-                          <Form.Control
-                            id={`${question.questionId}-${option.optionId}`}
-                            aria-label={`Choice ${optionIndex + 1}`}
-                            value={option.optionText}
-                            maxLength={200}
-                            required
-                            onChange={(input) => updateQuestion(question.questionId, (current) =>
+                    {'options' in question && (
+                      <div className="mt-3">
+                        <p className="form-label">Choices</p>
+                        {question.options.map((option, optionIndex) => (
+                          <div key={option.optionId} className="d-flex gap-2 mb-2">
+                            <Form.Control
+                              id={`${question.questionId}-${option.optionId}`}
+                              aria-label={`Choice ${optionIndex + 1}`}
+                              value={option.optionText}
+                              maxLength={200}
+                              required
+                              onChange={input =>
+                                updateQuestion(question.questionId, current =>
+                                  'options' in current
+                                    ? {
+                                        ...current,
+                                        options: current.options.map(item =>
+                                          item.optionId === option.optionId
+                                            ? { ...item, optionText: input.target.value }
+                                            : item
+                                        ),
+                                      }
+                                    : current
+                                )
+                              }
+                            />
+                            <Button
+                              type="button"
+                              variant="outline-secondary"
+                              aria-label="Remove choice"
+                              disabled={question.options.length <= 1}
+                              onClick={() =>
+                                updateQuestion(question.questionId, current =>
+                                  'options' in current
+                                    ? {
+                                        ...current,
+                                        options: current.options.filter(
+                                          item => item.optionId !== option.optionId
+                                        ),
+                                      }
+                                    : current
+                                )
+                              }
+                            >
+                              Remove
+                            </Button>
+                          </div>
+                        ))}
+                        <Button
+                          type="button"
+                          variant="outline-secondary"
+                          onClick={() =>
+                            updateQuestion(question.questionId, current =>
                               'options' in current
-                                ? { ...current, options: current.options.map((item) =>
-                                  item.optionId === option.optionId
-                                    ? { ...item, optionText: input.target.value }
-                                    : item) }
-                                : current)}
-                          />
-                          <Button
-                            type="button"
-                            variant="outline-secondary"
-                            aria-label="Remove choice"
-                            disabled={question.options.length <= 1}
-                            onClick={() => updateQuestion(question.questionId, (current) =>
-                              'options' in current
-                                ? { ...current, options: current.options.filter((item) => item.optionId !== option.optionId) }
-                                : current)}
-                          >
-                            Remove
-                          </Button>
-                        </div>
-                      ))}
-                      <Button
-                        type="button"
-                        variant="outline-secondary"
-                        onClick={() => updateQuestion(question.questionId, (current) =>
-                          'options' in current
-                            ? { ...current, options: [...current.options, {
-                              optionId: newChoiceId(),
-                              optionText: '',
-                              order: current.options.length,
-                            }] }
-                            : current)}
-                      >
-                        Add choice
-                      </Button>
-                    </div>
-                  )}
-                </fieldset>
-              ))}
-              <Button
-                type="button"
-                variant="outline-secondary"
-                className="mb-4"
-                disabled={questions.length >= 100}
-                onClick={() => setQuestions((current) => [...current, {
-                  ...newQuestion(),
-                  order: current.length,
-                }])}
-              >
-                Add question
-              </Button>
-            </Card.Body>
-          </Card>
-
-          <Card className="mb-4">
-            <Card.Body>
-              <div className="d-flex justify-content-between gap-2 align-items-center mb-3">
-                <h2 className="h5 mb-0">Available slots</h2>
+                                ? {
+                                    ...current,
+                                    options: [
+                                      ...current.options,
+                                      {
+                                        optionId: newChoiceId(),
+                                        optionText: '',
+                                        order: current.options.length,
+                                      },
+                                    ],
+                                  }
+                                : current
+                            )
+                          }
+                        >
+                          Add choice
+                        </Button>
+                      </div>
+                    )}
+                  </fieldset>
+                ))}
                 <Button
                   type="button"
-                  variant="outline-primary"
-                  disabled={slots.length >= 100}
-                  onClick={() => {
-                    const hour = 60 * 60 * 1000;
-                    const start = new Date(Math.ceil((Date.now() + 7 * 24 * hour) / hour) * hour);
-                    const end = new Date(start.getTime() + 60 * 60 * 1000);
-                    setSlots((current) => [...current, {
-                      startLocal: localInput(start.toISOString(), timeZone),
-                      endLocal: localInput(end.toISOString(), timeZone),
-                      capacity: 1,
-                      remaining: 1,
-                      lifetimeRequestCount: 0,
-                    }]);
-                  }}
+                  variant="outline-secondary"
+                  className="mb-4"
+                  disabled={questions.length >= 100}
+                  onClick={() =>
+                    setQuestions(current => [
+                      ...current,
+                      {
+                        ...newQuestion(),
+                        order: current.length,
+                      },
+                    ])
+                  }
                 >
-                  Add slot
+                  Add question
                 </Button>
-              </div>
-              {slots.map((slot, index) => (
-                <fieldset key={slot.id ?? `new-${index}`} className="border rounded p-3 mb-3">
-                  <legend className="float-none w-auto px-2">Slot {index + 1}</legend>
-                  <div className="row g-3">
-                    <div className="col-md-5">
-                      <Form.Label htmlFor={`reservation-slot-${index}-start`}>Start ({timeZone})</Form.Label>
-                      <Form.Control
-                        id={`reservation-slot-${index}-start`}
-                        type="datetime-local"
-                        value={slot.startLocal}
-                        disabled={!!slot.id}
-                        required
-                        onChange={(input) => setSlots((current) => current.map((item, i) =>
-                          i === index ? { ...item, startLocal: input.target.value } : item))}
-                      />
-                    </div>
-                    <div className="col-md-5">
-                      <Form.Label htmlFor={`reservation-slot-${index}-end`}>End ({timeZone})</Form.Label>
-                      <Form.Control
-                        id={`reservation-slot-${index}-end`}
-                        type="datetime-local"
-                        value={slot.endLocal}
-                        disabled={!!slot.id}
-                        required
-                        onChange={(input) => setSlots((current) => current.map((item, i) =>
-                          i === index ? { ...item, endLocal: input.target.value } : item))}
-                      />
-                    </div>
-                    <div className="col-md-2">
-                      <Form.Label htmlFor={`reservation-slot-${index}-capacity`}>Capacity</Form.Label>
-                      <Form.Control
-                        id={`reservation-slot-${index}-capacity`}
-                        type="number"
-                        min={Math.max(1, slot.capacity - slot.remaining)}
-                        max={500}
-                        value={slot.capacity}
-                        required
-                        onChange={(input) => setSlots((current) => current.map((item, i) =>
-                          i === index ? { ...item, capacity: Number(input.target.value) } : item))}
-                      />
-                    </div>
-                    <div className="col-12 d-flex justify-content-between align-items-center">
-                      <small>{slot.capacity - slot.remaining} active · {slot.lifetimeRequestCount} lifetime requests</small>
-                      <Button
-                        type="button"
-                        variant="outline-danger"
-                        disabled={slot.lifetimeRequestCount > 0}
-                        onClick={() => setSlots((current) => current.filter((_, i) => i !== index))}
-                      >
-                        Remove slot
-                      </Button>
-                    </div>
-                  </div>
-                </fieldset>
-              ))}
-            </Card.Body>
-          </Card>
+              </Card.Body>
+            </Card>
 
-          <div className="d-flex flex-wrap gap-2 mb-5">
-            <Button type="submit" disabled={saving || event.sourceEventMissing}>
-              {saving ? 'Saving…' : 'Save configuration'}
-            </Button>
-            <Link to="/calendarEvents" className="btn btn-outline-secondary">Back to calendar</Link>
-          </div>
+            <Card className="mb-4">
+              <Card.Body>
+                <div className="d-flex justify-content-between gap-2 align-items-center mb-3">
+                  <h2 className="h5 mb-0">Available slots</h2>
+                  <Button
+                    type="button"
+                    variant="outline-primary"
+                    disabled={slots.length >= 100}
+                    onClick={() => {
+                      const hour = 60 * 60 * 1000;
+                      const start = new Date(Math.ceil((Date.now() + 7 * 24 * hour) / hour) * hour);
+                      const end = new Date(start.getTime() + 60 * 60 * 1000);
+                      setSlots(current => [
+                        ...current,
+                        {
+                          startLocal: localInput(start.toISOString(), timeZone),
+                          endLocal: localInput(end.toISOString(), timeZone),
+                          capacity: 1,
+                          remaining: 1,
+                          lifetimeRequestCount: 0,
+                        },
+                      ]);
+                    }}
+                  >
+                    Add slot
+                  </Button>
+                </div>
+                {slots.map((slot, index) => (
+                  <fieldset key={slot.id ?? `new-${index}`} className="border rounded p-3 mb-3">
+                    <legend className="float-none w-auto px-2">Slot {index + 1}</legend>
+                    <div className="row g-3">
+                      <div className="col-md-5">
+                        <Form.Label htmlFor={`reservation-slot-${index}-start`}>
+                          Start ({timeZone})
+                        </Form.Label>
+                        <Form.Control
+                          id={`reservation-slot-${index}-start`}
+                          type="datetime-local"
+                          value={slot.startLocal}
+                          disabled={!!slot.id}
+                          required
+                          onChange={input =>
+                            setSlots(current =>
+                              current.map((item, i) =>
+                                i === index ? { ...item, startLocal: input.target.value } : item
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="col-md-5">
+                        <Form.Label htmlFor={`reservation-slot-${index}-end`}>
+                          End ({timeZone})
+                        </Form.Label>
+                        <Form.Control
+                          id={`reservation-slot-${index}-end`}
+                          type="datetime-local"
+                          value={slot.endLocal}
+                          disabled={!!slot.id}
+                          required
+                          onChange={input =>
+                            setSlots(current =>
+                              current.map((item, i) =>
+                                i === index ? { ...item, endLocal: input.target.value } : item
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="col-md-2">
+                        <Form.Label htmlFor={`reservation-slot-${index}-capacity`}>
+                          Capacity
+                        </Form.Label>
+                        <Form.Control
+                          id={`reservation-slot-${index}-capacity`}
+                          type="number"
+                          min={Math.max(1, slot.capacity - slot.remaining)}
+                          max={500}
+                          value={slot.capacity}
+                          required
+                          onChange={input =>
+                            setSlots(current =>
+                              current.map((item, i) =>
+                                i === index
+                                  ? { ...item, capacity: Number(input.target.value) }
+                                  : item
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="col-12 d-flex justify-content-between align-items-center">
+                        <small>
+                          {slot.capacity - slot.remaining} active · {slot.lifetimeRequestCount}{' '}
+                          lifetime requests
+                        </small>
+                        <Button
+                          type="button"
+                          variant="outline-danger"
+                          disabled={slot.lifetimeRequestCount > 0}
+                          onClick={() => setSlots(current => current.filter((_, i) => i !== index))}
+                        >
+                          Remove slot
+                        </Button>
+                      </div>
+                    </div>
+                  </fieldset>
+                ))}
+              </Card.Body>
+            </Card>
+
+            <div className="d-flex flex-wrap gap-2 mb-5">
+              <Button type="submit" disabled={saving || event.sourceEventMissing}>
+                {saving ? 'Saving…' : 'Save configuration'}
+              </Button>
+              <Link to="/calendarEvents" className="btn btn-outline-secondary">
+                Back to calendar
+              </Link>
+            </div>
+          </fieldset>
         </Form>
       )}
 
       <section aria-labelledby="attendees-heading" className="mb-5">
-        <h2 id="attendees-heading" className="h4">Attendees and requests</h2>
+        <h2 id="attendees-heading" className="h4">
+          Attendees and requests
+        </h2>
         {event.slots.length === 0 && <p>No slots have been configured.</p>}
-        {event.slots.map((slot) => (
+        {event.slots.map(slot => (
           <Card key={slot.id} className="mb-3">
             <Card.Header>
               {new Intl.DateTimeFormat(undefined, {
@@ -538,25 +674,35 @@ export default function ReservationEventEditor() {
                 timeStyle: 'short',
                 timeZone: event.timeZone,
               }).format(new Date(slot.endUtc))}
-              {' · '}{slot.remaining} of {slot.capacity} places remaining
+              {' · '}
+              {slot.remaining} of {slot.capacity} places remaining
             </Card.Header>
             <Card.Body>
-              {slot.attendees.length === 0 ? <p className="mb-0">No retained requests.</p> : (
+              {slot.attendees.length === 0 ? (
+                <p className="mb-0">No retained requests.</p>
+              ) : (
                 <Table responsive>
                   <thead>
-                    <tr><th>Attendee</th><th>Email</th><th>Status</th><th>Answers</th><th>Actions</th></tr>
+                    <tr>
+                      <th>Attendee</th>
+                      <th>Email</th>
+                      <th>Status</th>
+                      <th>Answers</th>
+                      <th>Actions</th>
+                    </tr>
                   </thead>
                   <tbody>
-                    {slot.attendees.map((attendee) => (
+                    {slot.attendees.map(attendee => (
                       <tr key={attendee.request.id}>
                         <td>{attendee.displayName}</td>
                         <td>{attendee.email || 'Account unavailable'}</td>
                         <td>{statusLabel(attendee.request.status)}</td>
                         <td>
                           <dl className="mb-0">
-                            {attendee.request.answers.map((answer) => {
-                              const question = attendee.request.form.questions.find((item) =>
-                                item.questionId === answer.questionId);
+                            {attendee.request.answers.map(answer => {
+                              const question = attendee.request.form.questions.find(
+                                item => item.questionId === answer.questionId
+                              );
                               return question ? (
                                 <div key={answer.questionId}>
                                   <dt>{question.questionText}</dt>
@@ -572,6 +718,7 @@ export default function ReservationEventEditor() {
                               size="sm"
                               variant="success"
                               className="me-2 mb-1"
+                              disabled={saving}
                               onClick={() => void moderate(attendee.request.id, 'Accepted')}
                             >
                               Accept
@@ -582,6 +729,7 @@ export default function ReservationEventEditor() {
                               size="sm"
                               variant="outline-danger"
                               className="mb-1"
+                              disabled={saving}
                               onClick={() => void moderate(attendee.request.id, 'Revoked')}
                             >
                               Revoke

@@ -70,6 +70,7 @@ describe('Reservation event page', () => {
   afterEach(cleanup);
 
   beforeEach(() => {
+    event.form.questions[0].questionType = QuestionType.TextInput;
     mocks.authenticated = false;
     mocks.getMine.mockReset().mockResolvedValue([]);
     mocks.create.mockReset().mockResolvedValue({});
@@ -110,5 +111,25 @@ describe('Reservation event page', () => {
       })],
     })));
     expect((await screen.findByRole('status')).textContent).toContain('Richiesta inviata.');
+  });
+
+  it.each(['0', '-1.25'])('submits %s as a numeric-question text answer', async (value) => {
+    event.form.questions[0] = {
+      questionId: 'question-1',
+      questionText: 'Amount',
+      questionType: QuestionType.Number,
+      isRequired: true,
+      order: 0,
+    };
+    mocks.authenticated = true;
+    renderPage();
+    await waitFor(() => expect(mocks.getMine).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('radio', { name: /posti disponibili/i }));
+    const input = screen.getByRole('spinbutton', { name: 'Amount' });
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Invia richiesta' }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledWith('event-1', expect.objectContaining({
+      answers: [expect.objectContaining({ _t: 'OpenAnswer', textResponse: value })],
+    })));
   });
 });

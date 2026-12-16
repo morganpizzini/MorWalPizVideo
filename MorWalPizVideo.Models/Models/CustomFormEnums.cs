@@ -37,7 +37,10 @@ namespace MorWalPizVideo.Server.Models
         [EnumMember]
         Email = 4,
         [EnumMember]
-        TextInput = 5
+        TextInput = 5,
+
+        [EnumMember]
+        Number = 6
     }
 
     /// <summary>

@@ -83,6 +83,7 @@ public static class ReservationContractUtils
         {
             (OpenQuestion, OpenAnswer) => true,
             (TextInputQuestion, OpenAnswer) => true,
+            (NumberQuestion, OpenAnswer number) => NumberQuestionValidation.IsValid(number.TextResponse),
             (EmailQuestion, EmailAnswer) => true,
             (BooleanQuestion, BooleanAnswer) => true,
             (SingleChoiceQuestion single, SingleChoiceAnswer selection) =>

@@ -302,6 +302,7 @@ export type {
   CustomFormQuestion,
   OpenQuestion,
   TextInputQuestion,
+  NumberQuestion,
   MultipleChoiceQuestion,
   SingleChoiceQuestion,
   BooleanQuestion,

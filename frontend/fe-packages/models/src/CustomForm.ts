@@ -6,6 +6,7 @@ export enum QuestionType {
   Boolean = 3,
   Email = 4,
   TextInput = 5,
+  Number = 6,
 }
 
 export enum AnswerType {
@@ -27,6 +28,8 @@ export interface QuestionOption {
 export interface CustomFormQuestion {
   _t?:
     | "OpenQuestion"
+    | "TextInputQuestion"
+    | "NumberQuestion"
     | "MultipleChoiceQuestion"
     | "SingleChoiceQuestion"
     | "BooleanQuestion"
@@ -43,7 +46,13 @@ export interface OpenQuestion extends CustomFormQuestion {
 }
 
 export interface TextInputQuestion extends CustomFormQuestion {
+  _t?: "TextInputQuestion";
   questionType: QuestionType.TextInput;
+}
+
+export interface NumberQuestion extends CustomFormQuestion {
+  _t?: "NumberQuestion";
+  questionType: QuestionType.Number;
 }
 
 export interface MultipleChoiceQuestion extends CustomFormQuestion {
@@ -70,6 +79,7 @@ export interface EmailQuestion extends CustomFormQuestion {
 export type AnyQuestion =
   | OpenQuestion
   | TextInputQuestion
+  | NumberQuestion
   | MultipleChoiceQuestion
   | SingleChoiceQuestion
   | BooleanQuestion

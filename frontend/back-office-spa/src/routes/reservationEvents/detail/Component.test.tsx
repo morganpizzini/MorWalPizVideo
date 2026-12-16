@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuestionType } from '@morwalpizvideo/models';
+import { ToastProvider } from '@components/ToastNotification';
 import ReservationEventEditor from './Component';
 
 const mocks = vi.hoisted(() => ({
@@ -35,15 +36,17 @@ const loaderData = {
       version: 1,
       title: 'Attendance',
       description: '',
-      questions: [{
-        _t: 'SingleChoiceQuestion',
-        questionId: 'question-1',
-        questionText: 'Choose one',
-        questionType: QuestionType.SingleChoice,
-        isRequired: false,
-        order: 0,
-        options: [{ optionId: 'option-1', optionText: 'First', order: 0 }],
-      }],
+      questions: [
+        {
+          _t: 'SingleChoiceQuestion',
+          questionId: 'question-1',
+          questionText: 'Choose one',
+          questionType: QuestionType.SingleChoice,
+          isRequired: false,
+          order: 0,
+          options: [{ optionId: 'option-1', optionText: 'First', order: 0 }],
+        },
+      ],
     },
     slots: [],
     lifetimeRequestCount: 0,
@@ -66,9 +69,11 @@ describe('reservation event editor', () => {
 
   it('creates default slot inputs in the configured time zone with associated labels', () => {
     render(
-      <MemoryRouter>
-        <ReservationEventEditor />
-      </MemoryRouter>,
+      <ToastProvider>
+        <MemoryRouter>
+          <ReservationEventEditor />
+        </MemoryRouter>
+      </ToastProvider>
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Add slot' }));
@@ -79,9 +84,11 @@ describe('reservation event editor', () => {
 
   it('keeps at least one choice in choice questions', () => {
     render(
-      <MemoryRouter>
-        <ReservationEventEditor />
-      </MemoryRouter>,
+      <ToastProvider>
+        <MemoryRouter>
+          <ReservationEventEditor />
+        </MemoryRouter>
+      </ToastProvider>
     );
 
     const removeButtons = screen.getAllByRole('button', { name: 'Remove choice' });

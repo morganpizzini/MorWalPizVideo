@@ -813,6 +813,7 @@ public sealed class ReservationEventService(
         {
             OpenQuestion item => new OpenQuestion(id, item.QuestionText, item.IsRequired, item.Order),
             TextInputQuestion item => new TextInputQuestion(id, item.QuestionText, item.IsRequired, item.Order),
+            NumberQuestion item => new NumberQuestion(id, item.QuestionText, item.IsRequired, item.Order),
             MultipleChoiceQuestion item => new MultipleChoiceQuestion(
                 id,
                 item.QuestionText,
@@ -880,6 +881,11 @@ public sealed class ReservationEventService(
                 break;
             case (TextInputQuestion, OpenAnswer input):
                 ValidateText(input.TextResponse);
+                break;
+            case (NumberQuestion, OpenAnswer number):
+                if (!string.IsNullOrWhiteSpace(number.TextResponse) &&
+                    !NumberQuestionValidation.IsValid(number.TextResponse))
+                    throw Validation("invalid_number", "Enter a valid number.");
                 break;
             case (EmailQuestion, EmailAnswer email):
                 ValidateText(email.Email);
