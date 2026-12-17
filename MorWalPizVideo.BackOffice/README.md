@@ -594,7 +594,7 @@ Items collected from `memory-bank/progress.md`, in-code TODOs, and stub jobs:
 | -------- | ------- |
 | Add a new endpoint | Create a controller in [Controllers/](Controllers/) extending `ApplicationControllerBase`. |
 | Add a new entity | Add POCO in `MorWalPizVideo.Models/Models/`, define `IxxxRepository` + Mongo + Mock impls in `MorWalPizVideo.Domain`, register both in `Program.cs`. |
-| Add a recurring job | Drop a class in [Jobs/](Jobs/) and wire `RecurringJob.AddOrUpdate<T>(...)` in `Program.cs` inside the `enableHangFire` block. |
+| Add a recurring job | Drop a class in [Jobs/](Jobs/) and register it through the injected `IRecurringJobManager` in `HangfireRecurringJobRegistration`. |
 | Protect with an API key | Decorate the action or controller with `[ApiKeyAuth]`. |
 | Allow anonymous access | Add `[AllowAnonymous]` on the action (the base class enforces `[Authorize]`). |
 | Add a health probe | Extend `HealthCheckService.ConfigureHealthChecks` and tag with `live` / `ready` / `startup`. |

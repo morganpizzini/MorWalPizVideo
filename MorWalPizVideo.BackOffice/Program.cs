@@ -867,98 +867,11 @@ app.UseExceptionHandler(errorApp =>
 
 if (enableHangFire)
 {
-    if (hangfireTestMode)
-    {
-        foreach (var recurringJobId in new[]
-        {
-            "news-job",
-            "youtube-sync-job",
-            GalleryCleanupJob.JobId,
-            AskRetentionJob.JobId,
-            ReservationRetentionJob.JobId,
-            ScriptStudioAuditRetentionJob.JobId,
-            FaqVoteReconciliationJob.JobId,
-            "newsletter-scheduled-reconciliation",
-            "push-dispatch-reconciliation",
-            CustomFormResponseEmailJob.JobId,
-            "feedback-report-ai-triage"
-        })
-        {
-            RecurringJob.RemoveIfExists(recurringJobId);
-        }
-
-        RecurringJob.AddOrUpdate<HangfireStorageTestJob>(
-            HangfireStorageTestJob.JobId,
-            job => job.Execute(),
-            HangfireStorageTestJob.CronSchedule);
-    }
-    else
-    {
-        RecurringJob.RemoveIfExists(HangfireStorageTestJob.JobId);
-
-        RecurringJob.AddOrUpdate<NewsJobs>(
-            "news-job",
-            job => job.ExecuteAsync(),
-            "0 18 * * 0");
-
-        var youtubeSyncCron = app.Configuration["YouTubeSyncCron"] ?? "0 3 * * *";
-        RecurringJob.AddOrUpdate<YouTubeSyncJob>(
-            "youtube-sync-job",
-            job => job.ExecuteAsync(),
-            youtubeSyncCron);
-
-        RecurringJob.AddOrUpdate<GalleryCleanupJob>(
-            GalleryCleanupJob.JobId,
-            job => job.ExecuteAsync(),
-            Cron.Daily);
-
-        var askRetentionCron = app.Configuration["Ask:RetentionCron"] ?? "0 2 * * *";
-        RecurringJob.AddOrUpdate<AskRetentionJob>(
-            AskRetentionJob.JobId,
-            job => job.ExecuteAsync(),
-            askRetentionCron);
-
-        RecurringJob.AddOrUpdate<ReservationRetentionJob>(
-            ReservationRetentionJob.JobId,
-            job => job.ExecuteAsync(),
-            Cron.Daily);
-
-        var scriptStudioAuditRetentionCron = app.Configuration["ScriptStudio:AuditRetentionCron"] ?? "0 2 * * *";
-        RecurringJob.AddOrUpdate<ScriptStudioAuditRetentionJob>(
-            ScriptStudioAuditRetentionJob.JobId,
-            job => job.ExecuteAsync(),
-            scriptStudioAuditRetentionCron);
-
-        var faqVoteReconciliationCron = app.Configuration["Faq:VoteReconciliationCron"] ?? "*/15 * * * *";
-        RecurringJob.AddOrUpdate<FaqVoteReconciliationJob>(
-            FaqVoteReconciliationJob.JobId,
-            job => job.ExecuteAsync(),
-            faqVoteReconciliationCron);
-
-        RecurringJob.AddOrUpdate<NewsletterDispatchService>(
-            "newsletter-scheduled-reconciliation",
-            service => service.ReconcileScheduledAsync(CancellationToken.None),
-            builder.Configuration["Newsletter:ReconciliationCron"] ?? "*/5 * * * *");
-
-        RecurringJob.AddOrUpdate<PushDispatchService>(
-            "push-dispatch-reconciliation",
-            service => service.ReconcileAsync(CancellationToken.None),
-            builder.Configuration["WebPush:ReconciliationCron"] ?? "*/10 * * * *");
-
-        RecurringJob.AddOrUpdate<CustomFormResponseEmailJob>(
-            CustomFormResponseEmailJob.JobId,
-            job => job.ExecuteAsync(CancellationToken.None),
-            builder.Configuration[CustomFormResponseEmailJob.CronConfigurationKey]
-                ?? CustomFormResponseEmailJob.DefaultCronSchedule);
-
-        if (enableFeedbackTriage)
-            RecurringJob.AddOrUpdate<FeedbackTriageJob>(
-                "feedback-report-ai-triage",
-                job => job.ExecuteAsync(CancellationToken.None),
-                Cron.Hourly);
-        else
-            RecurringJob.RemoveIfExists("feedback-report-ai-triage");
-    }
+    HangfireRecurringJobRegistration.Register(
+        app.Services.GetRequiredService<IRecurringJobManager>(),
+        app.Configuration,
+        hangfireTestMode,
+        enableFeedbackTriage);
 }
 
 app.MapDefaultEndpoints();

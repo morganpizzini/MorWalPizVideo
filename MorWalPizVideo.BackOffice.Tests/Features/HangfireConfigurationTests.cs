@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Claims;
 using Hangfire;
+using Hangfire.Common;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -116,6 +117,26 @@ public sealed class HangfireConfigurationTests : IClassFixture<BackOfficeWebAppl
   }
 
   [Fact]
+  public void Test_mode_registers_jobs_through_the_injected_manager()
+  {
+    var recurringJobManager = new RecordingRecurringJobManager();
+    var configuration = new ConfigurationBuilder().Build();
+
+    HangfireRecurringJobRegistration.Register(
+        recurringJobManager,
+        configuration,
+        testMode: true,
+        enableFeedbackTriage: false);
+
+    var scheduledJob = Assert.Single(recurringJobManager.ScheduledJobs);
+    Assert.Equal(HangfireStorageTestJob.JobId, scheduledJob.RecurringJobId);
+    Assert.Equal(typeof(HangfireStorageTestJob), scheduledJob.Job.Type);
+    Assert.Equal(HangfireStorageTestJob.CronSchedule, scheduledJob.CronExpression);
+    Assert.Contains("news-job", recurringJobManager.RemovedJobs);
+    Assert.Contains("feedback-report-ai-triage", recurringJobManager.RemovedJobs);
+  }
+
+  [Fact]
   public void Checked_in_defaults_keep_hangfire_disabled_and_preserve_recurring_schedules()
   {
     Assert.False(_factory.Services.GetRequiredService<IConfiguration>()
@@ -187,5 +208,25 @@ public sealed class HangfireConfigurationTests : IClassFixture<BackOfficeWebAppl
 
       return Task.FromResult<UserAccessProfile?>(profile);
     }
+  }
+
+
+  private sealed class RecordingRecurringJobManager : IRecurringJobManager
+  {
+    public List<(string RecurringJobId, Job Job, string CronExpression)> ScheduledJobs { get; } = [];
+    public List<string> RemovedJobs { get; } = [];
+
+    public void AddOrUpdate(
+        string recurringJobId,
+        Job job,
+        string cronExpression,
+        RecurringJobOptions options) =>
+        ScheduledJobs.Add((recurringJobId, job, cronExpression));
+
+    public void RemoveIfExists(string recurringJobId) =>
+        RemovedJobs.Add(recurringJobId);
+
+    public void Trigger(string recurringJobId) =>
+        throw new NotSupportedException();
   }
 }
