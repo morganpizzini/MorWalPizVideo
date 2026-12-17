@@ -62,40 +62,26 @@ public sealed class ReservationEventRepository(IMongoDatabase database)
             }),
             new BsonDocument("$addFields", new BsonDocument("availableSlots", availableSlots)),
             new BsonDocument("$match", new BsonDocument("availableSlots.0", new BsonDocument("$exists", true))),
+            new BsonDocument("$addFields", new BsonDocument("calendarEventObjectId",
+                new BsonDocument("$convert", new BsonDocument
+                {
+                    { "input", "$calendarEventId" },
+                    { "to", "objectId" },
+                    { "onError", BsonNull.Value },
+                    { "onNull", BsonNull.Value }
+                }))),
             new BsonDocument("$lookup", new BsonDocument
             {
                 { "from", DbCollections.CalendarEvents },
-                { "let", new BsonDocument
-                {
-                    { "eventId", "$calendarEventId" },
-                    { "channelId", "$channelId" }
-                } },
-                { "pipeline", new BsonArray
-                {
-                    new BsonDocument("$match", new BsonDocument("$expr", new BsonDocument("$and", new BsonArray
-                    {
-                        new BsonDocument("$eq", new BsonArray
-                        {
-                            "$_id",
-                            new BsonDocument("$convert", new BsonDocument
-                            {
-                                { "input", "$$eventId" },
-                                { "to", "objectId" },
-                                { "onError", BsonNull.Value },
-                                { "onNull", BsonNull.Value }
-                            })
-                        }),
-                        new BsonDocument("$eq", new BsonArray { "$channelId", "$$channelId" })
-                    }))),
-                    new BsonDocument("$project", new BsonDocument("title", 1)),
-                    new BsonDocument("$limit", 1)
-                } },
+                { "localField", "calendarEventObjectId" },
+                { "foreignField", "_id" },
                 { "as", "calendarEvent" }
             }),
-            new BsonDocument("$match", new BsonDocument("calendarEvent.0", new BsonDocument("$exists", true))),
+            new BsonDocument("$unwind", "$calendarEvent"),
+            new BsonDocument("$match", new BsonDocument("calendarEvent.channelId", channelId)),
             new BsonDocument("$addFields", new BsonDocument
             {
-                { "sourceTitleSnapshot", new BsonDocument("$arrayElemAt", new BsonArray { "$calendarEvent.title", 0 }) },
+                { "sourceTitleSnapshot", "$calendarEvent.title" },
                 { "nextAvailableSlotUtc", new BsonDocument("$min", "$availableSlots.startUtc") }
             }),
             new BsonDocument("$sort", new BsonDocument
@@ -108,6 +94,7 @@ public sealed class ReservationEventRepository(IMongoDatabase database)
             {
                 { "availableSlots", 0 },
                 { "calendarEvent", 0 },
+                { "calendarEventObjectId", 0 },
                 { "nextAvailableSlotUtc", 0 }
             })
         };

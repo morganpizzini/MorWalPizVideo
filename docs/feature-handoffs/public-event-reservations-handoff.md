@@ -6,6 +6,18 @@ contention, Hangfire operation, browser-origin behavior, or backup deletion.
 
 ## Implementation And Verification
 
+### Public discovery Mongo compatibility
+
+The public reservation discovery aggregation uses the simple `$lookup`
+`localField`/`foreignField` form instead of a correlated `$lookup` pipeline,
+because the deployed Mongo-compatible API rejects `$lookup.let`. The pipeline
+still converts the reservation's string calendar ID to an ObjectId, filters
+joined calendar events to the configured channel, and excludes missing sources.
+The existing Mongo integration test covers ObjectId joins, channel isolation,
+capacity filtering, and source title selection. Its live-provider test requires
+`RESERVATION_TEST_MONGO_URI`; local execution was unavailable when this fix was
+made.
+
 ### Hangfire Cosmos Storage Compatibility Mode
 
 BackOffice now uses the `Hangfire.Mongo` provider's Cosmos DB Mongo API storage
