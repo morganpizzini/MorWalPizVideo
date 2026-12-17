@@ -11,6 +11,192 @@ namespace MorWalPizVideo.BackOffice.Tests.Features;
 [Trait("Category", "TestGroup:BackOffice")]
 public sealed class ReservationEventTests
 {
+    [Theory]
+    [InlineData("Giornata al campo!", "giornata-al-campo")]
+    [InlineData("  Festa d'été  ", "festa-d-ete")]
+    [InlineData("!!!", "")]
+    public void Slugs_are_suggested_from_titles(string title, string expected) =>
+        Assert.Equal(expected, ReservationEventSlug.FromTitle(title));
+
+    [Fact]
+    public async Task Slug_is_unique_per_channel_and_can_be_changed()
+    {
+        var scenario = new ReservationScenario();
+        scenario.Add(DbCollections.CalendarEvents, new CalendarEvent(
+            "Same event",
+            "Description",
+            DateTime.UtcNow.AddDays(10),
+            DateTime.UtcNow.AddDays(10).AddHours(1),
+            []) { Id = "calendar-event-1", ChannelId = "channel-1" });
+        scenario.Add(DbCollections.CalendarEvents, new CalendarEvent(
+            "Other event",
+            "Description",
+            DateTime.UtcNow.AddDays(10),
+            DateTime.UtcNow.AddDays(10).AddHours(1),
+            []) { Id = "calendar-event-2", ChannelId = "channel-1" });
+        scenario.Add(DbCollections.CalendarEvents, new CalendarEvent(
+            "Same event",
+            "Description",
+            DateTime.UtcNow.AddDays(10),
+            DateTime.UtcNow.AddDays(10).AddHours(1),
+            []) { Id = "calendar-event-3", ChannelId = "channel-2" });
+        var repository = new ReservationEventMockRepository(scenario);
+        var service = new ReservationEventService(
+            repository,
+            new CalendarServiceFake(scenario),
+            formRepository: null!,
+            new FixedTimeProvider(new DateTime(2035, 4, 1, 0, 0, 0, DateTimeKind.Utc)));
+        SaveReservationConfigurationCommand Configuration(string? slug = null) =>
+            new(0, null, "Europe/Rome", 1, "Reservations", "", [], [], slug);
+
+        var first = await service.SaveConfigurationAsync(
+            "channel-1",
+            "calendar-event-1",
+            Configuration("same-event"));
+        var duplicate = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.SaveConfigurationAsync(
+                "channel-1",
+                "calendar-event-2",
+                Configuration("same-event")));
+        var otherChannel = await service.SaveConfigurationAsync(
+            "channel-2",
+            "calendar-event-3",
+            Configuration("same-event"));
+        var renamed = await service.SaveConfigurationAsync(
+            "channel-1",
+            "calendar-event-1",
+            ConfigurationForRevision(first.Revision, "new-slug"));
+
+        Assert.Equal("slug_conflict", duplicate.Code);
+        Assert.Equal("same-event", otherChannel.Slug);
+        Assert.Equal("new-slug", renamed.Slug);
+    }
+
+    [Fact]
+    public async Task Slug_backfill_is_bounded_resumable_and_preserves_existing_event_data()
+    {
+        var scenario = new ReservationScenario();
+        var now = DateTime.UtcNow;
+        var first = Event("calendar-event-first", [
+            Request("request-1", "account-1", "slot-1", now.AddDays(1))
+        ]) with { SourceTitleSnapshot = "Community day" };
+        var second = Event("calendar-event-second", []) with
+        {
+            SourceTitleSnapshot = "Community day"
+        };
+        scenario.Add(DbCollections.CalendarEvents, new CalendarEvent(
+            "Community day",
+            "Description",
+            now.AddDays(10),
+            now.AddDays(10).AddHours(1),
+            []) { Id = first.CalendarEventId, ChannelId = first.ChannelId });
+        scenario.Add(DbCollections.CalendarEvents, new CalendarEvent(
+            "Community day",
+            "Description",
+            now.AddDays(11),
+            now.AddDays(11).AddHours(1),
+            []) { Id = second.CalendarEventId, ChannelId = second.ChannelId });
+        var repository = new ReservationEventMockRepository(scenario);
+        await repository.TryInsertAsync(first);
+        await repository.TryInsertAsync(second);
+        var service = new ReservationEventService(
+            repository,
+            new CalendarServiceFake(scenario),
+            formRepository: null!,
+            new FixedTimeProvider(now));
+
+        var pageOne = await service.BackfillMissingSlugsAsync("channel-1", null, null, 1);
+        var pageTwo = await service.BackfillMissingSlugsAsync(
+            "channel-1",
+            pageOne.NextCalendarEventId,
+            pageOne.NextId,
+            1);
+        var migratedFirst = await repository.GetByCalendarEventIdAsync(
+            "channel-1",
+            first.CalendarEventId);
+        var migratedSecond = await repository.GetByCalendarEventIdAsync(
+            "channel-1",
+            second.CalendarEventId);
+
+        Assert.Equal(1, pageOne.UpdatedCount);
+        Assert.NotNull(pageOne.NextCalendarEventId);
+        Assert.Equal(1, pageTwo.UpdatedCount);
+        Assert.Null(pageTwo.NextCalendarEventId);
+        Assert.NotEqual(migratedFirst!.Slug, migratedSecond!.Slug);
+        Assert.Equal(first.Requests, migratedFirst.Requests);
+        Assert.Equal(first.Slots, migratedFirst.Slots);
+        Assert.Equal(first.Revision + 1, migratedFirst.Revision);
+    }
+
+    [Fact]
+    public async Task Published_events_resolve_by_channel_scoped_slug_and_keep_calendar_identity()
+    {
+        var (service, eventId, _) = CreateService();
+        var configured = await service.SaveConfigurationAsync(
+            "channel-1",
+            eventId,
+            new SaveReservationConfigurationCommand(
+                0,
+                null,
+                "Europe/Rome",
+                1,
+                "Reservations",
+                string.Empty,
+                [],
+                [new ReservationSlotCommand(
+                    null,
+                    "2035-05-01T10:00",
+                    "2035-05-01T11:00",
+                    1)],
+                "community-day"));
+        await service.SetPublishedAsync("channel-1", eventId, configured.Revision, true);
+
+        var found = await service.GetPublishedEventBySlugAsync("channel-1", " Community-Day ");
+        var wrongChannel = await service.GetPublishedEventBySlugAsync("channel-2", "community-day");
+
+        Assert.NotNull(found);
+        Assert.Equal(eventId, found.CalendarEventId);
+        Assert.Null(wrongChannel);
+    }
+
+    [Theory]
+    [InlineData("has spaces")]
+    [InlineData("-leading-hyphen")]
+    [InlineData("0123456789abcdef01234567")]
+    public async Task Invalid_slugs_are_rejected(string slug)
+    {
+        var (service, eventId, _) = CreateService();
+
+        var exception = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.SaveConfigurationAsync(
+                "channel-1",
+                eventId,
+                new SaveReservationConfigurationCommand(
+                    0, null, "Europe/Rome", 1, "Reservations", "", [], [], slug)));
+
+        Assert.Equal("invalid_slug", exception.Code);
+    }
+
+    [Fact]
+    public async Task Slug_longer_than_120_characters_is_rejected()
+    {
+        var (service, eventId, _) = CreateService();
+
+        var exception = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.SaveConfigurationAsync(
+                "channel-1",
+                eventId,
+                new SaveReservationConfigurationCommand(
+                    0, null, "Europe/Rome", 1, "Reservations", "", [], [], new string('a', 121))));
+
+        Assert.Equal("invalid_slug", exception.Code);
+    }
+
+    private static SaveReservationConfigurationCommand ConfigurationForRevision(
+        long revision,
+        string slug) =>
+        new(revision, null, "Europe/Rome", 1, "Reservations", "", [], [], slug);
+
     [Fact]
     public async Task Number_question_is_copied_from_source_form_with_a_new_id()
     {

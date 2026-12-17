@@ -69,6 +69,24 @@ public sealed class ReservationEventsController(
             DateTime.UtcNow));
     }
 
+    [AllowAnonymous]
+    [HttpGet("by-slug/{slug}")]
+    public async Task<ActionResult<PublicReservationEventContract>> GetBySlug(string slug)
+    {
+        if (!IsFeatureEnabled())
+            return NotFound();
+        var channelId = await ResolvePublicChannelIdAsync();
+        if (channelId is null)
+            return NotFound();
+        var item = await reservationService.GetPublishedEventBySlugAsync(channelId, slug);
+        if (item is null)
+            return NotFound();
+        return Ok(ReservationContractUtils.ToPublicEvent(
+            item,
+            item.SourceTitleSnapshot,
+            DateTime.UtcNow));
+    }
+
     [Authorize(AuthenticationSchemes = PublicAccountSecurity.Scheme)]
     [HttpGet("{eventId}/mine")]
     public async Task<ActionResult<IReadOnlyList<ReservationRequestContract>>> Mine(string eventId)

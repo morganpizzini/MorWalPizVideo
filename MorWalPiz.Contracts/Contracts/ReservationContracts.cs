@@ -23,6 +23,7 @@ public sealed record ReservationFormContract
 public sealed record PublicReservationEventContract
 {
     public required string Id { get; init; }
+    public required string Slug { get; init; }
     public required string Title { get; init; }
     public required string TimeZone { get; init; }
     public required int MaxActiveRequestsPerAccount { get; init; }
@@ -100,6 +101,9 @@ public sealed record SaveReservationConfigurationRequest
     [Range(0, long.MaxValue)]
     public required long Revision { get; init; }
 
+    [StringLength(120)]
+    public string? Slug { get; init; }
+
     public string? SourceFormId { get; init; }
 
     [Required]
@@ -159,6 +163,7 @@ public sealed record AdminReservationEventContract
 {
     public required string Id { get; init; }
     public required string CalendarEventId { get; init; }
+    public required string Slug { get; init; }
     public required string EventTitle { get; init; }
     public required bool SourceEventMissing { get; init; }
     public required string TimeZone { get; init; }
@@ -174,6 +179,7 @@ public sealed record AdminReservationEventSummaryContract
 {
     public required string Id { get; init; }
     public required string CalendarEventId { get; init; }
+    public required string Slug { get; init; }
     public required string EventTitle { get; init; }
     public required bool SourceEventMissing { get; init; }
     public required bool Published { get; init; }

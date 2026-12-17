@@ -20,6 +20,13 @@ public sealed class ReservationEventRepository(IMongoDatabase database)
                 item.CalendarEventId == calendarEventId)
             .FirstOrDefaultAsync();
 
+    public Task<ReservationEvent?> GetByChannelIdAndSlugAsync(
+        string channelId,
+        string slug) =>
+        _collection
+            .Find(item => item.ChannelId == channelId && item.Slug == slug)
+            .FirstOrDefaultAsync();
+
     public async Task<IList<ReservationEvent>> GetByChannelIdAsync(string channelId, int limit = 100) =>
         await _collection.Find(item => item.ChannelId == channelId)
             .SortBy(item => item.CalendarEventId)
@@ -272,10 +279,18 @@ public sealed class ReservationEventRepository(IMongoDatabase database)
         var filter = Builders<ReservationEvent>.Filter.Eq(item => item.Id, reservationEvent.Id) &
                      Builders<ReservationEvent>.Filter.Eq(item => item.ChannelId, reservationEvent.ChannelId) &
                      Builders<ReservationEvent>.Filter.Eq(item => item.Revision, expectedRevision);
-        var result = await _collection.ReplaceOneAsync(
-            filter,
-            reservationEvent with { Revision = expectedRevision + 1 });
-        return result.ModifiedCount == 1;
+        try
+        {
+            var result = await _collection.ReplaceOneAsync(
+                filter,
+                reservationEvent with { Revision = expectedRevision + 1 });
+            return result.ModifiedCount == 1;
+        }
+        catch (MongoWriteException exception)
+            when (exception.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            return false;
+        }
     }
 }
 
@@ -289,6 +304,13 @@ public sealed class ReservationEventMockRepository(IMockScenario scenario)
         Task.FromResult(scenario.Read<ReservationEvent>(_fileName).FirstOrDefault(item =>
             item.ChannelId == channelId &&
             item.CalendarEventId == calendarEventId));
+
+    public Task<ReservationEvent?> GetByChannelIdAndSlugAsync(
+        string channelId,
+        string slug) =>
+        Task.FromResult(scenario.Read<ReservationEvent>(_fileName).FirstOrDefault(item =>
+            item.ChannelId == channelId &&
+            item.Slug == slug));
 
     public Task<IList<ReservationEvent>> GetByChannelIdAsync(string channelId, int limit = 100) =>
         Task.FromResult<IList<ReservationEvent>>(
@@ -426,7 +448,9 @@ public sealed class ReservationEventMockRepository(IMockScenario scenario)
         {
             if (scenario.Read<ReservationEvent>(_fileName).Any(item =>
                     item.ChannelId == reservationEvent.ChannelId &&
-                    item.CalendarEventId == reservationEvent.CalendarEventId))
+                    (item.CalendarEventId == reservationEvent.CalendarEventId ||
+                     (reservationEvent.Slug is not null &&
+                      item.Slug == reservationEvent.Slug))))
                 return Task.FromResult(false);
 
             scenario.Add(_fileName, reservationEvent);
@@ -444,6 +468,12 @@ public sealed class ReservationEventMockRepository(IMockScenario scenario)
                     item.Id == reservationEvent.Id &&
                     item.ChannelId == reservationEvent.ChannelId &&
                     item.Revision == expectedRevision))
+                return Task.FromResult(false);
+            if (reservationEvent.Slug is not null &&
+                scenario.Read<ReservationEvent>(_fileName).Any(item =>
+                    item.ChannelId == reservationEvent.ChannelId &&
+                    item.Id != reservationEvent.Id &&
+                    item.Slug == reservationEvent.Slug))
                 return Task.FromResult(false);
 
             scenario.Replace(

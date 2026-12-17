@@ -140,6 +140,7 @@ async function readAdminFailure(response: Response) {
     errors,
     fieldErrors,
     status: response.status,
+    code: typeof record?.code === "string" ? record.code : undefined,
     channelContextError:
       record?.code === "channel_context_required" ||
       record?.code === "channel_context_unavailable",
@@ -368,6 +369,8 @@ export const submitCustomFormResponse = (
     .then(requireSuccessfulResponse);
 
 export interface ApiErrorResponse {
+  code?: string;
+  message?: string;
   errors?: unknown[];
   fieldErrors?: Record<string, unknown>;
   status?: number;
@@ -375,6 +378,7 @@ export interface ApiErrorResponse {
 
 export class ApiResponseError extends Error {
   readonly status?: number;
+  readonly code?: string;
   readonly errors: unknown[];
   readonly fieldErrors?: Record<string, unknown>;
 
@@ -390,9 +394,10 @@ export class ApiResponseError extends Error {
         ? fieldMessages
         : (response.errors ?? []).map((error) => String(error));
 
-    super(messages.join("\n") || "The request failed.");
+    super(messages.join("\n") || response.message || "The request failed.");
     this.name = "ApiResponseError";
     this.status = response.status;
+    this.code = response.code;
     this.errors = response.errors ?? [];
     this.fieldErrors = response.fieldErrors;
   }
@@ -1165,6 +1170,10 @@ export function createApiClient({
                     ? parsedResponse.errors
                     : undefined,
                 status: response.status,
+                code:
+                  typeof parsedResponse?.code === "string"
+                    ? parsedResponse.code
+                    : undefined,
                 channelContextError:
                   parsedResponse?.code === "channel_context_required" ||
                   parsedResponse?.code === "channel_context_unavailable",
@@ -1234,8 +1243,13 @@ export function createApiClient({
             }
             case 409: {
               const rawResponse = await response.text();
+              let code: string | undefined;
               try {
                 const parsedResponse = JSON.parse(rawResponse);
+                code =
+                  typeof parsedResponse?.code === "string"
+                    ? parsedResponse.code
+                    : undefined;
                 const problemMessage = problemDetailsMessage(parsedResponse);
                 if (problemMessage) {
                   errorMessages.push(problemMessage);
@@ -1244,6 +1258,7 @@ export function createApiClient({
                   parsedResponse !== null
                 ) {
                   for (const key in parsedResponse) {
+                    if (key === "code") continue;
                     if (Array.isArray(parsedResponse[key])) {
                       errorMessages.push(...parsedResponse[key]);
                     } else {
@@ -1256,7 +1271,7 @@ export function createApiClient({
               } catch {
                 if (rawResponse.trim()) errorMessages.push(rawResponse.trim());
               }
-              return { errors: errorMessages, status: response.status };
+              return { errors: errorMessages, status: response.status, code };
             }
             case 502: {
               if (mode === "admin") return readAdminFailure(response);

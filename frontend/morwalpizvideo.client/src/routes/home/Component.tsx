@@ -219,7 +219,7 @@ export default function Index() {
                     }).format(new Date(slot.startUtc));
                     return (
                       <li key={event.id}>
-                        <Link to={`/reservations/${encodeURIComponent(event.id)}`}>
+                        <Link to={`/reservations/${encodeURIComponent(event.slug || event.id)}`}>
                           <span>{event.title}</span>
                           <span>
                             {date} · {slot.remaining} posti disponibili

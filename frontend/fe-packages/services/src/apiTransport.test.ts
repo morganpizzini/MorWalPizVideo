@@ -27,6 +27,25 @@ describe("account API unauthorized handling", () => {
         errors: ["SMTP authentication failed"],
       });
     });
+
+    it("preserves application error codes from admin responses", async () => {
+      const client = createApiClient({ mode: "admin", baseUrl: "https://admin.test" });
+      vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) =>
+        Promise.resolve(String(input).includes("/api/auth/csrf")
+          ? Response.json({ token: "test-csrf" })
+          : Response.json({
+              code: "slug_conflict",
+              message: "This slug is already in use.",
+            }, { status: 409 }))
+      ));
+
+      await expect(client.put("/api/v1/reservation-events/event-1/configuration", {}))
+        .resolves.toMatchObject({
+          status: 409,
+          code: "slug_conflict",
+          errors: ["This slug is already in use."],
+        });
+    });
   });
 
   it("invokes the unauthorized handler for expired account requests", async () => {

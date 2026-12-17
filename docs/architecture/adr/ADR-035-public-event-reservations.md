@@ -23,6 +23,14 @@ contract, and isolated account transport.
   moderation, configuration, answer-edit and cleanup mutation through
   revision-checked replacement of the aggregate. Pending and accepted requests
   consume capacity. Keep aggregate, slot and answer payload sizes bounded.
+- Persist a canonical ASCII slug on each configured reservation event. Slugs
+  are unique within a channel, enforced by a partial unique Mongo index on
+  `(channelId, slug)` so legacy aggregates without a slug remain readable until
+  backfill. BackOffice may change a slug; the old slug URL then stops resolving.
+  Public discovery links use the slug, while calendar-event IDs remain the
+  identity for requests and existing API routes. ServerAPI resolves public
+  slugs only within the configured channel and only for published events with
+  a live same-channel calendar source.
 - Copy selected online form questions into the event with fresh stable IDs.
   Version the event-owned form. Reject stale answer writes; allow changes to
   question text/type while retaining historical answer IDs for profile display.
@@ -70,8 +78,11 @@ aggregation and stable cursor. Public discovery computes slot availability in
 Mongo and returns the earliest 20 eligible events, excluding missing or
 cross-channel calendar sources.
 
-The source index manifest contains a unique channel/event key plus channel
-paging, public-list, history and retention query indexes. Channel paging
+The source index manifest contains unique channel/event and channel/slug keys
+plus channel paging, public-list, history and retention query indexes. The
+channel/slug index excludes legacy records without string slugs. BackOffice
+provides a channel-scoped, bounded, cursor-based CAS backfill action for those
+records. Channel paging
 filters by `channelId` and sorts by `calendarEventId`, then `_id`; the
 `calendarEventId`/`_id` compound index matches the provider's required sort
 definition while retaining the continuation cursor. The existing post-deploy
@@ -84,7 +95,11 @@ decision does not weaken the host policy to work around it.
 
 No existing Calendar or CustomForm documents are rewritten. Deploy compatible
 ServerAPI and BackOffice readers/writers and audit/apply the additive indexes
-before enabling publication. Keep the feature disabled until both hosts, the
+before enabling publication. Run the BackOffice reservation slug backfill
+(`POST /api/v1/reservation-events/migration/backfill-slugs`) with a channel
+manager token, following its `nextCursor` until null. The operation changes
+only missing slugs through revision CAS and can be resumed from its cursor.
+Keep the feature disabled until both hosts, the
 full Hangfire recurring workload (including retention), the deployed
 public-account flow and browser-origin behavior are verified.
 

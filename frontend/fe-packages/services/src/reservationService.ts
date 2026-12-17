@@ -74,6 +74,22 @@ export const getPublicReservationEvent = (
     ),
   );
 
+export const getPublicReservationEventBySlug = (
+  slug: string,
+): Promise<PublicReservationEvent> =>
+  request(
+    publicApiService.get(
+      frontendEndpoints.RESERVATION_EVENT_BY_SLUG.replace(
+        "{slug}",
+        encodeURIComponent(slug),
+      ),
+      undefined,
+      "",
+      false,
+      "no-store",
+    ),
+  );
+
 export const getMyReservationRequests = (
   eventId: string,
 ): Promise<ReservationRequestSummary[]> =>

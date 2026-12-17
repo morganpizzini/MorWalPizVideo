@@ -60,6 +60,42 @@ public sealed class ReservationEventMongoTests
             (await fixture.Second.GetByCalendarEventIdAsync("channel-a", item.CalendarEventId))!.Revision);
     }
 
+    [ReservationMongoFact]
+    public async Task Slug_index_allows_reuse_between_channels_and_rejects_duplicates_within_one()
+    {
+        await using var fixture = new Fixture();
+        var collection = fixture.Database.GetCollection<ReservationEvent>(DbCollections.ReservationEvents);
+        var index = new CreateIndexModel<ReservationEvent>(
+            Builders<ReservationEvent>.IndexKeys
+                .Ascending(item => item.ChannelId)
+                .Ascending(item => item.Slug),
+            new CreateIndexOptions<ReservationEvent>
+            {
+                Name = "ux_reservationevents_channel_slug",
+                Unique = true,
+                PartialFilterExpression = new BsonDocumentFilterDefinition<ReservationEvent>(
+                    new BsonDocument("slug", new BsonDocument("$type", "string")))
+            });
+        await collection.Indexes.CreateOneAsync(index);
+
+        var first = Reservation("first", "channel-a", DateTime.UtcNow.AddDays(1), []) with
+        {
+            Slug = "community-day"
+        };
+        var sameChannel = Reservation("same-channel", "channel-a", DateTime.UtcNow.AddDays(2), []) with
+        {
+            Slug = first.Slug
+        };
+        var otherChannel = Reservation("other-channel", "channel-b", DateTime.UtcNow.AddDays(3), []) with
+        {
+            Slug = first.Slug
+        };
+
+        Assert.True(await fixture.First.TryInsertAsync(first));
+        Assert.False(await fixture.First.TryInsertAsync(sameChannel));
+        Assert.True(await fixture.First.TryInsertAsync(otherChannel));
+    }
+
     private sealed class ReservationMongoFactAttribute : FactAttribute
     {
         public ReservationMongoFactAttribute()

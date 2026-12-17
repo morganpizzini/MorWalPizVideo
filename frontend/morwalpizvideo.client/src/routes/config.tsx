@@ -78,7 +78,7 @@ export const routes: RouteObject[] = [
             element: <CustomForm />,
           },
           {
-            path: 'reservations/:eventId',
+            path: 'reservations/:eventSlugOrId',
             loader: reservationEventLoader,
             element: <ReservationEventPage />,
           },

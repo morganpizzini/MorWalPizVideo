@@ -75,6 +75,8 @@ public sealed class ReservationEventsController(
                 Id = item.Id,
                 CalendarEventId = item.CalendarEventId,
                 EventTitle = sourceEvent?.Title ?? item.SourceTitleSnapshot,
+                Slug = item.Slug ?? ReservationEventSlug.FromTitle(
+                    sourceEvent?.Title ?? item.SourceTitleSnapshot),
                 SourceEventMissing = sourceEvent is null,
                 Published = item.Published,
                 Revision = item.Revision,
@@ -97,6 +99,39 @@ public sealed class ReservationEventsController(
         });
     }
 
+    [HttpPost("migration/backfill-slugs")]
+    [AllowUser(AuthorizationPermissionKeys.CalendarUpdate, AuthorizationPermissionKeys.CalendarManage)]
+    public async Task<ActionResult<object>> BackfillSlugs(
+        [FromQuery] string? cursor,
+        [FromQuery] int pageSize = 50)
+    {
+        if (pageSize is < 1 or > 100)
+            return BadRequest(new { code = "invalid_page_size" });
+        if (!TryDecodeCursor(cursor, out var afterCalendarEventId, out var afterId))
+            return BadRequest(new { code = "invalid_cursor" });
+
+        var channelId = HttpContext.GetChannelContext().ChannelId;
+        try
+        {
+            var result = await reservationService.BackfillMissingSlugsAsync(
+                channelId,
+                afterCalendarEventId,
+                afterId,
+                pageSize);
+            return Ok(new
+            {
+                updatedCount = result.UpdatedCount,
+                nextCursor = result.NextCalendarEventId is not null && result.NextId is not null
+                    ? EncodeCursor(result.NextCalendarEventId, result.NextId)
+                    : null
+            });
+        }
+        catch (ReservationEventException exception)
+        {
+            return MapException(exception);
+        }
+    }
+
     [HttpGet("{eventId}")]
     [AllowUser(AuthorizationPermissionKeys.CalendarView, AuthorizationPermissionKeys.CalendarManage)]
     public async Task<ActionResult<AdminReservationEventContract>> Get(string eventId)
@@ -112,6 +147,7 @@ public sealed class ReservationEventsController(
                 Id = string.Empty,
                 CalendarEventId = eventId,
                 EventTitle = sourceEvent!.Title,
+                Slug = ReservationEventSlug.FromTitle(sourceEvent.Title),
                 SourceEventMissing = false,
                 TimeZone = "Europe/Rome",
                 Published = false,
@@ -156,7 +192,8 @@ public sealed class ReservationEventsController(
                         slot.Id,
                         slot.StartLocal,
                         slot.EndLocal,
-                        slot.Capacity)).ToArray()));
+                        slot.Capacity)).ToArray(),
+                    request.Slug));
             return Ok(await ToAdminContractAsync(item, item.SourceTitleSnapshot, false));
         }
         catch (ReservationEventException exception)
@@ -304,6 +341,7 @@ public sealed class ReservationEventsController(
             Id = item.Id,
             CalendarEventId = item.CalendarEventId,
             EventTitle = title,
+            Slug = item.Slug ?? ReservationEventSlug.FromTitle(title),
             SourceEventMissing = sourceEventMissing,
             TimeZone = item.TimeZone,
             Published = item.Published,

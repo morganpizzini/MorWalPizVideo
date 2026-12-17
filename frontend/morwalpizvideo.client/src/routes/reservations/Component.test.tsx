@@ -26,7 +26,8 @@ vi.mock('@morwalpizvideo/services', async () => ({
 }));
 
 const event: PublicReservationEvent = {
-  id: 'event-1',
+  id: '0123456789abcdef01234567',
+  slug: 'giornata-al-campo',
   title: 'Giornata al campo',
   timeZone: 'Europe/Rome',
   maxActiveRequestsPerAccount: 1,
@@ -90,7 +91,7 @@ describe('Reservation event page', () => {
   it('validates required answers and sends an account-owned idempotent request', async () => {
     mocks.authenticated = true;
     renderPage();
-    await waitFor(() => expect(mocks.getMine).toHaveBeenCalledWith('event-1'));
+    await waitFor(() => expect(mocks.getMine).toHaveBeenCalledWith(event.id));
 
     fireEvent.click(screen.getByRole('radio', { name: /posti disponibili/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Invia richiesta' }));
@@ -100,7 +101,7 @@ describe('Reservation event page', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Morgan' } });
     fireEvent.click(screen.getByRole('button', { name: 'Invia richiesta' }));
 
-    await waitFor(() => expect(mocks.create).toHaveBeenCalledWith('event-1', expect.objectContaining({
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledWith(event.id, expect.objectContaining({
       slotId: 'slot-1',
       formVersion: 1,
       idempotencyKey: '01234567-89ab-cdef-0123-456789abcdef',
@@ -128,7 +129,7 @@ describe('Reservation event page', () => {
     const input = screen.getByRole('spinbutton', { name: 'Amount' });
     fireEvent.change(input, { target: { value } });
     fireEvent.click(screen.getByRole('button', { name: 'Invia richiesta' }));
-    await waitFor(() => expect(mocks.create).toHaveBeenCalledWith('event-1', expect.objectContaining({
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledWith(event.id, expect.objectContaining({
       answers: [expect.objectContaining({ _t: 'OpenAnswer', textResponse: value })],
     })));
   });

@@ -38,6 +38,7 @@ vi.mock('@/services/authService', () => ({
 const summary: ReservationEventSummary = {
   id: 'reservation-1',
   calendarEventId: 'calendar-1',
+  slug: 'community-day',
   eventTitle: 'Community day',
   sourceEventMissing: false,
   published: false,
@@ -51,6 +52,7 @@ const summary: ReservationEventSummary = {
 const event: AdminReservationEvent = {
   id: summary.id,
   calendarEventId: summary.calendarEventId,
+  slug: summary.slug,
   eventTitle: summary.eventTitle,
   sourceEventMissing: false,
   published: false,
@@ -230,6 +232,7 @@ describe('reservation routes through the deferred loading boundary', () => {
       'calendar-1',
       expect.objectContaining({
         revision: 1,
+        slug: 'community-day',
         sourceFormId: 'form-1',
         formTitle: 'Updated form',
         timeZone: 'Europe/Rome',
@@ -453,6 +456,26 @@ describe('reservation routes through the deferred loading boundary', () => {
     ).toHaveLength(2);
     expect(api.save).toHaveBeenCalledWith('calendar-1', expect.objectContaining({ revision: 1 }));
     expect(screen.getByLabelText('Form title')).toHaveValue('Unsaved title');
+  });
+
+  it('shows a field-level message when the slug is already used', async () => {
+    const user = userEvent.setup();
+    api.save.mockRejectedValueOnce(
+      Object.assign(new Error('Slug already used'), {
+        status: 409,
+        code: 'slug_conflict',
+      }),
+    );
+    renderReservationRoute('/reservationevents/calendar-1');
+    const slug = await screen.findByLabelText('Public URL slug');
+    await user.clear(slug);
+    await user.type(slug, 'another-event');
+    await user.click(screen.getByRole('button', { name: 'Save configuration' }));
+
+    expect(await screen.findByText(
+      'This slug is already used by another event in this channel.',
+    )).toBeInTheDocument();
+    expect(screen.getByLabelText('Public URL slug')).toHaveValue('another-event');
   });
 
   it('retains orphaned attendees for moderation without offering publication or configuration', async () => {

@@ -18,6 +18,7 @@ public static class ReservationContractUtils
         DateTime nowUtc) => new()
     {
         Id = item.CalendarEventId,
+        Slug = item.Slug ?? item.CalendarEventId,
         Title = title,
         TimeZone = item.TimeZone,
         MaxActiveRequestsPerAccount = item.MaxActiveRequestsPerAccount,

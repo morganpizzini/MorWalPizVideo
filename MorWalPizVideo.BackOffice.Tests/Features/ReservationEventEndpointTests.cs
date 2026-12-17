@@ -19,9 +19,13 @@ public sealed class ReservationEventEndpointTests : IClassFixture<ServerApiWebAp
         using var client = factory.CreateClient();
 
         var response = await client.GetAsync("/api/v1/reservation-events");
+        var slugResponse = await client.GetAsync(
+            "/api/v1/reservation-events/by-slug/community-day");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal(HttpStatusCode.NotFound, slugResponse.StatusCode);
+        Assert.True(slugResponse.Headers.CacheControl?.NoStore);
     }
 
     [Fact]

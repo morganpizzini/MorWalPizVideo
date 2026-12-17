@@ -84,12 +84,22 @@ unsafe account calls require the existing CSRF pair and reservation responses
 are no-store.
 
 `ReservationEvent` is an independent bounded Mongo aggregate keyed uniquely by
-channel and calendar-event ID. Pending and accepted requests both consume
-capacity. Domain mutations use revision compare-and-set replacement so
-submission, moderation, configuration and expiry cleanup cannot overwrite
-one another silently. Event-owned question IDs and versions protect answer
-edits from source-form replacement; slots retain immutable start/end instants
-after creation. The mock repository mirrors query and CAS semantics.
+channel and calendar-event ID. Its canonical slug is unique per channel and
+has a separate partial unique index so legacy records without slugs remain
+readable. BackOffice can edit slugs and offers a bounded, cursor-based
+revision-CAS backfill for legacy reservation aggregates. Pending and accepted
+requests both consume capacity. Domain mutations use revision
+compare-and-set replacement so submission, moderation, configuration and
+expiry cleanup cannot overwrite one another silently. Event-owned question
+IDs and versions protect answer edits from source-form replacement; slots
+retain immutable start/end instants after creation. The mock repository
+mirrors query and CAS semantics.
+
+ServerAPI provides a no-store public slug lookup constrained to the configured
+channel and published events with a live same-channel calendar source. Public
+reservation links use slugs; calendar-event IDs remain the identity for
+reservation requests and existing ID-based API routes. Changing a slug makes
+the previous slug URL unavailable.
 
 The public list performs an availability-aware Mongo aggregation and returns at
 most 20 events, excluding expired/started/full slots and missing or

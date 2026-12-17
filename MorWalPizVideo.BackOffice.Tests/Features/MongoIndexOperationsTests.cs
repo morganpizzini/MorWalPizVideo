@@ -131,6 +131,25 @@ public sealed class MongoIndexOperationsTests
     }
 
     [Fact]
+    public void Reservation_slugs_are_unique_within_a_channel_and_ignore_legacy_documents()
+    {
+        var index = MongoIndexOperationsService.Manifest
+            .Single(item => item.Key == "reservationevents_channel_slug.unique");
+
+        Assert.Equal("reservationEvents", index.Collection);
+        Assert.Equal("ux_reservationevents_channel_slug", index.Name);
+        Assert.Equal(new BsonDocument
+        {
+            { "channelId", 1 },
+            { "slug", 1 }
+        }, index.Keys);
+        Assert.True(index.Unique);
+        Assert.Equal(
+            new BsonDocument("slug", new BsonDocument("$type", "string")),
+            index.PartialFilter);
+    }
+
+    [Fact]
     public void Feedback_owner_listing_has_an_additive_reporter_query_index()
     {
         var index = MongoIndexOperationsService.Manifest

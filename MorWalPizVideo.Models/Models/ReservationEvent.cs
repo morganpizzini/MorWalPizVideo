@@ -17,6 +17,10 @@ public sealed record ReservationEvent : BaseEntity
     [BsonElement("calendarEventId")]
     public string CalendarEventId { get; init; } = string.Empty;
 
+    [BsonElement("slug")]
+    [BsonIgnoreIfNull]
+    public string? Slug { get; init; }
+
     [BsonElement("sourceTitleSnapshot")]
     public string SourceTitleSnapshot { get; init; } = string.Empty;
 

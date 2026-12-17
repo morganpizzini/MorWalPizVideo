@@ -266,6 +266,13 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             Keys: new BsonDocument { { "channelId", 1 }, { "calendarEventId", 1 } },
             Unique: true),
         new(
+            Key: "reservationevents_channel_slug.unique",
+            Collection: DbCollections.ReservationEvents,
+            Name: "ux_reservationevents_channel_slug",
+            Keys: new BsonDocument { { "channelId", 1 }, { "slug", 1 } },
+            Unique: true,
+            PartialFilter: new BsonDocument("slug", new BsonDocument("$type", "string"))),
+        new(
             Key: "reservationevents_calendar_id_sort",
             Collection: DbCollections.ReservationEvents,
             Name: "ix_reservationevents_calendar_id_sort",

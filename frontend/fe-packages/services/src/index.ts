@@ -62,6 +62,7 @@ export { travelService } from "./travelService";
 export {
   getPublicReservationEvents,
   getPublicReservationEvent,
+  getPublicReservationEventBySlug,
   getMyReservationRequests,
   createReservationRequest,
   getMyReservationHistory,

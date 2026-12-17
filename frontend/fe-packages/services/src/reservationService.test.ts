@@ -31,6 +31,7 @@ import {
   getAdminReservationEvents,
   getMyReservationHistory,
   getPublicReservationEvent,
+  getPublicReservationEventBySlug,
   getPublicReservationEvents,
   saveReservationEventConfiguration,
 } from "./reservationService";
@@ -41,6 +42,7 @@ describe("reservation API transports", () => {
   it("uses the anonymous public transport with no-store discovery and detail reads", async () => {
     await getPublicReservationEvents({ cursor: "next/page", pageSize: 8 });
     await getPublicReservationEvent("event/id");
+    await getPublicReservationEventBySlug("giornata al campo");
 
     expect(mocks.publicGet).toHaveBeenNthCalledWith(
       1,
@@ -53,6 +55,14 @@ describe("reservation API transports", () => {
     expect(mocks.publicGet).toHaveBeenNthCalledWith(
       2,
       "api/v1/reservation-events/event%2Fid",
+      undefined,
+      "",
+      false,
+      "no-store",
+    );
+    expect(mocks.publicGet).toHaveBeenNthCalledWith(
+      3,
+      "api/v1/reservation-events/by-slug/giornata%20al%20campo",
       undefined,
       "",
       false,
@@ -90,6 +100,7 @@ describe("reservation API transports", () => {
   it("keeps channel-scoped administration on the admin transport", async () => {
     const config = {
       revision: 3,
+      slug: "community-day",
       timeZone: "Europe/Rome",
       maxActiveRequestsPerAccount: 1,
       formTitle: "Attendance",

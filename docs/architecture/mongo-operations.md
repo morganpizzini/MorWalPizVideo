@@ -56,13 +56,20 @@ Source-owned index operations now exist:
   privacy review. See [ADR-032](adr/ADR-032-platform-email-history.md).
 - Public event reservations add the unique
   `reservationevents_channel_calendar.unique` index and the
+  `reservationevents_channel_slug.unique` partial unique index on
+  `(channelId, slug)` (only documents with a string slug participate), plus the
   `reservationevents_calendar_id_sort`,
   `reservationevents_channel_published_slotstart`,
   `reservationevents_account_slotstart_request`, and
   `reservationevents_retention_deadline` query indexes. Audit the actual
   provider definitions before enabling reservations; no production index
   application is implied by these source definitions. See
-  [ADR-035](adr/ADR-035-public-event-reservations.md).
+  [ADR-035](adr/ADR-035-public-event-reservations.md). After applying and
+  verifying the slug index, BackOffice channel managers can resume legacy
+  slug assignment through `POST
+  /api/v1/reservation-events/migration/backfill-slugs` until its `nextCursor`
+  is null. The operation is bounded and revision-checked; do not roll back to
+  binaries that replace aggregates without preserving `slug`.
 
 Operational evidence is now recorded for the Phase 4 verification baseline under `docs/architecture/operations/mongo-index-audits/`:
 

@@ -19,6 +19,7 @@ public interface IReservationEventService
     Task<ReservationEvent?> GetAdminEventAsync(string channelId, string calendarEventId);
     Task<IList<ReservationEvent>> GetPublishedEventsAsync(string channelId);
     Task<ReservationEvent?> GetPublishedEventAsync(string channelId, string calendarEventId);
+    Task<ReservationEvent?> GetPublishedEventBySlugAsync(string channelId, string slug);
     Task<(ReservationEvent Event, IList<ReservationEventRequest> Requests)?> GetMineAsync(
         string channelId,
         string calendarEventId,
@@ -50,6 +51,11 @@ public interface IReservationEventService
         string requestId,
         long expectedRevision,
         ReservationRequestStatus status);
+    Task<ReservationSlugBackfillResult> BackfillMissingSlugsAsync(
+        string channelId,
+        string? afterCalendarEventId,
+        string? afterId,
+        int pageSize);
     Task<int> CleanupExpiredAsync();
 }
 
@@ -73,7 +79,8 @@ public sealed record SaveReservationConfigurationCommand(
     string FormTitle,
     string FormDescription,
     CustomFormQuestion[] Questions,
-    ReservationSlotCommand[] Slots);
+    ReservationSlotCommand[] Slots,
+    string? Slug = null);
 
 public sealed record ReservationRequestResult(
     ReservationEvent Event,
@@ -89,6 +96,11 @@ public sealed record ReservationHistoryRecord(
 public sealed record ReservationHistoryPage(
     ReservationHistoryRecord[] Items,
     string? NextCursor);
+
+public sealed record ReservationSlugBackfillResult(
+    int UpdatedCount,
+    string? NextCalendarEventId,
+    string? NextId);
 
 public enum ReservationErrorKind
 {
@@ -135,10 +147,94 @@ public sealed class ReservationEventService(
         string calendarEventId)
     {
         var item = await repository.GetByCalendarEventIdAsync(channelId, calendarEventId);
+        return await GetPublishedEventAsync(channelId, item);
+    }
+
+    public async Task<ReservationEvent?> GetPublishedEventBySlugAsync(
+        string channelId,
+        string slug)
+    {
+        var normalizedSlug = ReservationEventSlug.Normalize(slug);
+        if (!ReservationEventSlug.IsValid(normalizedSlug))
+            return null;
+
+        var item = await repository.GetByChannelIdAndSlugAsync(channelId, normalizedSlug);
+        return await GetPublishedEventAsync(channelId, item);
+    }
+
+    public async Task<ReservationSlugBackfillResult> BackfillMissingSlugsAsync(
+        string channelId,
+        string? afterCalendarEventId,
+        string? afterId,
+        int pageSize)
+    {
+        if (pageSize is < 1 or > 100)
+            throw Validation("invalid_page_size", "Slug backfill page size must be between 1 and 100.");
+
+        var candidates = await repository.GetChannelPageAsync(
+            channelId,
+            afterCalendarEventId,
+            afterId,
+            pageSize + 1);
+        var page = candidates.Take(pageSize).ToArray();
+        var updatedCount = 0;
+        foreach (var candidate in page.Where(item => item.Slug is null))
+        {
+            for (var attempt = 0; attempt < ReservationEventLimits.MaximumCompareAndSwapAttempts; attempt++)
+            {
+                var current = await repository.GetByCalendarEventIdAsync(
+                    channelId,
+                    candidate.CalendarEventId);
+                if (current is null || current.Slug is not null)
+                    break;
+
+                var sourceEvent = await calendarService.GetAsync(
+                    current.CalendarEventId,
+                    current.ChannelId);
+                var baseSlug = ReservationEventSlug.FromTitleWithCalendarEventId(
+                    sourceEvent?.Title ?? current.SourceTitleSnapshot,
+                    current.CalendarEventId);
+                if (!ReservationEventSlug.IsValid(baseSlug))
+                    throw Validation("invalid_slug", "A reservation event could not be assigned a valid slug.");
+
+                var slug = baseSlug;
+                for (var suffix = 2; ; suffix++)
+                {
+                    var owner = await repository.GetByChannelIdAndSlugAsync(channelId, slug);
+                    if (owner is null || owner.Id == current.Id)
+                        break;
+                    slug = ReservationEventSlug.AppendNumericSuffix(baseSlug, suffix);
+                }
+
+                if (await repository.TryReplaceAsync(current with { Slug = slug }, current.Revision))
+                {
+                    updatedCount++;
+                    break;
+                }
+
+                if (attempt == ReservationEventLimits.MaximumCompareAndSwapAttempts - 1)
+                    throw Conflict("contention", "The event changed during slug backfill. Resume from the returned cursor.");
+            }
+        }
+
+        return new ReservationSlugBackfillResult(
+            updatedCount,
+            candidates.Count > pageSize && page.Length > 0
+                ? page[^1].CalendarEventId
+                : null,
+            candidates.Count > pageSize && page.Length > 0
+                ? page[^1].Id
+                : null);
+    }
+
+    private async Task<ReservationEvent?> GetPublishedEventAsync(
+        string channelId,
+        ReservationEvent? item)
+    {
         if (item is null || !item.Published)
             return null;
 
-        var sourceEvent = await calendarService.GetAsync(calendarEventId, channelId);
+        var sourceEvent = await calendarService.GetAsync(item.CalendarEventId, channelId);
         return sourceEvent is null
             ? null
             : item with { SourceTitleSnapshot = sourceEvent.Title };
@@ -403,12 +499,18 @@ public sealed class ReservationEventService(
                 !StringComparer.Ordinal.Equals(current.FormTitle, command.FormTitle) ||
                 !StringComparer.Ordinal.Equals(current.FormDescription, command.FormDescription) ||
                 !QuestionsEqual(current.Questions, questionSet.Questions);
+            var slug = ReservationEventSlug.Normalize(
+                command.Slug ?? current?.Slug ?? ReservationEventSlug.FromTitle(sourceEvent.Title));
+            if (!ReservationEventSlug.IsValid(slug))
+                throw Validation("invalid_slug", "Enter a URL slug with 1 to 120 letters, numbers, or internal hyphens.");
+            await ThrowIfSlugIsTakenAsync(channelId, slug, calendarEventId);
             var updated = new ReservationEvent
             {
                 Id = current?.Id ?? ObjectId.GenerateNewId().ToString(),
                 CreationDateTime = current?.CreationDateTime ?? UtcNow,
                 ChannelId = channelId,
                 CalendarEventId = calendarEventId,
+                Slug = slug,
                 SourceTitleSnapshot = sourceEvent.Title,
                 TimeZone = command.TimeZone,
                 Published = current?.Published ?? false,
@@ -431,14 +533,29 @@ public sealed class ReservationEventService(
             {
                 if (await repository.TryInsertAsync(updated))
                     return updated;
+                await ThrowIfSlugIsTakenAsync(channelId, slug, calendarEventId);
             }
             else if (await repository.TryReplaceAsync(updated, current.Revision))
             {
                 return updated with { Revision = current.Revision + 1 };
             }
+            else
+            {
+                await ThrowIfSlugIsTakenAsync(channelId, slug, calendarEventId);
+            }
         }
 
         throw Conflict("contention", "The event changed during configuration. Reload and try again.");
+    }
+
+    private async Task ThrowIfSlugIsTakenAsync(
+        string channelId,
+        string slug,
+        string calendarEventId)
+    {
+        var owner = await repository.GetByChannelIdAndSlugAsync(channelId, slug);
+        if (owner is not null && owner.CalendarEventId != calendarEventId)
+            throw Conflict("slug_conflict", "This slug is already used by another reservation event in this channel.");
     }
 
     public async Task<ReservationEvent> SetPublishedAsync(

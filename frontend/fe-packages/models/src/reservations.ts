@@ -19,6 +19,7 @@ export interface ReservationForm {
 
 export interface PublicReservationEvent {
   id: string;
+  slug: string;
   title: string;
   timeZone: string;
   maxActiveRequestsPerAccount: number;
@@ -71,6 +72,7 @@ export interface ReservationSlotConfiguration {
 
 export interface ReservationConfigurationRequest {
   revision: number;
+  slug: string;
   sourceFormId?: string;
   timeZone: string;
   maxActiveRequestsPerAccount: number;
@@ -95,6 +97,7 @@ export interface AdminReservationSlot extends ReservationSlotAvailability {
 export interface AdminReservationEvent {
   id: string;
   calendarEventId: string;
+  slug: string;
   eventTitle: string;
   sourceEventMissing: boolean;
   timeZone: string;
@@ -109,6 +112,7 @@ export interface AdminReservationEvent {
 export interface ReservationEventSummary {
   id: string;
   calendarEventId: string;
+  slug: string;
   eventTitle: string;
   sourceEventMissing: boolean;
   published: boolean;

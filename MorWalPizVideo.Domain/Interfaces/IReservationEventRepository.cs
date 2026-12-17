@@ -8,6 +8,10 @@ public interface IReservationEventRepository
         string channelId,
         string calendarEventId);
 
+    Task<ReservationEvent?> GetByChannelIdAndSlugAsync(
+        string channelId,
+        string slug);
+
     Task<IList<ReservationEvent>> GetByChannelIdAsync(string channelId, int limit = 100);
 
     Task<IList<ReservationEvent>> GetAvailablePublishedEventsAsync(

@@ -109,6 +109,8 @@ export default function ReservationEventEditor() {
   const [questions, setQuestions] = useState<AnyQuestion[]>(data.reservationEvent.form.questions);
   const [formTitle, setFormTitle] = useState(data.reservationEvent.form.title);
   const [formDescription, setFormDescription] = useState(data.reservationEvent.form.description);
+  const [slug, setSlug] = useState(data.reservationEvent.slug);
+  const [slugError, setSlugError] = useState('');
   const [timeZone, setTimeZone] = useState(data.reservationEvent.timeZone);
   const [accountLimit, setAccountLimit] = useState(
     data.reservationEvent.maxActiveRequestsPerAccount
@@ -131,6 +133,8 @@ export default function ReservationEventEditor() {
     setQuestions(updated.form.questions);
     setFormTitle(updated.form.title);
     setFormDescription(updated.form.description);
+    setSlug(updated.slug);
+    setSlugError('');
     setTimeZone(updated.timeZone);
     setAccountLimit(updated.maxActiveRequestsPerAccount);
   }, []);
@@ -142,6 +146,7 @@ export default function ReservationEventEditor() {
     setSourceFormId('');
     setError('');
     setMessage('');
+    setSlugError('');
   }, [data, updateEvent]);
 
   const saveConfiguration = async (formEvent: FormEvent) => {
@@ -152,6 +157,7 @@ export default function ReservationEventEditor() {
     setSaving(true);
     const request: ReservationConfigurationRequest = {
       revision: configurationRevision,
+      slug,
       sourceFormId: sourceFormId || undefined,
       timeZone,
       maxActiveRequestsPerAccount: accountLimit,
@@ -171,12 +177,31 @@ export default function ReservationEventEditor() {
       setSourceFormId('');
       setMessage('Attendance configuration saved.');
     } catch (requestError) {
+      const errorCode =
+        typeof requestError === 'object' &&
+        requestError !== null &&
+        'code' in requestError &&
+        typeof requestError.code === 'string'
+          ? requestError.code
+          : undefined;
+      const isSlugConflict = errorCode === 'slug_conflict';
+      const isSlugError = isSlugConflict || errorCode === 'invalid_slug';
+      if (isSlugError) {
+        setSlugError(isSlugConflict
+          ? 'This slug is already used by another event in this channel.'
+          : 'Use a valid slug that is not a 24-character event ID.');
+      }
       const isRevisionConflict =
         typeof requestError === 'object' &&
         requestError !== null &&
         'status' in requestError &&
-        requestError.status === 409;
-      const failureMessage = isRevisionConflict
+        requestError.status === 409 &&
+        !isSlugConflict;
+      const failureMessage = isSlugConflict
+        ? 'Choose a different slug. The URL must be unique within this channel.'
+        : errorCode === 'invalid_slug'
+          ? 'Enter a valid public URL slug.'
+        : isRevisionConflict
         ? 'This event changed since you loaded it. Your changes are still here; reload the page only if you are ready to discard them.'
         : getPublicAccountErrorMessage(requestError);
       setError(failureMessage);
@@ -306,6 +331,33 @@ export default function ReservationEventEditor() {
             <Card className="mb-4">
               <Card.Body>
                 <h2 className="h5">Reservation form</h2>
+                <Form.Group className="mb-3">
+                  <Form.Label htmlFor="reservation-event-slug">Public URL slug</Form.Label>
+                  <Form.Control
+                    id="reservation-event-slug"
+                    value={slug}
+                    maxLength={120}
+                    pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                    required
+                    isInvalid={!!slugError}
+                    aria-describedby="reservation-event-slug-help reservation-event-slug-error"
+                    onChange={input => {
+                      setSlug(input.target.value.toLowerCase());
+                      setSlugError('');
+                    }}
+                  />
+                  <Form.Control.Feedback
+                    id="reservation-event-slug-error"
+                    type="invalid"
+                    role={slugError ? 'alert' : undefined}
+                  >
+                    {slugError || 'Use lowercase letters, numbers, and internal hyphens.'}
+                  </Form.Control.Feedback>
+                  <Form.Text id="reservation-event-slug-help">
+                    Public URL: /reservations/{slug || 'your-event-slug'}. Changing a saved slug
+                    makes its previous URL unavailable.
+                  </Form.Text>
+                </Form.Group>
                 <Form.Group className="mb-3">
                   <Form.Label htmlFor="reservation-source-form">
                     Copy questions from an online channel form

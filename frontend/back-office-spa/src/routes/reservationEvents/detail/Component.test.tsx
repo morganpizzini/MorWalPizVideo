@@ -26,6 +26,7 @@ const loaderData = {
   reservationEvent: {
     id: 'reservation-1',
     calendarEventId: 'calendar-1',
+    slug: 'community-day',
     eventTitle: 'Community day',
     sourceEventMissing: false,
     timeZone: 'Asia/Tokyo',
