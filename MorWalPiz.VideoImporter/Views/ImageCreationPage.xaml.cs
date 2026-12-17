@@ -40,7 +40,7 @@ public partial class ImageCreationPage : Window
         if (TemplateComboBox.SelectedItem is PromptTemplate template)
         {
             NameTextBox.Text = template.Name;
-            PromptTextBox.Text = template.Prompt;
+            TemplatePromptTextBox.Text = template.Prompt;
         }
     }
 
@@ -48,8 +48,8 @@ public partial class ImageCreationPage : Window
     {
         try
         {
-            ImageGenerationValidation.ValidatePrompt(NameTextBox.Text, PromptTextBox.Text);
-            App.PromptTemplateStore.Save(new PromptTemplate(NameTextBox.Text.Trim(), PromptTextBox.Text.Trim()));
+            ImageGenerationValidation.ValidatePrompt(NameTextBox.Text, TemplatePromptTextBox.Text);
+            App.PromptTemplateStore.Save(new PromptTemplate(NameTextBox.Text.Trim(), TemplatePromptTextBox.Text.Trim()));
             LoadTemplates();
             StatusTextBlock.Text = "Template salvato localmente.";
         }
@@ -83,7 +83,8 @@ public partial class ImageCreationPage : Window
 
     private Task RunAsync(bool edit)
     {
-        ImageGenerationValidation.ValidatePrompt(NameTextBox.Text, PromptTextBox.Text);
+        var prompt = ImageGenerationValidation.CombinePrompts(TemplatePromptTextBox.Text, PromptTextBox.Text);
+        ImageGenerationValidation.ValidatePrompt(NameTextBox.Text, prompt);
         var configuredSize = SizeComboBox.SelectedItem?.ToString() ?? string.Empty;
         var providerSize = ImageGenerationValidation.ResolveProviderSize(_options, configuredSize);
         var outputDirectory = ImageGenerationValidation.ValidateOutputDirectory(_options);
@@ -95,17 +96,17 @@ public partial class ImageCreationPage : Window
         _cancellationTokenSource = new CancellationTokenSource();
         GenerateButton.IsEnabled = EditButton.IsEnabled = false;
         CancelButton.IsEnabled = true;
-        return RunRequestAsync(edit, providerSize, outputDirectory, _cancellationTokenSource.Token);
+        return RunRequestAsync(edit, prompt, providerSize, outputDirectory, _cancellationTokenSource.Token);
     }
 
-    private async Task RunRequestAsync(bool edit, string providerSize, string outputDirectory, CancellationToken cancellationToken)
+    private async Task RunRequestAsync(bool edit, string prompt, string providerSize, string outputDirectory, CancellationToken cancellationToken)
     {
         try
         {
             StatusTextBlock.Text = "Richiesta in corso...";
             var images = edit
-                ? await App.ImageGenerationService.EditAsync(new ImageEditRequest(PromptTextBox.Text.Trim(), SourceTextBox.Text, string.IsNullOrWhiteSpace(MaskTextBox.Text) ? null : MaskTextBox.Text), cancellationToken)
-                : await App.ImageGenerationService.GenerateAsync(new ImageGenerationRequest(PromptTextBox.Text.Trim(), providerSize, QualityTextBox.Text.Trim(), BackgroundTextBox.Text.Trim(), _options.OutputCompression, _options.OutputFormat, _options.Count), cancellationToken);
+                ? await App.ImageGenerationService.EditAsync(new ImageEditRequest(prompt, SourceTextBox.Text, string.IsNullOrWhiteSpace(MaskTextBox.Text) ? null : MaskTextBox.Text), cancellationToken)
+                : await App.ImageGenerationService.GenerateAsync(new ImageGenerationRequest(prompt, providerSize, QualityTextBox.Text.Trim(), BackgroundTextBox.Text.Trim(), _options.OutputCompression, _options.OutputFormat, _options.Count), cancellationToken);
             var paths = await App.ImageOutputService.SaveAsync(images, outputDirectory, NameTextBox.Text, cancellationToken);
             _outputs.Clear();
             foreach (var path in paths) _outputs.Add(new OutputFile(Path.GetFileName(path), path));

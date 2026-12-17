@@ -328,6 +328,15 @@ public sealed class ImageGenerationTests
         action.Should().Throw<ImageProviderException>().WithMessage("*non è supportato*");
     }
 
+    [Theory]
+    [InlineData("  Template text  ", "  Custom details  ", "Template text\n\nCustom details")]
+    [InlineData("Template text", "", "Template text")]
+    [InlineData("", "Custom details", "Custom details")]
+    public void CombinePrompts_keeps_template_and_custom_text_in_order(string template, string custom, string expected)
+    {
+        ImageGenerationValidation.CombinePrompts(template, custom).ReplaceLineEndings("\n").Should().Be(expected);
+    }
+
     [Fact]
     public async Task Output_names_are_collision_free()
     {

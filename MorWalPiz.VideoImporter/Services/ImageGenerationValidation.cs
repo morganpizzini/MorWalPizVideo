@@ -20,6 +20,13 @@ public static partial class ImageGenerationValidation
         if (string.IsNullOrWhiteSpace(prompt)) throw new ImageProviderException("Il prompt è obbligatorio.");
     }
 
+    public static string CombinePrompts(string templatePrompt, string customPrompt)
+    {
+        var parts = new[] { templatePrompt.Trim(), customPrompt.Trim() }
+            .Where(prompt => !string.IsNullOrWhiteSpace(prompt));
+        return string.Join(Environment.NewLine + Environment.NewLine, parts);
+    }
+
     public static void ValidateReferenceImages(IReadOnlyCollection<string> images)
     {
         if (images.Count > 1)

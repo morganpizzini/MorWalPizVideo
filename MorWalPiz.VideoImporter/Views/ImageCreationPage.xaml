@@ -9,12 +9,14 @@
             <StackPanel>
                 <TextBlock Text="Creazione immagini" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,18"/>
                 <TextBlock Text="Nome" FontWeight="SemiBold"/><TextBox x:Name="NameTextBox" Margin="0,5,0,12"/>
-                <TextBlock Text="Prompt" FontWeight="SemiBold"/><TextBox x:Name="PromptTextBox" Height="110" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Margin="0,5,0,12"/>
+                <TextBlock Text="Prompt del template" FontWeight="SemiBold"/><TextBox x:Name="TemplatePromptTextBox" Height="110" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Margin="0,5,0,12"/>
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                     <Button Content="Salva template" Click="SaveTemplate_Click" Margin="0,0,8,0"/>
                     <Button Content="Elimina template" Click="DeleteTemplate_Click" Style="{StaticResource SecondaryButton}"/>
                 </StackPanel>
                 <TextBlock Text="Template globali" FontWeight="SemiBold"/><ComboBox x:Name="TemplateComboBox" DisplayMemberPath="Name" SelectionChanged="TemplateComboBox_SelectionChanged" Margin="0,5,0,14"/>
+                <TextBlock Text="Prompt personalizzato" FontWeight="SemiBold"/><TextBox x:Name="PromptTextBox" Height="110" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Margin="0,5,0,5"/>
+                <TextBlock Text="Viene aggiunto al prompt del template; puoi usarlo anche da solo. Non viene salvato nel template." TextWrapping="Wrap" Margin="0,0,0,12"/>
                 <TextBlock Text="Formato configurato" FontWeight="SemiBold"/><ComboBox x:Name="SizeComboBox" Margin="0,5,0,12"/>
                 <TextBlock Text="Qualità" FontWeight="SemiBold"/><TextBox x:Name="QualityTextBox" Margin="0,5,0,12"/>
                 <TextBlock Text="Sfondo" FontWeight="SemiBold"/><TextBox x:Name="BackgroundTextBox" Margin="0,5,0,12"/>
@@ -22,6 +24,7 @@
                 <Button Content="Scegli immagine" Click="ChooseSource_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,0,12"/>
                 <TextBlock Text="Maschera opzionale" FontWeight="SemiBold"/><TextBox x:Name="MaskTextBox" IsReadOnly="True" Margin="0,5,0,5"/>
                 <Button Content="Scegli maschera" Click="ChooseMask_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,0,12"/>
+                <TextBlock Text="Usata solo con Modifica: guida il provider sulle aree da modificare. Formato e interpretazione dipendono dal provider. Se omessa, la modifica non è vincolata da una maschera." TextWrapping="Wrap" Margin="0,0,0,12"/>
                 <TextBlock Text="Directory output configurata" FontWeight="SemiBold"/><TextBlock x:Name="OutputDirectoryTextBlock" TextWrapping="Wrap" Margin="0,5,0,16"/>
                 <StackPanel Orientation="Horizontal">
                     <Button x:Name="GenerateButton" Content="Genera" Click="Generate_Click" Margin="0,0,8,0"/>
