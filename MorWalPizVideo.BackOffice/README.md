@@ -84,7 +84,7 @@ Configured under `FeatureManagement` in `appsettings*.json`.
 | Flag | Effect when enabled |
 | ---- | ------------------- |
 | `EnableMock` | Swaps every repository + most external services for the code-initialized `PrimaryScenario`. Lets the API run with no MongoDB / no third-party creds. |
-| `EnableHangFire` | Disabled by default. When enabled, requires durable SQL configuration, registers the server and recurring jobs, and mounts the admin-only dashboard at `/hangfire`. |
+| `EnableHangFire` | Disabled by default. When enabled, requires dedicated Cosmos Mongo configuration, registers the server, and mounts `/hangfire` for direct authenticated admins only (not during impersonation). |
 | `EnableSwagger` | Mounts Swagger UI at `/swagger` with both `Bearer` and `ApiKey` security schemes. |
 | `EnableKeyVault` | Loads secrets from Azure Key Vault (URL in `KeyVaultUrl`) using the App Service managed identity through `DefaultAzureCredential`. Production startup fails if the provider cannot load or required settings are missing. |
 | `EnableCors` | Diagnostic-only flag surfaced via `ConfigTestController`. CORS itself always fails closed to the strict `MorWalPizPolicy` (admin SPA origin only, credentials enabled) outside `Development`, which uses a permissive dev-only policy instead. |
@@ -489,7 +489,7 @@ All persisted entities derive from [`BaseEntity`](../MorWalPizVideo.Models/Model
 
 ## 5. Background Jobs (Hangfire)
 
-Registered in `Program.cs` only when `EnableHangFire = true`. Checked-in configuration keeps it disabled. Enabling requires `ConnectionStrings:HangfireMongo` (secret) and `Hangfire:DatabaseName` (the dedicated Cosmos Mongo API database name); startup fails if either is missing. `Hangfire:TestMode` defaults to true and registers only a harmless log-only job every five minutes with one worker. This limits recurring registrations, not ad-hoc jobs enqueued by user actions. Reservation publication stays disabled in test mode because retention is not scheduled. Set test mode false only after reviewing and verifying every recurring job. The `/hangfire` dashboard requires an authenticated `admin` role.
+Registered in `Program.cs` only when `EnableHangFire = true`. Checked-in configuration keeps it disabled. Enabling requires `ConnectionStrings:HangfireMongo` (secret) and `Hangfire:DatabaseName` (the dedicated Cosmos Mongo API database name); startup fails if either is missing. `Hangfire:TestMode` defaults to true and registers only a harmless log-only job every five minutes with one worker. This limits recurring registrations, not ad-hoc jobs enqueued by user actions. Reservation publication stays disabled in test mode because retention is not scheduled. Set test mode false only after reviewing and verifying every recurring job. The `/hangfire` dashboard requires an authenticated direct `admin` session and rejects impersonated sessions.
 
 | Job | File | Schedule | What it does | What it could do later |
 | --- | ---- | -------- | ------------ | ---------------------- |

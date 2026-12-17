@@ -147,6 +147,25 @@ public sealed class HangfireConfigurationTests : IClassFixture<BackOfficeWebAppl
     Assert.Equal(authenticated && hasAdminGroup, result);
   }
 
+  [Fact]
+  public async Task Dashboard_rejects_an_impersonated_admin_principal()
+  {
+    var userId = Guid.NewGuid().ToString("N");
+    var identity = new ClaimsIdentity(
+        [
+          new Claim(ClaimTypes.NameIdentifier, "actor-user"),
+          new Claim("target_user_id", userId),
+          new Claim("impersonation", "true")
+        ],
+        "Test");
+    var principal = new ClaimsPrincipal(identity);
+
+    var resolver = new TestUserAccessResolver(hasAdminGroup: true, expectedUserId: userId);
+    var result = await HangfireAdminAuthorizationFilter.IsAdminAsync(principal, resolver);
+
+    Assert.False(result);
+  }
+
   private sealed class TestUserAccessResolver(bool hasAdminGroup, string expectedUserId) : IUserAccessResolver
   {
     public Task<UserAccessProfile?> ResolveAsync(string userId)

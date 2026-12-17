@@ -867,12 +867,6 @@ app.UseExceptionHandler(errorApp =>
 
 if (enableHangFire)
 {
-    // Use Hangfire Dashboard (accessible via /hangfire)
-    app.UseHangfireDashboard(options: new DashboardOptions
-    {
-        Authorization = [new HangfireAdminAuthorizationFilter()]
-    });
-
     if (hangfireTestMode)
     {
         foreach (var recurringJobId in new[]
@@ -1004,6 +998,14 @@ app.UseMiddleware<ImpersonationHardBlockMiddleware>();
 app.UseMiddleware<CookieAntiforgeryMiddleware>();
 app.UseAuthorization();
 app.UseMiddleware<ChannelScopeMiddleware>();
+
+if (enableHangFire)
+{
+    app.UseHangfireDashboard(options: new DashboardOptions
+    {
+        Authorization = [new HangfireAdminAuthorizationFilter()]
+    });
+}
 
 app.MapControllers();
 

@@ -18,7 +18,8 @@ public sealed class HangfireAdminAuthorizationFilter : IDashboardAuthorizationFi
 
   public static async Task<bool> IsAdminAsync(ClaimsPrincipal user, IUserAccessResolver accessResolver)
   {
-    if (user.Identity?.IsAuthenticated != true)
+    if (user.Identity?.IsAuthenticated != true ||
+        user.HasClaim("impersonation", "true"))
     {
       return false;
     }
