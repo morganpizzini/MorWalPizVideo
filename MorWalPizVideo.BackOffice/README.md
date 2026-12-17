@@ -489,7 +489,7 @@ All persisted entities derive from [`BaseEntity`](../MorWalPizVideo.Models/Model
 
 ## 5. Background Jobs (Hangfire)
 
-Registered in `Program.cs` only when `EnableHangFire = true`. Checked-in configuration keeps it disabled and leaves `ConnectionStrings:HangfireConnection` empty because no durable SQL store is currently provisioned. Enabling without that setting fails startup. The `/hangfire` dashboard requires an authenticated `admin` role.
+Registered in `Program.cs` only when `EnableHangFire = true`. Checked-in configuration keeps it disabled. Enabling requires `ConnectionStrings:HangfireMongo` (secret) and `Hangfire:DatabaseName` (the dedicated Cosmos Mongo API database name); startup fails if either is missing. `Hangfire:TestMode` defaults to true and registers only a harmless log-only job every five minutes with one worker. This limits recurring registrations, not ad-hoc jobs enqueued by user actions. Reservation publication stays disabled in test mode because retention is not scheduled. Set test mode false only after reviewing and verifying every recurring job. The `/hangfire` dashboard requires an authenticated `admin` role.
 
 | Job | File | Schedule | What it does | What it could do later |
 | --- | ---- | -------- | ------------ | ---------------------- |

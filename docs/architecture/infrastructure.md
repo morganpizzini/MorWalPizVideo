@@ -84,7 +84,7 @@ eviction contracts are deployed as one feature.
 
 ## Jobs
 
-Hangfire belongs to BackOffice and remains disabled by default. In disabled mode no server, recurring registration, dashboard, storage health probe, or runtime store dependency is activated. Enabling it requires the existing durable `ConnectionStrings:HangfireConnection`; startup fails fast when that key is empty. Source does not provision SQL or migrations. The existing `/hangfire` dashboard is available only while enabled and requires an authenticated `admin` role. Existing recurring IDs and `YouTubeSyncCron` remain unchanged. Restart durability, safe retries/idempotency, and exported telemetry with approved thresholds are mandatory activation gates; see `operations/phase5-activation-and-recovery.md`.
+Hangfire belongs to BackOffice and remains disabled by default. In disabled mode no server, recurring registration, dashboard, storage health probe, or Hangfire Mongo client is activated. Enabling it requires `ConnectionStrings:HangfireMongo` and `Hangfire:DatabaseName`; the Cosmos Mongo API storage provider uses Cosmos-specific polling and migration settings. BackOffice does not provision the database or run external infrastructure setup. `Hangfire:TestMode` defaults to true: it removes the app's known recurring schedules, then registers only a log-only job every five minutes and uses one worker. This mode does not remove already-enqueued jobs or suppress ad-hoc jobs enqueued by application actions, so use a fresh, isolated test database and do not exercise background-work features. Reservation publication is blocked while test mode is on because retention is not scheduled. Set test mode false only after approving the full recurring workload. The `/hangfire` dashboard is available only while enabled and requires an authenticated `admin` role. Existing recurring IDs and `YouTubeSyncCron` remain unchanged in full mode. Cosmos compatibility, restart durability, safe retries/idempotency, RU consumption, and exported telemetry with approved thresholds are mandatory activation gates; see `operations/phase5-activation-and-recovery.md`.
 
 ### Feedback and Booking triage
 
@@ -97,7 +97,7 @@ backfill or move that cursor.
 
 Required settings and their `FeedbackTriage--...` Key Vault names are listed in
 the [triage handoff](../feature-handoffs/feedback-report-ai-github-handoff.md#configuration-and-key-vault).
-In addition to the existing Hangfire SQL and Key Vault prerequisites, operators
+In addition to the existing Hangfire Cosmos Mongo API and Key Vault prerequisites, operators
 must bootstrap the registered AI prompt, audit/apply the triage Mongo indexes,
 verify the actual Foundry endpoint/structured-output support, and test a
 fine-grained repository token with synthetic content before activation. No

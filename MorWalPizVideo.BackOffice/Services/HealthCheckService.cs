@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using MorWalPizVideo.Server.Utils;
 using MorWalPizVideo.Domain;
+using MorWalPizVideo.BackOffice.Configuration;
 using MorWalPizVideo.Models.Configuration;
 using MongoDB.Driver;
 using System.Security.Authentication;
@@ -81,15 +82,14 @@ public static class HealthCheckService
 
         if (enableHangfire)
         {
-            if (!string.IsNullOrEmpty(configuration.GetConnectionString("HangfireConnection")))
-            {
-                healthChecksBuilder.AddSqlServer(
-                    connectionString: configuration.GetConnectionString("HangfireConnection")!,
-                    name: "hangfire-sqlserver",
-                    failureStatus: HealthStatus.Unhealthy,
-                    tags: ["ready", "hangfire", "database"],
-                    timeout: TimeSpan.FromSeconds(10));
-            }
+            var hangfireSettings = HangfireConfiguration.GetRequiredMongoSettings(configuration);
+            healthChecksBuilder.AddMongoDb(
+                clientFactory: serviceProvider => serviceProvider.GetRequiredService<IMongoClient>(),
+                databaseNameFactory: _ => hangfireSettings.DatabaseName,
+                name: "hangfire-mongodb",
+                failureStatus: HealthStatus.Unhealthy,
+                tags: ["ready", "hangfire", "database"],
+                timeout: TimeSpan.FromSeconds(10));
 
             // Hangfire processing health check
             healthChecksBuilder.AddHangfire(

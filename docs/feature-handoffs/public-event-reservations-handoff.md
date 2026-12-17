@@ -6,6 +6,35 @@ contention, Hangfire operation, browser-origin behavior, or backup deletion.
 
 ## Implementation And Verification
 
+### Hangfire Cosmos Storage Compatibility Mode
+
+BackOffice now uses the `Hangfire.Mongo` provider's Cosmos DB Mongo API storage
+configuration and the existing MongoDB driver version. Storage is isolated by
+database (`Hangfire:DatabaseName`) and prefix (`hangfire`). Hangfire remains
+disabled by default. When enabled, `Hangfire:TestMode` defaults to true: startup
+removes the application's known recurring schedules, then schedules only a
+log-only test job every five minutes with one worker. This tests storage and job
+execution without triggering the application's normal recurring workloads.
+
+The test mode does not delete already-enqueued jobs or block explicit user
+actions that enqueue work. Use a fresh, isolated Hangfire database and avoid
+newsletter, push, comment-analysis, or other background-work actions during the
+test. Event publication is rejected while test mode is enabled because the
+reservation retention job is not scheduled.
+
+Provide `ConnectionStrings:HangfireMongo` through user secrets, Key Vault
+(`ConnectionStrings--HangfireMongo`), or environment variable
+(`ConnectionStrings__HangfireMongo`). Set `Hangfire:DatabaseName` to the
+dedicated database already created in Cosmos. Never place the connection string
+in source control or committed appsettings. To switch from compatibility mode
+to normal recurring work, set `Hangfire:TestMode=false` only after reviewing
+and verifying every registered recurring job.
+
+Focused source validation: BackOffice test-project build passed and
+`HangfireConfigurationTests` passed (9 tests). A live Cosmos DB startup,
+storage write, recurring execution, restart-recovery, retry, and RU test remains
+an operator-run compatibility gate; it is not claimed by local tests.
+
 The handoff is implemented across the existing .NET hosts and frontend
 applications. One bounded `ReservationEvent` Mongo document owns channel/event
 configuration, event-copied questions, slots, request answers, status, revisions
@@ -174,9 +203,11 @@ booking, or self-service cancellation is included.
   must assign its own stable IDs and must not rely on the source form's
   replacement semantics for concurrency.
 - `MorWalPizVideo.BackOffice/Jobs/AskRetentionJob.cs` is an existing Hangfire
-  retention precedent. `EnableHangFire` gates its worker and recurring jobs;
-  Hangfire requires its configured SQL Server storage even in mock mode.
-  Development disables Hangfire and mock stores are process-local per host.
+  retention precedent. `EnableHangFire` gates its worker and recurring jobs.
+  Hangfire uses the isolated Cosmos DB Mongo API storage; `Hangfire:TestMode`
+  schedules only a harmless storage-check job and is not sufficient for
+  reservation cleanup. Development disables Hangfire and mock stores are
+  process-local per host.
 - `MorWalPizVideo.ShootingRange` has a separate SQL-backed booking system,
   authentication, deployment, and tenant model. It is an admission/concurrency
   precedent, not a compatible service to call from this feature.

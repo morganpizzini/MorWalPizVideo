@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using System.Text;
 using MorWalPiz.Contracts.Contracts;
 using MorWalPizVideo.BackOffice.Authorization;
+using MorWalPizVideo.BackOffice.Configuration;
 using MorWalPizVideo.BackOffice.Services;
 using MorWalPizVideo.Domain.Accounts;
 using MorWalPizVideo.Models.Constraints;
@@ -217,7 +218,8 @@ public sealed class ReservationEventsController(
     {
         if (published &&
             (!configuration.GetValue<bool>($"FeatureManagement:{MyFeatureFlags.EnablePublicEventReservations}") ||
-             !configuration.GetValue<bool>($"FeatureManagement:{MyFeatureFlags.EnableHangFire}")))
+             !configuration.GetValue<bool>($"FeatureManagement:{MyFeatureFlags.EnableHangFire}") ||
+             HangfireConfiguration.IsTestMode(configuration)))
             return Conflict(new { code = "reservations_disabled" });
 
         var channelId = HttpContext.GetChannelContext().ChannelId;

@@ -92,12 +92,12 @@ This container-scoped operation validates the least-privilege role used by each 
 
 ### 7. Hangfire Health Checks (When Enabled)
 
-Hangfire is disabled in checked-in configuration. While disabled, neither probe below is registered and readiness has no dependency on a Hangfire store or worker. When enabled, startup first requires `ConnectionStrings:HangfireConnection`; the application does not provision the SQL database or run migrations.
+Hangfire is disabled in checked-in configuration. While disabled, neither probe below is registered and readiness has no dependency on a Hangfire store or worker. When enabled, startup requires `ConnectionStrings:HangfireMongo` and `Hangfire:DatabaseName`; the application does not provision the Cosmos database.
 
-#### SQL Server Health Check
-- **Name**: `hangfire-sqlserver`
+#### Cosmos Mongo API Health Check
+- **Name**: `hangfire-mongodb`
 - **Tags**: `ready`, `hangfire`, `database`
-- **Purpose**: Validates Hangfire SQL Server database
+- **Purpose**: Validates access to the configured Hangfire Mongo database
 - **Timeout**: 10 seconds
 - **Failure Status**: Unhealthy
 
@@ -127,7 +127,7 @@ Hangfire is disabled in checked-in configuration. While disabled, neither probe 
 Health checks automatically adapt based on feature flags:
 
 - `EnableMock`: Switches between real and mock health checks
-- `EnableHangFire`: Adds both Hangfire SQL storage and processing checks; when disabled, adds neither
+- `EnableHangFire`: Adds both Hangfire Mongo storage and processing checks; when disabled, adds neither
 - `EnableSwagger`: Used for feature management validation
 
 ### Environment-Specific Behavior
@@ -243,8 +243,8 @@ fi
    - Review request quotas and limits
 
 3. **Hangfire Health Check Failures**
-  - Keep `EnableHangFire` disabled until an approved durable SQL store exists
-  - Verify the externally provisioned SQL store and `ConnectionStrings:HangfireConnection`
+  - Keep `EnableHangFire` disabled until the dedicated Cosmos Mongo database is approved and tested
+  - Verify `ConnectionStrings:HangfireMongo` and `Hangfire:DatabaseName`
    - Check Hangfire dashboard for job processing status
   - Do not treat local probe success as restart-durability, retry/idempotency, or production readiness evidence
 

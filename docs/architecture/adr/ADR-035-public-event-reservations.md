@@ -35,11 +35,14 @@ contract, and isolated account transport.
   BackOffice Hangfire cleanup removes expired request records with CAS and
   preserves event/slot lifetime counts. Backup expiry and restore-time cleanup
   remain operational responsibilities.
-- Gate publication on both the safe-off
-  `FeatureManagement:EnablePublicEventReservations` and
-  `FeatureManagement:EnableHangFire` flags. Production activation additionally
-  requires verified Mongo indexes and real-origin public-account
-  authentication/CSRF evidence.
+- Gate publication on
+  `FeatureManagement:EnablePublicEventReservations`,
+  `FeatureManagement:EnableHangFire`, and `Hangfire:TestMode=false`, so
+  reservation cleanup is scheduled before events can be published. Hangfire
+  uses its isolated Cosmos DB Mongo API database; test mode registers only a
+  harmless recurring storage-check job and is not sufficient for reservations.
+  Production activation additionally requires verified Mongo indexes and
+  real-origin public-account authentication/CSRF evidence.
 
 ## Alternatives
 
@@ -81,9 +84,9 @@ decision does not weaken the host policy to work around it.
 
 No existing Calendar or CustomForm documents are rewritten. Deploy compatible
 ServerAPI and BackOffice readers/writers and audit/apply the additive indexes
-before enabling publication. Keep the feature disabled until both hosts,
-Hangfire, the deployed public-account flow and browser-origin behavior are
-verified.
+before enabling publication. Keep the feature disabled until both hosts, the
+full Hangfire recurring workload (including retention), the deployed
+public-account flow and browser-origin behavior are verified.
 
 For rollback, disable discovery/admission first but keep compatible management,
 history and cleanup support for existing reservations. Preserve aggregates and

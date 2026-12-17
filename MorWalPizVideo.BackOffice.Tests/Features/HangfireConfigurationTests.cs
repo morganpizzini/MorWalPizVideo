@@ -51,20 +51,68 @@ public sealed class HangfireConfigurationTests : IClassFixture<BackOfficeWebAppl
   }
 
   [Fact]
-  public void Enabled_mode_without_durable_connection_fails_fast()
+  public void Enabled_mode_without_mongo_connection_fails_fast()
   {
     var configuration = new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?>
         {
-          ["ConnectionStrings:HangfireConnection"] = ""
+          ["ConnectionStrings:HangfireMongo"] = "",
+          ["Hangfire:DatabaseName"] = "hangfire"
         })
         .Build();
 
     var exception = Assert.Throws<InvalidOperationException>(() =>
-        HangfireConfiguration.GetRequiredConnectionString(configuration));
+        HangfireConfiguration.GetRequiredMongoSettings(configuration));
 
-    Assert.Contains("durable", exception.Message, StringComparison.OrdinalIgnoreCase);
-    Assert.Contains("HangfireConnection", exception.Message, StringComparison.Ordinal);
+    Assert.Contains("ConnectionStrings:HangfireMongo", exception.Message, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void Enabled_mode_without_mongo_database_name_fails_fast()
+  {
+    var configuration = new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?>
+        {
+          ["ConnectionStrings:HangfireMongo"] = "mongodb://example.invalid"
+        })
+        .Build();
+
+    var exception = Assert.Throws<InvalidOperationException>(() =>
+        HangfireConfiguration.GetRequiredMongoSettings(configuration));
+
+    Assert.Contains("Hangfire:DatabaseName", exception.Message, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void Mongo_settings_use_the_configured_separate_database()
+  {
+    var configuration = new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?>
+        {
+          ["ConnectionStrings:HangfireMongo"] = "mongodb://example.invalid",
+          ["Hangfire:DatabaseName"] = "hangfire-jobs"
+        })
+        .Build();
+
+    var settings = HangfireConfiguration.GetRequiredMongoSettings(configuration);
+
+    Assert.Equal("mongodb://example.invalid", settings.ConnectionString);
+    Assert.Equal("hangfire-jobs", settings.DatabaseName);
+  }
+
+  [Fact]
+  public void Hangfire_test_mode_is_safe_by_default_and_can_be_explicitly_disabled()
+  {
+    var testModeConfiguration = new ConfigurationBuilder().Build();
+    var productionModeConfiguration = new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?>
+        {
+          ["Hangfire:TestMode"] = "false"
+        })
+        .Build();
+
+    Assert.True(HangfireConfiguration.IsTestMode(testModeConfiguration));
+    Assert.False(HangfireConfiguration.IsTestMode(productionModeConfiguration));
   }
 
   [Fact]

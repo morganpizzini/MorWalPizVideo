@@ -28,7 +28,7 @@ The user owns the target repository and will supply a token created by a reposit
 - `MorWalPizVideo.ServerAPI/Controllers/Travel/TravelController.cs` and `MorWalPizVideo.Domain/Travel/TravelService.cs` accept authenticated, confirmed-account reports with a reason up to 1,000 characters. `MorWalPizVideo.Models/Models/Travel/TravelModels.cs` ties each to a content target and a moderation status: these are **content moderation reports**, not necessarily software bug reports. BackOffice's `MorWalPizVideo.BackOffice/Controllers/TravelReportsController.cs` reads Mongo directly and handles moderation; it replaces the full report on moderation. AI must not hide, dismiss, restore, or otherwise decide moderation.
 - `MorWalPizVideo.BackOffice/Services/Ai/AiWorkflowService.cs` resolves registered prompt revisions, uses `IAiModelGateway`, validates responses, and stores metadata-only execution records. `Program.cs` routes triage only to the independently configured sibling `AzureOpenAIChatCompletionService`; existing Chat stages retain their original gateway. The user identifies the sibling as Decision-1.1 version 1; connector, endpoint, authentication and structured-output compatibility remain unverified.
 - `MorWalPizVideo.BackOffice/Services/DiagnosticsProblemStore.cs` has `DiagnosticsRedactor` for certain credential-bearing diagnostic patterns. It is not a general personal-data detector and does not establish that arbitrary feedback is safe for external disclosure.
-- `Program.cs` registers the Hangfire server and recurring jobs only when `EnableHangFire` is enabled; `Configuration/HangfireConfiguration.cs` requires durable SQL storage. The checked-in `appsettings.json` enables Hangfire; effective deployed settings are unknown. Existing index startup is non-blocking, so correctness must not assume the manifest has successfully applied.
+- `Program.cs` registers Hangfire only when `EnableHangFire` is enabled; `Configuration/HangfireConfiguration.cs` requires a dedicated Cosmos DB Mongo API connection/database. `Hangfire:TestMode` defaults to true and suppresses these recurring jobs until explicitly disabled. Existing index startup is non-blocking, so correctness must not assume the manifest has successfully applied.
 - `frontend/back-office-spa/src/routes/feedback/detail/Component.tsx` shows individual feedback. `frontend/back-office-spa/src/routes/travelReports/index.tsx` shows the Booking report table through the existing typed shared `getTravelReportPage` service. The reported content has no established report-detail route in the inspected SPA.
 - `docs/features/global-feedback.md`, `docs/architecture/shooter-travel.md`, and `docs/architecture/adr/ADR-020-backoffice-ai-prompt-orchestration.md` record retention, moderation, and AI privacy boundaries. None establishes permission to publish report text to GitHub.
 
@@ -142,7 +142,7 @@ gaps and deployment gates are listed explicitly below.
 | Cache | Existing admin endpoints are no-store; no output-cache tags or cross-API invalidation are required. |
 | Configuration/Secrets | Separate opt-in feature, validated dedicated Foundry and GitHub settings; fail closed without secrets or approvals. |
 | Logging/Telemetry | Warning logs use safe record identifiers/error codes and omit report/model text and provider bodies. Queue-age/attempt metrics and alerting are not implemented. |
-| Background Jobs | Hourly Hangfire job, durable SQL storage, Mongo cursors and state/lease claims. Multi-instance fault-injection verification remains outstanding. |
+| Background Jobs | Hourly Hangfire job, dedicated Mongo storage, Mongo cursors and state/lease claims. Multi-instance fault-injection and Cosmos RU verification remain outstanding. |
 | Deployment/Operations | Index, prompt bootstrap, provider compatibility, privacy and token approval precede activation. No live integration/deployment is implied by this plan. |
 | Backward Compatibility | Disabled by default; nullable additions and a separate collection preserve old source records and public responses. Old BackOffice versions will not display triage. |
 
@@ -163,7 +163,8 @@ The following are proposed configuration keys, not existing configuration. With 
 | `FeedbackTriage:Recurrence:HmacKey` | `FeedbackTriage--Recurrence--HmacKey` | Operator-generated high-entropy secret, dedicated to keyed repeat-error fingerprints; protect and rotate with the documented continuity process. |
 | `FeedbackTriage:AdminOrigin` | `FeedbackTriage--AdminOrigin` | Required approved HTTPS BackOffice SPA origin without credentials, path, query, or fragment; used for links in issue bodies. |
 
-`FeatureManagement:EnableHangFire`, `ConnectionStrings:HangfireConnection`,
+`FeatureManagement:EnableHangFire`, `ConnectionStrings:HangfireMongo`,
+`Hangfire:DatabaseName`,
 `FeatureManagement:EnableAiOrchestration`, and existing Key Vault identity/provider
 configuration remain prerequisites. `ActivationCutoffUtc` must parse as a UTC
 timestamp, for example `2026-12-07T00:00:00Z`; use the intended approved start
@@ -189,7 +190,7 @@ cutoff changes.
 
 ## Reuse Opportunities
 
-Reuse or extract applicable `DiagnosticsRedactor` credential patterns with expanded tests, without representing it as comprehensive PII filtering. Reuse `IAiPromptCatalog`, workflow execution records, prompt lifecycle/evaluation and deterministic gateway; existing Hangfire SQL storage and jobs; `TimeProvider` and Mongo/mock patterns; feedback and travel permissions; admin HTTP transport and shared Travel report service; Mongo manifest/audit; React Bootstrap alerts and tables. Do not add a generic agent framework, give the LLM tools, or duplicate the shared API client.
+Reuse or extract applicable `DiagnosticsRedactor` credential patterns with expanded tests, without representing it as comprehensive PII filtering. Reuse `IAiPromptCatalog`, workflow execution records, prompt lifecycle/evaluation and deterministic gateway; existing Hangfire Mongo storage and jobs; `TimeProvider` and Mongo/mock patterns; feedback and travel permissions; admin HTTP transport and shared Travel report service; Mongo manifest/audit; React Bootstrap alerts and tables. Do not add a generic agent framework, give the LLM tools, or duplicate the shared API client.
 
 ## Risks
 
