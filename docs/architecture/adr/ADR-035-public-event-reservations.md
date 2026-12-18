@@ -39,6 +39,14 @@ contract, and isolated account transport.
   mutations use the existing CSRF contract; public and private reservation
   responses are no-store. Never expose attendee PII or answers through
   anonymous endpoints or shared SSR.
+- Allow an owner to revoke pending or accepted requests through an authenticated,
+  CSRF-protected profile action. The event's nonnegative `withdrawalLimitDays`
+  setting is an additive aggregate field; zero means no time cutoff, while a
+  positive value closes revocation when the remaining time to slot start is less
+  than or equal to that many 24-hour days. The API validates the policy and
+  request revision inside the aggregate CAS operation. Revocation uses the
+  existing terminal `Revoked` status, releases active capacity, and leaves
+  answers, retention and lifetime counters unchanged.
 - Retain request data through one calendar month after the end of its slot.
   BackOffice Hangfire cleanup removes expired request records with CAS and
   preserves event/slot lifetime counts. Backup expiry and restore-time cleanup
@@ -102,6 +110,13 @@ only missing slugs through revision CAS and can be resumed from its cursor.
 Keep the feature disabled until both hosts, the
 full Hangfire recurring workload (including retention), the deployed
 public-account flow and browser-origin behavior are verified.
+
+The additive `withdrawalLimitDays` field defaults to zero for legacy event
+aggregates. New BackOffice clients send it; the compatible server preserves its
+current value when an older SPA omits it. Deploy compatible ServerAPI and
+BackOffice writers before exposing positive limits. An older server binary that
+does not model the field may reset it when replacing an aggregate, so do not roll
+back to such a writer after limits have been saved.
 
 For rollback, disable discovery/admission first but keep compatible management,
 history and cleanup support for existing reservations. Preserve aggregates and

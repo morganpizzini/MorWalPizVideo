@@ -5,6 +5,7 @@ export interface AccountFormProps {
   submitLabel: string;
   pendingLabel?: string;
   submitClassName?: string;
+  cardClassName?: string;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   error?: string;
   message?: string;
@@ -21,6 +22,7 @@ export function AccountForm({
   submitLabel,
   pendingLabel = "Submitting…",
   submitClassName = "btn btn-primary",
+  cardClassName = "",
   onSubmit,
   error,
   message,
@@ -33,7 +35,7 @@ export function AccountForm({
 }: AccountFormProps) {
   return (
     <main className="account-page">
-      <section className="account-card card card-no-float mx-auto">
+      <section className={`account-card card card-no-float mx-auto ${cardClassName}`.trim()}>
         <div className="card-body">
           {header}
           <h1>{title}</h1>

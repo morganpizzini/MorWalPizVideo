@@ -123,5 +123,8 @@ describe('public account profile', () => {
     );
 
     expect(markup).toContain('Le tue prenotazioni');
+    expect(markup).toContain('account-card--profile');
+    expect(markup).toContain('d-block ms-auto');
+    expect(markup.indexOf('>Esci</button>')).toBeLessThan(markup.indexOf('<h1>Profilo di test-user</h1>'));
   });
 });

@@ -59,6 +59,7 @@ const event: AdminReservationEvent = {
   revision: 1,
   timeZone: 'Europe/Rome',
   maxActiveRequestsPerAccount: 1,
+  withdrawalLimitDays: 0,
   form: {
     version: 1,
     title: 'Attendance',

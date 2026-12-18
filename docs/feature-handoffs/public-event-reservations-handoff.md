@@ -65,6 +65,19 @@ BackOffice reservation endpoints are included in the shared admin transport's
 channel-scoped route families, so reservation requests carry the selected
 `X-Channel-Id` header.
 
+The public profile can now revoke its own pending or accepted reservation.
+BackOffice stores a nonnegative `withdrawalLimitDays` setting per event; zero
+means no time cutoff, and positive values stop revocation when remaining time
+before the slot is less than or equal to that many 24-hour days. The account
+endpoint uses the existing public-account claim, CSRF check, no-store response
+and aggregate revision-CAS. Revocation uses the existing `Revoked` status,
+releases active capacity and leaves retained history and lifetime counters
+unchanged. Legacy event documents and requests from older admin clients default
+or preserve the policy as appropriate; old server writers must not be rolled
+back after positive settings are saved. The profile information card now uses
+the same maximum width as reservation history, with logout above the fields and
+Save aligned right. See the [withdrawal/profile implementation record](reservation-withdrawal-profile-handoff.md).
+
 The BackOffice list and detail now use the existing `useResolvedLoaderData`
 hook instead of treating the protected route's deferred wrapper as an API
 payload. This fixes the empty-list `items.length` crash and the corresponding
@@ -158,12 +171,14 @@ event and profile pages. Every public-client API call goes to ServerAPI.
 Confirmed by the user: pending requests reserve capacity; up to 100 slots and
 500 lifetime requests per event are sufficient; reservation data is deleted
 after one month; event details and questions may change; attendees may edit
-answers in their profile; a slot's day and hours cannot change.
+answers in their profile; a slot's day and hours cannot change; owners may
+revoke pending and accepted requests according to an event's day-based
+withdrawal limit, where zero means no time cutoff.
 
 Implementation assumptions: one attendee per request; at most one active
 request per account and slot; default one active request per event. This is a
 refinement, not a redesign. No payment, waitlist, email, calendar sync, guest
-booking, or self-service cancellation is included.
+booking, or refunds are included.
 
 ## Pre-implementation Baseline Evidence
 

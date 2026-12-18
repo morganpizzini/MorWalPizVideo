@@ -7,11 +7,13 @@ import ReservationHistory from './ReservationHistory';
 
 const mocks = vi.hoisted(() => ({
   getHistory: vi.fn(),
+  revokeReservation: vi.fn(),
   updateAnswers: vi.fn(),
 }));
 
 vi.mock('@morwalpizvideo/services', async () => ({
   getMyReservationHistory: mocks.getHistory,
+  revokeMyReservation: mocks.revokeReservation,
   updateMyReservationAnswers: mocks.updateAnswers,
   getPublicAccountErrorMessage: () => 'Impossibile salvare le risposte.',
 }));
@@ -42,12 +44,18 @@ const request = {
   createdAtUtc: '2035-04-01T10:00:00Z',
   updatedAtUtc: '2035-04-01T10:00:00Z',
   retainedUntilUtc: '2035-06-01T10:00:00Z',
+  withdrawalDeadlineUtc: null,
 };
 
 describe('reservation profile history', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   beforeEach(() => {
+    vi.stubGlobal('confirm', vi.fn(() => true));
     mocks.getHistory.mockReset().mockResolvedValueOnce({
       items: [request],
       nextCursor: 'next-page',
@@ -64,6 +72,11 @@ describe('reservation profile history', () => {
         answerType: 0,
         textResponse: 'Aggiornamento',
       }],
+    });
+    mocks.revokeReservation.mockReset().mockResolvedValue({
+      ...request,
+      status: 'Revoked',
+      revision: 2,
     });
   });
 
@@ -94,5 +107,52 @@ describe('reservation profile history', () => {
       cursor: 'next-page',
       pageSize: 20,
     }));
+  });
+
+  it('lets the owner revoke an active request and hides the action afterward', async () => {
+    mocks.getHistory.mockReset().mockResolvedValue({
+      items: [{ ...request, status: 'Pending' }],
+      nextCursor: null,
+    });
+    render(<ReservationHistory />);
+    await screen.findByText('Giornata al campo');
+    fireEvent.click(screen.getByRole('button', { name: 'Revoca prenotazione' }));
+
+    await waitFor(() => expect(mocks.revokeReservation).toHaveBeenCalledWith('request-1', 1));
+    expect(await screen.findByText('Revocata')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Revoca prenotazione' })).toBeNull();
+  });
+
+  it('hides revocation after its configured deadline', async () => {
+    mocks.getHistory.mockReset().mockResolvedValue({
+      items: [{
+        ...request,
+        status: 'Accepted',
+        withdrawalDeadlineUtc: '2035-04-01T00:00:00Z',
+      }],
+      nextCursor: null,
+    });
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2035-04-01T00:00:00Z'));
+    render(<ReservationHistory />);
+
+    await screen.findByText('Giornata al campo');
+
+    expect(screen.queryByRole('button', { name: 'Revoca prenotazione' })).toBeNull();
+  });
+
+  it('explains when a stale request misses the revocation deadline', async () => {
+    mocks.getHistory.mockReset().mockResolvedValue({
+      items: [{ ...request, status: 'Pending' }],
+      nextCursor: null,
+    });
+    mocks.revokeReservation.mockRejectedValue({ code: 'withdrawal_closed' });
+    render(<ReservationHistory />);
+    await screen.findByText('Giornata al campo');
+    fireEvent.click(screen.getByRole('button', { name: 'Revoca prenotazione' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Il termine per revocare questa prenotazione è passato. Ricarica la pagina per aggiornare i dati.'
+    );
+    expect(screen.getByText('In attesa')).toBeTruthy();
   });
 });

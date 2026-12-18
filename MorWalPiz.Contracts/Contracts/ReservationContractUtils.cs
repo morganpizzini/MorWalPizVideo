@@ -49,7 +49,10 @@ public static class ReservationContractUtils
         Form = ToForm(item),
         CreatedAtUtc = request.CreatedAtUtc,
         UpdatedAtUtc = request.UpdatedAtUtc,
-        RetainedUntilUtc = request.RetainedUntilUtc
+        RetainedUntilUtc = request.RetainedUntilUtc,
+        WithdrawalDeadlineUtc = item.WithdrawalLimitDays == 0
+            ? null
+            : WithdrawalDeadlineUtc(item.WithdrawalLimitDays, request.SlotStartUtc)
     };
 
     public static ReservationSlotContract ToSlot(
@@ -94,4 +97,12 @@ public static class ReservationContractUtils
                     multiple.Options.Any(option => option.OptionId == id)),
             _ => false
         };
+
+    private static DateTime WithdrawalDeadlineUtc(int limitDays, DateTime slotStartUtc)
+    {
+        var daysUntilMinimum = (slotStartUtc - DateTime.MinValue).TotalDays;
+        return limitDays >= daysUntilMinimum
+            ? DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc)
+            : slotStartUtc.AddDays(-limitDays);
+    }
 }

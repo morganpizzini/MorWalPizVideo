@@ -153,6 +153,7 @@ public sealed class ReservationEventsController(
                 Published = false,
                 Revision = 0,
                 MaxActiveRequestsPerAccount = 1,
+                WithdrawalLimitDays = 0,
                 Form = new ReservationFormContract
                 {
                     Version = 1,
@@ -193,7 +194,8 @@ public sealed class ReservationEventsController(
                         slot.StartLocal,
                         slot.EndLocal,
                         slot.Capacity)).ToArray(),
-                    request.Slug));
+                    request.Slug,
+                    request.WithdrawalLimitDays));
             return Ok(await ToAdminContractAsync(item, item.SourceTitleSnapshot, false));
         }
         catch (ReservationEventException exception)
@@ -347,6 +349,7 @@ public sealed class ReservationEventsController(
             Published = item.Published,
             Revision = item.Revision,
             MaxActiveRequestsPerAccount = item.MaxActiveRequestsPerAccount,
+            WithdrawalLimitDays = item.WithdrawalLimitDays,
             Form = ReservationContractUtils.ToForm(item),
             Slots = slots,
             LifetimeRequestCount = item.LifetimeRequestCount

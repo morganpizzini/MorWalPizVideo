@@ -115,6 +115,9 @@ export default function ReservationEventEditor() {
   const [accountLimit, setAccountLimit] = useState(
     data.reservationEvent.maxActiveRequestsPerAccount
   );
+  const [withdrawalLimitDays, setWithdrawalLimitDays] = useState(
+    data.reservationEvent.withdrawalLimitDays ?? 0
+  );
   const [configurationRevision, setConfigurationRevision] = useState(
     data.reservationEvent.revision
   );
@@ -137,6 +140,7 @@ export default function ReservationEventEditor() {
     setSlugError('');
     setTimeZone(updated.timeZone);
     setAccountLimit(updated.maxActiveRequestsPerAccount);
+    setWithdrawalLimitDays(updated.withdrawalLimitDays ?? 0);
   }, []);
 
   useEffect(() => {
@@ -161,6 +165,7 @@ export default function ReservationEventEditor() {
       sourceFormId: sourceFormId || undefined,
       timeZone,
       maxActiveRequestsPerAccount: accountLimit,
+      withdrawalLimitDays,
       formTitle,
       formDescription,
       questions,
@@ -422,6 +427,26 @@ export default function ReservationEventEditor() {
                     value={accountLimit}
                     onChange={input => setAccountLimit(Number(input.target.value))}
                   />
+                </Form.Group>
+                <Form.Group className="mb-4">
+                  <Form.Label htmlFor="reservation-withdrawal-limit">
+                    Withdrawal limit (days before slot)
+                  </Form.Label>
+                  <Form.Control
+                    id="reservation-withdrawal-limit"
+                    type="number"
+                    min={0}
+                    max={2147483647}
+                    step={1}
+                    value={withdrawalLimitDays}
+                    onChange={input => setWithdrawalLimitDays(Number(input.target.value))}
+                    required
+                  />
+                  <Form.Text>
+                    0 means no time limit. Otherwise, attendees can revoke only while more than
+                    this many days remain before the slot starts. This applies to existing
+                    reservations too.
+                  </Form.Text>
                 </Form.Group>
 
                 <h3 className="h6">Questions</h3>

@@ -216,6 +216,36 @@ public sealed class ReservationEventsController(
         }
     }
 
+    [Authorize(AuthenticationSchemes = PublicAccountSecurity.Scheme)]
+    [HttpPost("/api/v1/profile/reservations/{requestId}/revoke")]
+    public async Task<ActionResult<ReservationRequestContract>> RevokeMyRequest(
+        string requestId,
+        [FromBody] ReservationRevisionRequest request)
+    {
+        var accountId = CurrentAccountId();
+        if (accountId is null)
+            return Unauthorized();
+        if (!PublicAccountSecurity.HasValidCsrf(Request))
+            return StatusCode(StatusCodes.Status403Forbidden, new { code = "csrf_invalid" });
+
+        try
+        {
+            var result = await reservationService.RevokeMyRequestAsync(
+                accountId,
+                requestId,
+                request.Revision);
+            var sourceEvent = await calendarService.GetAsync(
+                result.Event.CalendarEventId,
+                result.Event.ChannelId);
+            var title = sourceEvent?.Title ?? result.Event.SourceTitleSnapshot;
+            return Ok(ReservationContractUtils.ToRequest(result.Event, result.Request, title));
+        }
+        catch (ReservationEventException exception)
+        {
+            return MapException(exception);
+        }
+    }
+
     private bool IsFeatureEnabled() =>
         configuration.GetValue<bool>($"FeatureManagement:{MyFeatureFlags.EnablePublicEventReservations}");
 

@@ -5,6 +5,7 @@ import { CustomFormQuestions, emptyFormAnswer } from '@morwalpiz/layout';
 import {
   getMyReservationHistory,
   getPublicAccountErrorMessage,
+  revokeMyReservation,
   updateMyReservationAnswers,
 } from '@morwalpizvideo/services';
 import './reservationHistory.scss';
@@ -38,6 +39,26 @@ function sorted(requests: ReservationRequestSummary[]): ReservationRequestSummar
     left.slotStartUtc.localeCompare(right.slotStartUtc) || left.id.localeCompare(right.id));
 }
 
+function revocationErrorMessage(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error &&
+    typeof error.code === 'string'
+      ? error.code
+      : undefined;
+  switch (code) {
+    case 'withdrawal_closed':
+      return 'Il termine per revocare questa prenotazione è passato. Ricarica la pagina per aggiornare i dati.';
+    case 'request_changed':
+    case 'contention':
+      return 'La prenotazione è cambiata. Ricarica la pagina e riprova.';
+    case 'invalid_transition':
+    case 'not_found':
+      return 'La prenotazione non è più disponibile per la revoca. Ricarica la pagina.';
+    default:
+      return getPublicAccountErrorMessage(error);
+  }
+}
+
 export default function ReservationHistory() {
   const [requests, setRequests] = useState<ReservationRequestSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string>();
@@ -47,6 +68,7 @@ export default function ReservationHistory() {
   const [editingId, setEditingId] = useState<string>();
   const [answers, setAnswers] = useState<Record<string, AnyAnswer>>({});
   const [saving, setSaving] = useState(false);
+  const [revokingId, setRevokingId] = useState<string>();
 
   useEffect(() => {
     let active = true;
@@ -131,6 +153,20 @@ export default function ReservationHistory() {
     }
   };
 
+  const revokeRequest = async (request: ReservationRequestSummary) => {
+    if (!window.confirm(`Vuoi revocare la prenotazione per "${request.eventTitle}"?`)) return;
+    setRevokingId(request.id);
+    setError('');
+    try {
+      const updated = await revokeMyReservation(request.id, request.revision);
+      setRequests((current) => current.map((item) => item.id === updated.id ? updated : item));
+    } catch (requestError) {
+      setError(revocationErrorMessage(requestError));
+    } finally {
+      setRevokingId(undefined);
+    }
+  };
+
   const sections: { key: ReservationGroup; title: string; items: ReservationRequestSummary[] }[] = [
     { key: 'upcoming', title: 'Prossime', items: groups.upcoming },
     { key: 'current', title: 'In corso', items: groups.current },
@@ -151,7 +187,14 @@ export default function ReservationHistory() {
           <ul>
             {items.map((request) => {
               const isEditing = editingId === request.id;
+              const isRevoking = revokingId === request.id;
               const canEdit = Date.parse(request.retainedUntilUtc) > Date.now();
+              const isActive = request.status === 'Pending' || request.status === 'Accepted';
+              const withdrawalDeadline = request.withdrawalDeadlineUtc
+                ? Date.parse(request.withdrawalDeadlineUtc)
+                : undefined;
+              const canRevoke = isActive && canEdit &&
+                (withdrawalDeadline === undefined || withdrawalDeadline > Date.now());
               const date = new Intl.DateTimeFormat('it-IT', {
                 dateStyle: 'full',
                 timeStyle: 'short',
@@ -173,6 +216,11 @@ export default function ReservationHistory() {
                         request.status === 'Accepted' ? 'Accettata' : 'Revocata'}</strong>
                     </p>
                     <p>Conservata fino al {date.format(new Date(request.retainedUntilUtc))}.</p>
+                    {withdrawalDeadline !== undefined && (
+                      <p>
+                        Termine per la revoca: {date.format(new Date(withdrawalDeadline))}.
+                      </p>
+                    )}
                   </div>
                   {request.answers.length > 0 && (
                     <details>
@@ -191,10 +239,29 @@ export default function ReservationHistory() {
                       </dl>
                     </details>
                   )}
-                  {canEdit && !isEditing && (
-                    <button type="button" className="btn btn-outline-secondary" onClick={() => beginEdit(request)}>
-                      Modifica risposte
-                    </button>
+                  {(canRevoke || (canEdit && !isEditing)) && (
+                    <div className="d-flex flex-wrap gap-2">
+                      {canRevoke && (
+                        <button
+                          type="button"
+                          className="btn btn-outline-danger"
+                          disabled={saving || !!revokingId}
+                          onClick={() => void revokeRequest(request)}
+                        >
+                          {isRevoking ? 'Revoca in corso…' : 'Revoca prenotazione'}
+                        </button>
+                      )}
+                      {canEdit && !isEditing && (
+                        <button
+                          type="button"
+                          className="btn btn-outline-secondary"
+                          disabled={isRevoking}
+                          onClick={() => beginEdit(request)}
+                        >
+                          Modifica risposte
+                        </button>
+                      )}
+                    </div>
                   )}
                   {isEditing && (
                     <div className="reservation-history__editor">
@@ -210,7 +277,7 @@ export default function ReservationHistory() {
                         <button
                           type="button"
                           className="btn btn-primary"
-                          disabled={saving}
+                          disabled={saving || isRevoking}
                           onClick={() => void saveAnswers(request)}
                         >
                           {saving ? 'Salvataggio…' : 'Salva risposte'}
@@ -218,7 +285,7 @@ export default function ReservationHistory() {
                         <button
                           type="button"
                           className="btn btn-outline-secondary"
-                          disabled={saving}
+                          disabled={saving || isRevoking}
                           onClick={() => setEditingId(undefined)}
                         >
                           Annulla

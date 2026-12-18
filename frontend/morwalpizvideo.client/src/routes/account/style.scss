@@ -12,3 +12,15 @@
     color: var(--magazine-accent);
   }
 }
+
+.account-card--profile {
+  width: min(100%, 56rem);
+}
+
+.profile-session {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 1.25rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--magazine-border);
+}

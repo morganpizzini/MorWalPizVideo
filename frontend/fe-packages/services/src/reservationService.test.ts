@@ -33,6 +33,7 @@ import {
   getPublicReservationEvent,
   getPublicReservationEventBySlug,
   getPublicReservationEvents,
+  revokeMyReservation,
   saveReservationEventConfiguration,
 } from "./reservationService";
 
@@ -82,6 +83,7 @@ describe("reservation API transports", () => {
 
     await getMyReservationHistory({ pageSize: 10 });
     await createReservationRequest("event-1", submission);
+    await revokeMyReservation("request/id", 7);
 
     expect(mocks.accountGet).toHaveBeenCalledWith(
       "api/v1/profile/reservations?pageSize=10",
@@ -93,6 +95,10 @@ describe("reservation API transports", () => {
     expect(mocks.accountPost).toHaveBeenCalledWith(
       "api/v1/reservation-events/event-1/requests",
       submission,
+    );
+    expect(mocks.accountPost).toHaveBeenCalledWith(
+      "api/v1/profile/reservations/request%2Fid/revoke",
+      { revision: 7 },
     );
     expect(mocks.publicGet).not.toHaveBeenCalled();
   });

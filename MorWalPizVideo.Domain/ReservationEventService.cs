@@ -36,6 +36,10 @@ public interface IReservationEventService
         long expectedRevision,
         int formVersion,
         CustomFormAnswer[] answers);
+    Task<ReservationRequestResult> RevokeMyRequestAsync(
+        string accountId,
+        string requestId,
+        long expectedRevision);
     Task<ReservationEvent> SaveConfigurationAsync(
         string channelId,
         string calendarEventId,
@@ -80,7 +84,8 @@ public sealed record SaveReservationConfigurationCommand(
     string FormDescription,
     CustomFormQuestion[] Questions,
     ReservationSlotCommand[] Slots,
-    string? Slug = null);
+    string? Slug = null,
+    int? WithdrawalLimitDays = null);
 
 public sealed record ReservationRequestResult(
     ReservationEvent Event,
@@ -445,6 +450,50 @@ public sealed class ReservationEventService(
         throw Conflict("contention", "The event changed during the answer update. Reload and try again.");
     }
 
+    public async Task<ReservationRequestResult> RevokeMyRequestAsync(
+        string accountId,
+        string requestId,
+        long expectedRevision)
+    {
+        for (var attempt = 0; attempt < ReservationEventLimits.MaximumCompareAndSwapAttempts; attempt++)
+        {
+            var current = await repository.GetByRequestAsync(accountId, requestId)
+                ?? throw NotFound();
+            var request = current.Requests.FirstOrDefault(item =>
+                item.Id == requestId && item.AccountId == accountId)
+                ?? throw NotFound();
+            var now = UtcNow;
+            if (request.RetainedUntilUtc <= now)
+                throw NotFound();
+            if (request.Revision != expectedRevision)
+                throw Conflict("request_changed", "This reservation changed. Reload before revoking.");
+            if (request.Status is not (ReservationRequestStatus.Pending or ReservationRequestStatus.Accepted))
+                throw Conflict("invalid_transition", "This reservation can no longer be revoked.");
+            if (current.WithdrawalLimitDays > 0 &&
+                (request.SlotStartUtc - now).TotalDays <= current.WithdrawalLimitDays)
+                throw Conflict("withdrawal_closed", "The withdrawal deadline has passed.");
+
+            var updatedRequest = request with
+            {
+                Status = ReservationRequestStatus.Revoked,
+                UpdatedAtUtc = now,
+                Revision = request.Revision + 1
+            };
+            var updated = current with
+            {
+                Requests = current.Requests.Select(item =>
+                    item.Id == requestId ? updatedRequest : item).ToArray()
+            };
+            if (await repository.TryReplaceAsync(updated, current.Revision))
+                return new ReservationRequestResult(
+                    updated with { Revision = current.Revision + 1 },
+                    updatedRequest,
+                    false);
+        }
+
+        throw Conflict("contention", "The event changed during revocation. Reload and try again.");
+    }
+
     public async Task<ReservationEvent> SaveConfigurationAsync(
         string channelId,
         string calendarEventId,
@@ -463,6 +512,9 @@ public sealed class ReservationEventService(
             var timeZone = ResolveTimeZone(command.TimeZone);
             if (command.MaxActiveRequestsPerAccount is < 1 or > 100)
                 throw Validation("invalid_account_limit", "The per-account limit must be between 1 and 100.");
+            var withdrawalLimitDays = command.WithdrawalLimitDays ?? current?.WithdrawalLimitDays ?? 0;
+            if (withdrawalLimitDays < 0)
+                throw Validation("invalid_withdrawal_limit", "The withdrawal limit cannot be negative.");
             if (command.Slots is null)
                 throw Validation("invalid_slots", "The event slots are required.");
             if (command.Slots.Length > ReservationEventLimits.MaximumSlots)
@@ -516,6 +568,7 @@ public sealed class ReservationEventService(
                 Published = current?.Published ?? false,
                 Revision = current?.Revision ?? 1,
                 MaxActiveRequestsPerAccount = command.MaxActiveRequestsPerAccount,
+                WithdrawalLimitDays = withdrawalLimitDays,
                 FormVersion = current is null
                     ? 1
                     : current.FormVersion + (changedForm ? 1 : 0),

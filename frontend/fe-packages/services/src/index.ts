@@ -67,6 +67,7 @@ export {
   createReservationRequest,
   getMyReservationHistory,
   updateMyReservationAnswers,
+  revokeMyReservation,
   getAdminReservationEvents,
   getAdminReservationFormSources,
   getAdminReservationEvent,

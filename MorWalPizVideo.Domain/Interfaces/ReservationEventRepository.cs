@@ -219,6 +219,7 @@ public sealed class ReservationEventRepository(IMongoDatabase database)
             { "published", 1 },
             { "revision", 1 },
             { "maxActiveRequestsPerAccount", 1 },
+            { "withdrawalLimitDays", 1 },
             { "formVersion", 1 },
             { "formTitle", 1 },
             { "formDescription", 1 },

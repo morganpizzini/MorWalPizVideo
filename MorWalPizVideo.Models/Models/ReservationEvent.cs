@@ -36,6 +36,9 @@ public sealed record ReservationEvent : BaseEntity
     [BsonElement("maxActiveRequestsPerAccount")]
     public int MaxActiveRequestsPerAccount { get; init; } = 1;
 
+    [BsonElement("withdrawalLimitDays")]
+    public int WithdrawalLimitDays { get; init; }
+
     [BsonElement("formVersion")]
     public int FormVersion { get; init; } = 1;
 

@@ -83,6 +83,15 @@ not reference one another. The public account scheme supplies the owner claim;
 unsafe account calls require the existing CSRF pair and reservation responses
 are no-store.
 
+An owner can revoke a pending or accepted request from profile history through
+the public-account scheme and CSRF contract. The event's additive
+`withdrawalLimitDays` setting defaults to zero for legacy documents; zero has
+no time cutoff, while positive values close revocation at the configured number
+of 24-hour days before slot start. The domain service rechecks account ownership,
+retention, request revision, status and current event policy on each CAS attempt.
+Revocation uses `Revoked`, releases active capacity and preserves request
+history and lifetime counts. BackOffice exposes the per-event setting.
+
 `ReservationEvent` is an independent bounded Mongo aggregate keyed uniquely by
 channel and calendar-event ID. Its canonical slug is unique per channel and
 has a separate partial unique index so legacy records without slugs remain

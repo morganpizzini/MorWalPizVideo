@@ -48,6 +48,7 @@ public sealed record ReservationRequestContract
     public required DateTime CreatedAtUtc { get; init; }
     public required DateTime UpdatedAtUtc { get; init; }
     public required DateTime RetainedUntilUtc { get; init; }
+    public DateTime? WithdrawalDeadlineUtc { get; init; }
 }
 
 public sealed record ReservationPageContract<T>
@@ -113,6 +114,9 @@ public sealed record SaveReservationConfigurationRequest
     [Range(1, 100)]
     public required int MaxActiveRequestsPerAccount { get; init; }
 
+    [Range(0, int.MaxValue)]
+    public int? WithdrawalLimitDays { get; init; }
+
     [Required]
     [StringLength(200)]
     public required string FormTitle { get; init; }
@@ -170,6 +174,7 @@ public sealed record AdminReservationEventContract
     public required bool Published { get; init; }
     public required long Revision { get; init; }
     public required int MaxActiveRequestsPerAccount { get; init; }
+    public required int WithdrawalLimitDays { get; init; }
     public required ReservationFormContract Form { get; init; }
     public required AdminReservationSlotContract[] Slots { get; init; }
     public required int LifetimeRequestCount { get; init; }

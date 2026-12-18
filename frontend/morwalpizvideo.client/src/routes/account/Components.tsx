@@ -336,6 +336,19 @@ export function Profile() {
     <AccountForm
       title={`Profilo di ${profile.username}`}
       submitLabel="Salva"
+      submitClassName="btn btn-primary d-block ms-auto"
+      cardClassName="account-card--profile"
+      header={
+        <section className="profile-session" aria-label="Sessione account">
+          <button
+            type="button"
+            className="btn btn-outline-secondary"
+            onClick={() => void logout()}
+          >
+            Esci
+          </button>
+        </section>
+      }
       onSubmit={submit}
       error={error}
       message={message}
@@ -373,13 +386,6 @@ export function Profile() {
       />
       <FieldErrors id="profile-email-errors" errors={fieldError(fieldErrors, 'Email')} />
       {profile.emailConfirmationRequired && <p>Se cambi email, dovrai confermare il nuovo indirizzo prima di accedere nuovamente.</p>}
-      <button
-        type="button"
-        className="btn btn-outline-secondary me-2 mt-4"
-        onClick={() => void logout()}
-      >
-        Esci
-      </button>
     </AccountForm>
   );
   return (

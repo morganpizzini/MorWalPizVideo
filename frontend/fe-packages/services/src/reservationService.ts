@@ -48,6 +48,13 @@ function accountRequestPath(requestId: string): string {
   );
 }
 
+function accountRevokePath(requestId: string): string {
+  return frontendEndpoints.PROFILE_RESERVATION_REVOKE.replace(
+    "{requestId}",
+    encodeURIComponent(requestId),
+  );
+}
+
 export const getPublicReservationEvents = (
   options: { cursor?: string; pageSize?: number } = {},
 ): Promise<ReservationPage<PublicReservationEvent>> =>
@@ -139,6 +146,14 @@ export const updateMyReservationAnswers = (
 ): Promise<ReservationRequestSummary> =>
   request(
     accountApiService.put(accountRequestPath(requestId), body),
+  );
+
+export const revokeMyReservation = (
+  requestId: string,
+  revision: number,
+): Promise<ReservationRequestSummary> =>
+  request(
+    accountApiService.post(accountRevokePath(requestId), { revision }),
   );
 
 export const getAdminReservationEvents = (

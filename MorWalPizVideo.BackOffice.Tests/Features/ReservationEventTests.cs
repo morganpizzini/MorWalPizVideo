@@ -254,9 +254,152 @@ public sealed class ReservationEventTests
 
         var visible = ReservationContractUtils.ToRequest(updated.Event, updated.Request, "Event");
         Assert.Single(visible.Answers);
+        Assert.Null(visible.WithdrawalDeadlineUtc);
+        var limited = ReservationContractUtils.ToRequest(
+            updated.Event with { WithdrawalLimitDays = 2 },
+            updated.Request,
+            "Event");
+        Assert.Equal(
+            updated.Request.SlotStartUtc.AddDays(-2),
+            limited.WithdrawalDeadlineUtc);
         var historical = updated.Request with { Answers = [new OpenAnswer(question.QuestionId, "old text")] };
         Assert.Empty(ReservationContractUtils.ToRequest(updated.Event, historical, "Event").Answers);
         Assert.Single(historical.Answers);
+    }
+
+    [Theory]
+    [InlineData(ReservationRequestStatus.Pending)]
+    [InlineData(ReservationRequestStatus.Accepted)]
+    public async Task Owner_can_revoke_active_request_before_day_limit(
+        ReservationRequestStatus initialStatus)
+    {
+        var clock = new FixedTimeProvider(new DateTime(2035, 4, 1, 0, 0, 0, DateTimeKind.Utc));
+        var (service, eventId, _) = CreateService(clock);
+        var published = await ConfigureAndPublishAsync(
+            service,
+            eventId,
+            capacity: 1,
+            slotCount: 1,
+            withdrawalLimitDays: 2);
+        var created = await service.CreateRequestAsync(
+            "channel-1",
+            eventId,
+            "account-a",
+            CreateCommand(published.Slots[0].Id, "request-key-000001"));
+        var wrongOwner = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.RevokeMyRequestAsync("account-b", created.Request.Id, created.Request.Revision));
+        Assert.Equal(ReservationErrorKind.NotFound, wrongOwner.Kind);
+        var requestRevision = created.Request.Revision;
+        if (initialStatus == ReservationRequestStatus.Accepted)
+        {
+            var accepted = await service.ModerateAsync(
+                "channel-1",
+                eventId,
+                created.Request.Id,
+                created.Event.Revision,
+                ReservationRequestStatus.Accepted);
+            requestRevision = accepted.Requests.Single().Revision;
+        }
+
+        clock.SetUtcNow(published.Slots[0].StartUtc.AddDays(-2).AddTicks(-1));
+        var revoked = await service.RevokeMyRequestAsync(
+            "account-a",
+            created.Request.Id,
+            requestRevision);
+
+        Assert.Equal(ReservationRequestStatus.Revoked, revoked.Request.Status);
+        Assert.Equal(requestRevision + 1, revoked.Request.Revision);
+        Assert.Equal(created.Request.Answers, revoked.Request.Answers);
+        Assert.Equal(created.Request.RetainedUntilUtc, revoked.Request.RetainedUntilUtc);
+        Assert.Equal(1, revoked.Event.LifetimeRequestCount);
+        Assert.Equal(
+            1,
+            ReservationContractUtils.ToSlot(
+                revoked.Event,
+                Assert.Single(revoked.Event.Slots),
+                clock.GetUtcNow().UtcDateTime).Remaining);
+    }
+
+    [Fact]
+    public async Task Owner_cannot_revoke_at_or_after_positive_day_limit()
+    {
+        var clock = new FixedTimeProvider(new DateTime(2035, 4, 1, 0, 0, 0, DateTimeKind.Utc));
+        var (service, eventId, _) = CreateService(clock);
+        var published = await ConfigureAndPublishAsync(
+            service,
+            eventId,
+            capacity: 1,
+            slotCount: 1,
+            withdrawalLimitDays: 2);
+        var created = await service.CreateRequestAsync(
+            "channel-1",
+            eventId,
+            "account-a",
+            CreateCommand(published.Slots[0].Id, "request-key-000001"));
+        clock.SetUtcNow(published.Slots[0].StartUtc.AddDays(-2));
+
+        var exception = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.RevokeMyRequestAsync("account-a", created.Request.Id, created.Request.Revision));
+
+        Assert.Equal("withdrawal_closed", exception.Code);
+        var unchanged = await service.GetHistoryAsync("account-a", null, 20);
+        Assert.Equal(ReservationRequestStatus.Pending, Assert.Single(unchanged.Items).Request.Status);
+    }
+
+    [Fact]
+    public async Task Zero_day_limit_allows_revocation_after_slot_starts_during_retention()
+    {
+        var clock = new FixedTimeProvider(new DateTime(2035, 4, 1, 0, 0, 0, DateTimeKind.Utc));
+        var (service, eventId, _) = CreateService(clock);
+        var published = await ConfigureAndPublishAsync(service, eventId, 1, 1);
+        var created = await service.CreateRequestAsync(
+            "channel-1",
+            eventId,
+            "account-a",
+            CreateCommand(published.Slots[0].Id, "request-key-000001"));
+        clock.SetUtcNow(published.Slots[0].EndUtc.AddHours(1));
+
+        var revoked = await service.RevokeMyRequestAsync(
+            "account-a",
+            created.Request.Id,
+            created.Request.Revision);
+
+        Assert.Equal(ReservationRequestStatus.Revoked, revoked.Request.Status);
+    }
+
+    [Fact]
+    public async Task Configuration_preserves_withdrawal_limit_when_older_client_omits_it()
+    {
+        var (service, eventId, _) = CreateService();
+        var configured = await service.SaveConfigurationAsync(
+            "channel-1",
+            eventId,
+            new SaveReservationConfigurationCommand(
+                0, null, "Europe/Rome", 1, "Reservations", "", [], [], WithdrawalLimitDays: 14));
+
+        var updated = await service.SaveConfigurationAsync(
+            "channel-1",
+            eventId,
+            new SaveReservationConfigurationCommand(
+                configured.Revision, null, "Europe/Rome", 1, "Reservations", "", [], []));
+
+        Assert.Equal(14, updated.WithdrawalLimitDays);
+    }
+
+    [Fact]
+    public async Task Configuration_rejects_negative_withdrawal_limit()
+    {
+        var (service, eventId, _) = CreateService();
+
+        var exception = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.SaveConfigurationAsync(
+                "channel-1",
+                eventId,
+                new SaveReservationConfigurationCommand(
+                    0, null, "Europe/Rome", 1, "Reservations", "", [], [],
+                    WithdrawalLimitDays: -1)));
+
+        Assert.Equal("invalid_withdrawal_limit", exception.Code);
     }
 
     [Fact]
@@ -619,7 +762,8 @@ public sealed class ReservationEventTests
         ReservationEventService service,
         string eventId,
         int capacity,
-        int slotCount)
+        int slotCount,
+        int withdrawalLimitDays = 0)
     {
         var slots = Enumerable.Range(0, slotCount)
             .Select(index => new ReservationSlotCommand(
@@ -639,7 +783,8 @@ public sealed class ReservationEventTests
                 FormTitle: "Reservations",
                 FormDescription: string.Empty,
                 Questions: [],
-                Slots: slots));
+                Slots: slots,
+                WithdrawalLimitDays: withdrawalLimitDays));
         return await service.SetPublishedAsync(
             "channel-1",
             eventId,

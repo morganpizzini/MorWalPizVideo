@@ -43,6 +43,7 @@ export interface ReservationRequestSummary {
   createdAtUtc: string;
   updatedAtUtc: string;
   retainedUntilUtc: string;
+  withdrawalDeadlineUtc?: string | null;
 }
 
 export interface ReservationPage<T> {
@@ -76,6 +77,7 @@ export interface ReservationConfigurationRequest {
   sourceFormId?: string;
   timeZone: string;
   maxActiveRequestsPerAccount: number;
+  withdrawalLimitDays: number;
   formTitle: string;
   formDescription: string;
   questions: AnyQuestion[];
@@ -104,6 +106,7 @@ export interface AdminReservationEvent {
   published: boolean;
   revision: number;
   maxActiveRequestsPerAccount: number;
+  withdrawalLimitDays: number;
   form: ReservationForm;
   slots: AdminReservationSlot[];
   lifetimeRequestCount: number;
