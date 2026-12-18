@@ -202,7 +202,7 @@ export default function Index() {
           ) : (
             data.reservationEvents.length > 0 && (
               <section className="reservation-announcements" aria-labelledby="reservation-heading">
-                <h2 id="reservation-heading" className="editorial-heading">
+                <h2 id="reservation-heading" className="editorial-heading mb-3">
                   Prossimi eventi aperti
                 </h2>
                 <ul>

@@ -1,6 +1,6 @@
 # Accounts and channels
 
-Consolidated 2026-11-09 and updated 2026-12-11. These are **reported delivery
+Consolidated 2026-11-09 and updated 2026-12-17. These are **reported delivery
 records**, not fresh source or deployed verification. See the
 [handoff map](../feature-handoffs/README.md#former-handoff-map),
 [ADR-018](../architecture/adr/ADR-018-public-account-boundary.md),
@@ -89,6 +89,10 @@ and must never restore endpoints ignoring retained restrictions.
   401/403/409/429/5xx, without staff recovery or header leakage.
   Normalize slashless paths so exact login/register do not acquire a second
   cached CSRF token overwriting the fresh header. Logout stays CSRF-protected.
+  Mutations with an explicitly supplied CSRF header are not retried on
+  `csrf_invalid`; transport-managed CSRF retries remain bounded to one attempt.
+  This prevents a redundant login POST but does not repair third-party cookie
+  rejection or establish deployed-origin login success.
   CSRF acquisition and session restore are no-store, including client cache bypass.
   ServerAPI output caching is opt-in; CSRF, session, and profile reads carry
   explicit `NoStore` metadata so a VNet-facing proxy cannot replay one account's

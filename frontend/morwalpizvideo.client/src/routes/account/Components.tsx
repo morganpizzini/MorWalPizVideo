@@ -86,7 +86,6 @@ export function Login() {
   };
 
   return (
-    <>
     <AccountForm
       title="Accedi"
       submitLabel="Accedi"
@@ -133,8 +132,6 @@ export function Login() {
         Non hai un account? <Link to={getAccountRegisterPath(returnUrl)}>Registrati</Link>
       </p>
     </AccountForm>
-    <ReservationHistory />
-    </>
   );
 }
 
@@ -335,7 +332,7 @@ export function Profile() {
     }
   };
 
-  return (
+  const profileForm = (
     <AccountForm
       title={`Profilo di ${profile.username}`}
       submitLabel="Salva"
@@ -384,6 +381,12 @@ export function Profile() {
         Esci
       </button>
     </AccountForm>
+  );
+  return (
+    <>
+      {profileForm}
+      <ReservationHistory />
+    </>
   );
 }
 

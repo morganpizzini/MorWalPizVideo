@@ -1102,25 +1102,30 @@ export function createApiClient({
                 : undefined;
             const csrfInvalid =
               response.status === 403 && payload.code === "csrf_invalid";
-            if (csrfInvalid && !csrfRetry && isUnsafeMethod) {
+            const hasExplicitCsrfToken = new Headers(extraHeaders).has(
+              "X-CSRF-TOKEN",
+            );
+            if (csrfInvalid && isUnsafeMethod) {
               resetCsrfToken();
-              const refreshedCsrfToken = await getCsrfToken(requestBaseUrl);
-              return call(
-                url,
-                method,
-                body,
-                overrideHeaderEnv,
-                query,
-                downloadFile,
-                isFormData,
-                responseOptions,
-                extraHeaders
-                  ? { ...extraHeaders, "X-CSRF-TOKEN": refreshedCsrfToken }
-                  : undefined,
-                skipAccessibleChannelsCoalescing,
-                cache,
-                true,
-              );
+              if (!csrfRetry && !hasExplicitCsrfToken) {
+                const refreshedCsrfToken = await getCsrfToken(requestBaseUrl);
+                return call(
+                  url,
+                  method,
+                  body,
+                  overrideHeaderEnv,
+                  query,
+                  downloadFile,
+                  isFormData,
+                  responseOptions,
+                  extraHeaders
+                    ? { ...extraHeaders, "X-CSRF-TOKEN": refreshedCsrfToken }
+                    : undefined,
+                  skipAccessibleChannelsCoalescing,
+                  cache,
+                  true,
+                );
+              }
             }
             const isAccountAuthenticationRequest =
               /^\/?api\/v1\/(?:accounts(?:\/|$)|account\/(?:csrf|session|sessions)$)/i.test(

@@ -130,4 +130,53 @@ describe("account API unauthorized handling", () => {
     expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get("X-CSRF-TOKEN")).toBe("csrf-1");
     expect(new Headers(fetchMock.mock.calls[3][1]?.headers).get("X-CSRF-TOKEN")).toBe("csrf-2");
   });
+
+  it("does not repeat a mutation when its caller already supplied a CSRF token", async () => {
+    const client = createApiClient({ mode: "account", baseUrl: "https://account.test" });
+    const fetchMock = vi.fn((input: RequestInfo | URL) =>
+      Promise.resolve(
+        String(input).endsWith("/csrf")
+          ? Response.json({ token: "csrf-1" })
+          : Response.json(
+              { code: "csrf_invalid", title: "The CSRF token is invalid." },
+              { status: 403 },
+            ),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await client.post(
+      "/api/v1/account/sessions",
+      { identifier: "account", password: "password" },
+      "",
+      { "X-CSRF-TOKEN": "csrf-1" },
+    );
+
+    expect(response).toMatchObject({ status: 403, errors: ["The CSRF token is invalid."] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/api/v1/account/sessions");
+  });
+
+  it("stops after one automatic CSRF retry when the refreshed token is also rejected", async () => {
+    const client = createApiClient({ mode: "account", baseUrl: "https://account.test" });
+    const fetchMock = vi.fn((input: RequestInfo | URL) =>
+      Promise.resolve(
+        String(input).endsWith("/csrf")
+          ? Response.json({ token: `csrf-${fetchMock.mock.calls.length}` })
+          : Response.json(
+              { code: "csrf_invalid", title: "The CSRF token is invalid." },
+              { status: 403 },
+            ),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await client.post("/api/v1/workshop/components/install", {
+      definitionId: "definition-1",
+    });
+
+    expect(response).toMatchObject({ status: 403, errors: ["The CSRF token is invalid."] });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(2);
+  });
 });

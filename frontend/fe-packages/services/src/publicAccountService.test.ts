@@ -140,6 +140,30 @@ describe("public account transport", () => {
     });
   });
 
+  it("does not repeat login when the API rejects the explicitly supplied CSRF token", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) =>
+      Promise.resolve(
+        String(input).endsWith("/csrf")
+          ? Response.json({ token: "account-csrf" })
+          : Response.json(
+              { code: "csrf_invalid", title: "The CSRF token is invalid." },
+              { status: 403 },
+            ),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      loginPublicAccount({ identifier: "account", password: "password" }),
+    ).rejects.toMatchObject({ status: 403 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/api/v1/account/csrf");
+    expect(String(fetchMock.mock.calls[1][0])).toContain("/api/v1/account/sessions");
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get("X-CSRF-TOKEN"))
+      .toBe("account-csrf");
+  });
+
   it("continues to acquire CSRF for the authenticated logout endpoint", async () => {
     const csrfToken = "logout-account-csrf-token";
     const fetchMock = vi.fn((input: RequestInfo | URL) =>
