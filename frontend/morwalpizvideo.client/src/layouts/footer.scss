@@ -6,7 +6,7 @@
     font-size: var(--magazine-font-footer);
     &__inner { width: min(100%, 1540px); margin: auto; padding: 0 calc(30px + env(safe-area-inset-right)) 0 calc(30px + env(safe-area-inset-left)); }
     h5 { color: var(--appearance-text); font-size: var(--magazine-font-body); font-weight: 700; }
-    .link-light,
+    .link-light { color: var(--appearance-text) !important; }
     &__destinations a { color: var(--appearance-text); }
     a:hover { color: var(--appearance-action) !important; }
     .social-links { border-left: 0; padding-left: 0; margin-bottom: 20px; }

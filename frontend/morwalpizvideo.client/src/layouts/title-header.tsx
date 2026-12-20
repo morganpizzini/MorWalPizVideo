@@ -106,20 +106,6 @@ export default function TitleComponent(props: TitleComponentProps) {
                   <i className="fas fa-home" aria-hidden="true" />
                   Home
                 </Link>
-                <Link
-                  to="/?type=video#latest-content"
-                  className={selectedType === 'video' ? 'is-active' : ''}
-                >
-                  <i className="fas fa-play" aria-hidden="true" />
-                  Video
-                </Link>
-                <Link
-                  to="/?type=collection#latest-content"
-                  className={selectedType === 'collection' ? 'is-active' : ''}
-                >
-                  <i className="fas fa-layer-group" aria-hidden="true" />
-                  Serie
-                </Link>
                 <NavLink to="/blog" className={({ isActive }) => (isActive ? 'is-active' : '')}>
                   <i className="far fa-file-alt" aria-hidden="true" />
                   Articoli
