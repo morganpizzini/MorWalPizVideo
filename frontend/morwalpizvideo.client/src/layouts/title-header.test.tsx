@@ -46,6 +46,16 @@ describe('public header', () => {
     );
   });
 
+  it('sends homepage searches to the discovery filters', () => {
+    const router = createMemoryRouter(
+      [{ path: '*', element: <TitleHeader /> }],
+      { initialEntries: ['/blog'] }
+    );
+    const html = renderToStaticMarkup(<RouterProvider router={router} />);
+
+    expect(html).toContain('action="/#latest-content"');
+  });
+
   it('shows the account display name for an authenticated user', () => {
     accountState.session = {
       authenticated: true,

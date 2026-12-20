@@ -10,6 +10,26 @@ See the [filename map](../feature-handoffs/README.md#former-handoff-map).
 The original homepage brief is historical; the recorded 2026-11-04 refinement
 and later site-wide alignment supersede it.
 
+### Discovery filters — delivered 2026-12-20
+
+- "Ultimi contenuti" always shows the newest four mixed-feed cards and Shorts,
+  regardless of active filters. "Ancora da scoprire" owns the type, category,
+  and tag filters. Categories stay visible; tags are secondary in a collapsed
+  native disclosure with a selected-count label.
+- With no filters, discovery starts after the newest four. With any filter
+  active, the results use the complete feed, so recent matches can also appear
+  in discovery. Empty and fewer-than-five-item feeds have distinct messages.
+- Existing `type`, `q`, and `#latest-content` navigation remains supported.
+  Header search lands on discovery; clearing filters removes only `type` and
+  `q`, preserves unrelated query parameters and the fragment, and does not
+  change loader revalidation.
+- Owners: [homepage](../../frontend/morwalpizvideo.client/src/routes/home/),
+  [header](../../frontend/morwalpizvideo.client/src/layouts/title-header.tsx),
+  and [DESIGN.md](../../frontend/morwalpizvideo.client/DESIGN.md).
+- Evidence: focused homepage, loader, and header tests **20/20 passed**;
+  public client and SSR builds passed. Layout detector returned no findings.
+  Browser screenshots and physical-device behavior were not verified.
+
 - Retain black/yellow magazine identity, actual assets/content, mixed date-sorted
   video/article/series feed, filters, internal article/series links, outbound
   video/Shorts destinations, episode badges, sharing, sponsors/gear/community/

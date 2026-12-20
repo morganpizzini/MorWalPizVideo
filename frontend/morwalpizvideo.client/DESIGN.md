@@ -197,6 +197,12 @@ responsive grid. The homepage's featured region combines a wide content panel
 with Follow and Donation panels. Its latest feed is a four-column desktop grid,
 three columns on tablet, two columns on larger phones, and one column below 480px
 so card titles and metadata remain readable. Article cards follow the same rule.
+The homepage keeps its four newest mixed-feed cards and Shorts independent of
+filter state. Type and category filters live with the "Ancora da scoprire"
+results; categories remain visible as the primary chips, while tags use a
+collapsed disclosure with a selected-count label. Unfiltered discovery starts
+after the newest four items; filtered discovery searches the complete feed, so
+recent matches may also appear there.
 Matches, calendar, sponsors, accessories, forms, gallery, legal pages, and
 utility pages keep layouts suited to their individual tasks.
 

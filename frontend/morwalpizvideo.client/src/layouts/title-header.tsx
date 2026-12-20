@@ -152,7 +152,7 @@ export default function TitleComponent(props: TitleComponentProps) {
                 <summary className="icon-button" aria-label="Cerca nei contenuti" title="Cerca">
                   <i className="fas fa-search" aria-hidden="true" />
                 </summary>
-                <Form method="get" action="/" role="search">
+                <Form method="get" action="/#latest-content" role="search">
                   <label className="visually-hidden" htmlFor="site-search-input">
                     Cerca nei contenuti
                   </label>

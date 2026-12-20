@@ -1,4 +1,4 @@
-import { Link, useLoaderData, useRevalidator, useSearchParams } from 'react-router';
+import { Link, useLoaderData, useLocation, useNavigate, useRevalidator, useSearchParams } from 'react-router';
 import { useEffect, useRef, useState } from 'react';
 import { FacebookShareButton, FacebookIcon, WhatsappShareButton, WhatsappIcon } from 'react-share';
 import type {
@@ -128,7 +128,9 @@ export default function Index() {
   const data = useLoaderData() as IndexData;
   const { revalidate } = useRevalidator();
   const hasSentPageView = useRef(false);
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [categories, setCategories] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const type = contentFilters.some((filter) => filter.value === params.get('type')) ? params.get('type')! : 'all';
@@ -140,6 +142,7 @@ export default function Index() {
   const availableCategories = new Set(filtered.flatMap(itemCategories));
   const availableTags = new Set(filtered.flatMap(itemTags));
   const hasFilters = type !== 'all' || categories.length > 0 || tags.length > 0 || search.length > 0;
+  const discoveryItems = hasFilters ? filtered : feed.slice(4);
   const featured = feed[0];
 
   useEffect(() => {
@@ -150,17 +153,26 @@ export default function Index() {
   }, []);
 
   function changeType(value: ContentFilter) {
-    setParams((current) => {
+    updateSearchParams((current) => {
       if (value === 'all') current.delete('type');
       else current.set('type', value);
-      return current;
-    }, { preventScrollReset: true });
+    });
   }
 
   function clearFilters() {
     setCategories([]);
     setTags([]);
-    setParams({}, { preventScrollReset: true });
+    updateSearchParams((current) => {
+      current.delete('type');
+      current.delete('q');
+    });
+  }
+
+  function updateSearchParams(update: (current: URLSearchParams) => void) {
+    const current = new URLSearchParams(params);
+    update(current);
+    const search = current.toString();
+    navigate({ search: search ? `?${search}` : '', hash: location.hash }, { preventScrollReset: true });
   }
 
   function toggle(value: string, selected: string[], update: (values: string[]) => void) {
@@ -236,26 +248,14 @@ export default function Index() {
             )
           )}
           {data.channelNews[0] && <ChannelNewsBanner item={data.channelNews[0]} />}
-          <section id="latest-content" className="latest-content" aria-labelledby="latest-heading">
+          <section className="latest-content" aria-labelledby="latest-heading">
             <div className="section-toolbar">
               <h2 id="latest-heading" className="editorial-heading">Ultimi contenuti</h2>
-              <div className="type-filters" role="group" aria-label="Filtra per tipo di contenuto">
-                {contentFilters.map((filter) => <button key={filter.value} type="button" className="filter-option" aria-pressed={type === filter.value} onClick={() => changeType(filter.value)}>{filter.label}</button>)}
-              </div>
               <a className="editorial-text-link" href="https://www.youtube.com/@morwalpiz/videos" target="_blank" rel="noopener noreferrer">Tutti i video <i className="fas fa-arrow-right" aria-hidden="true" /></a>
             </div>
-            {(allCategories.length > 0 || allTags.length > 0 || search) && (
-              <div className="content-filters">
-                {search && <p className="search-result-label">Risultati per: <strong>{search}</strong></p>}
-                {allCategories.length > 0 && <div className="filter-scroll" role="group" aria-label="Filtra per categoria">{allCategories.map((category) => <button key={category} type="button" className="filter-option" aria-pressed={categories.includes(category)} disabled={!categories.includes(category) && !availableCategories.has(category)} onClick={() => toggle(category, categories, setCategories)}>{category}</button>)}</div>}
-                {allTags.length > 0 && <div className="filter-scroll" role="group" aria-label="Filtra per tag">{allTags.map((tag) => <button key={tag} type="button" className="filter-option filter-option--tag" aria-pressed={tags.includes(tag)} disabled={!tags.includes(tag) && !availableTags.has(tag)} onClick={() => toggle(tag, tags, setTags)}>#{tag}</button>)}</div>}
-              </div>
-            )}
-            {hasFilters && <div className="filter-summary" role="status"><span>{filtered.length} contenuti</span><button type="button" onClick={clearFilters}>Rimuovi filtri <i className="fas fa-times" aria-hidden="true" /></button></div>}
-            {!filtered.length && <div className="home-empty" role="status"><h3>{hasFilters ? 'Nessun contenuto trovato.' : 'Nessun contenuto pubblicato.'}</h3>{hasFilters && <button className="editorial-button editorial-button--outline" onClick={clearFilters}>Rimuovi filtri</button>}</div>}
             <div className="editorial-grid">
-              {filtered.slice(0, 4).map((item) => <ContentCard key={item.type === 'article' ? `article-${item.article.slug}` : `match-${item.match.url || item.match.contentId}`} item={item} />)}
-              {!hasFilters && filtered.length > 0 && <ShortsCard />}
+              {feed.slice(0, 4).map((item) => <ContentCard key={item.type === 'article' ? `article-${item.article.slug}` : `match-${item.match.url || item.match.contentId}`} item={item} />)}
+              {feed.length > 0 && <ShortsCard />}
             </div>
           </section>
           <div className="sponsors-and-gear px-1">
@@ -272,7 +272,36 @@ export default function Index() {
               <WorkshopBanner />
             </div>
           </div>
-          {filtered.length > 4 && <section className="more-content" aria-label="Altri contenuti"><h2 className="editorial-heading">Ancora da scoprire</h2><div className="editorial-grid">{filtered.slice(4).map((item) => <ContentCard key={item.type === 'article' ? `article-${item.article.slug}` : `match-${item.match.url || item.match.contentId}`} item={item} />)}</div></section>}
+          <section id="latest-content" className="more-content" aria-labelledby="discovery-heading">
+            <div className="section-toolbar">
+              <h2 id="discovery-heading" className="editorial-heading">Ancora da scoprire</h2>
+              <div className="type-filters" role="group" aria-label="Filtra per tipo di contenuto">
+                {contentFilters.map((filter) => <button key={filter.value} type="button" className="filter-option" aria-pressed={type === filter.value} onClick={() => changeType(filter.value)}>{filter.label}</button>)}
+              </div>
+            </div>
+            {search && <p className="search-result-label">Risultati per: <strong>{search}</strong></p>}
+            <div className="content-filters">
+              {allCategories.length > 0 && (
+                <div className="discovery-filter-group">
+                  <span className="filter-group-label">Categorie</span>
+                  <div className="filter-scroll" role="group" aria-label="Filtra per categoria">
+                    {allCategories.map((category) => <button key={category} type="button" className="filter-option" aria-pressed={categories.includes(category)} disabled={!categories.includes(category) && !availableCategories.has(category)} onClick={() => toggle(category, categories, setCategories)}>{category}</button>)}
+                  </div>
+                </div>
+              )}
+              {allTags.length > 0 && (
+                <details className="tag-filter">
+                  <summary>Filtra per tag{tags.length > 0 && <span className="tag-filter__count">{tags.length} selezionati</span>}</summary>
+                  <div className="filter-scroll tag-filter__options" role="group" aria-label="Filtra per tag">
+                    {allTags.map((tag) => <button key={tag} type="button" className="filter-option filter-option--tag" aria-pressed={tags.includes(tag)} disabled={!tags.includes(tag) && !availableTags.has(tag)} onClick={() => toggle(tag, tags, setTags)}>#{tag}</button>)}
+                  </div>
+                </details>
+              )}
+            </div>
+            {hasFilters && <div className="filter-summary" role="status"><span>{filtered.length} contenuti</span><button type="button" onClick={clearFilters}>Rimuovi filtri <i className="fas fa-times" aria-hidden="true" /></button></div>}
+            {!discoveryItems.length && <div className="home-empty" role="status"><h3>{hasFilters ? 'Nessun contenuto trovato.' : feed.length ? 'Non ci sono altri contenuti da scoprire.' : 'Nessun contenuto pubblicato.'}</h3>{hasFilters && <button type="button" className="editorial-button editorial-button--outline" onClick={clearFilters}>Rimuovi filtri</button>}</div>}
+            {discoveryItems.length > 0 && <div className="editorial-grid">{discoveryItems.map((item) => <ContentCard key={item.type === 'article' ? `article-${item.article.slug}` : `match-${item.match.url || item.match.contentId}`} item={item} />)}</div>}
+          </section>
         </>
       )}
     </main>
