@@ -13,13 +13,14 @@ export interface AllocatableLot {
 }
 
 export function matchesRecipeBulletWeight(
-  productName: string,
+  productWeight: number | null | undefined,
   recipeWeight: number | null | undefined,
 ): boolean {
-  if (recipeWeight === null || recipeWeight === undefined) return true;
-  const name = productName.trim();
-  if (!/^\d+(?:[.,]\d+)?$/.test(name)) return false;
-  return Number(name.replace(",", ".")) === recipeWeight;
+  return recipeWeight !== null
+    && recipeWeight !== undefined
+    && productWeight !== null
+    && productWeight !== undefined
+    && productWeight === recipeWeight;
 }
 
 function priorAllocations(

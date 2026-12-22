@@ -36,6 +36,7 @@ export {
   publicPut,
   publicDelete,
 } from "./apiTransport";
+export { ApiResponseError as AccountApiResponseError } from "./apiTransport";
 export type {
   ChannelBootstrapHandle,
   ChannelBootstrapState,

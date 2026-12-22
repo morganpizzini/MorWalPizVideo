@@ -289,6 +289,7 @@ export const getWorkshopInventory = async (): Promise<WorkshopInventory> => {
     supportsPackageQuantities: inventory.supportsPackageQuantities === true,
     supportsProductManagement: inventory.supportsProductManagement === true,
     supportsUntrackedProductionSupplies: inventory.supportsUntrackedProductionSupplies === true,
+    supportsProductWeight: inventory.supportsProductWeight === true,
   };
 };
 

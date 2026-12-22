@@ -1398,7 +1398,13 @@ public sealed partial class WorkshopService(
                 if (remaining == 0) break;
             }
             if (remaining > 0)
-                throw new WorkshopValidationException($"Insufficient ammunition for recipe '{request.RecipeId}'.");
+            {
+                var recipe = await repository.GetAsync<AmmoRecipe>(
+                    DbCollections.WorkshopRecipes, accountId, request.RecipeId, ct);
+                if (recipe is null || string.IsNullOrWhiteSpace(recipe.Name))
+                    throw new WorkshopValidationException("Insufficient ammunition for the selected recipe.");
+                throw new WorkshopValidationException($"Insufficient ammunition for recipe '{recipe.Name}'.");
+            }
         }
         return resolved;
     }

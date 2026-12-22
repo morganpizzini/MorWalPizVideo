@@ -4,8 +4,8 @@ import type {
   WorkshopInventory,
   WorkshopPhysicalComponent,
 } from "@morwalpizvideo/models";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useLoaderData, useFetcher } from "react-router";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLoaderData, useFetcher, useFetchers } from "react-router";
 import { useI18n } from "../../i18n";
 import { formatDate, formatNumber, localDateInputValue } from "../../i18n-formatters";
 import { DeferredRoute } from "../shared";
@@ -161,6 +161,7 @@ function InventoryContent({
   const [mutationStates, setMutationStates] = useState<Record<string, MutationState>>({});
   const [dialog, setDialog] = useState<InventoryDialog | null>(null);
   const [selectedProductId, setSelectedProductId] = useState("");
+  const [newProductType, setNewProductType] = useState<WorkshopInventory["products"][number]["type"]>("Primer");
   const reportState = useCallback((id: string, state: MutationState) => {
     setMutationStates((current) => current[id] === state
       ? current
@@ -224,7 +225,12 @@ function InventoryContent({
             >
               <label>
                 {t("Type")}
-                <select name="type" required defaultValue="Primer">
+                <select
+                  name="type"
+                  required
+                  value={newProductType}
+                  onChange={(event) => setNewProductType(event.target.value as WorkshopInventory["products"][number]["type"])}
+                >
                   <option value="Primer">{t("Primer")}</option>
                   <option value="Bullet">{t("Bullet")}</option>
                   <option value="Powder">{t("Powder")}</option>
@@ -234,6 +240,13 @@ function InventoryContent({
               </label>
               <label>{t("Brand")}<input name="brand" maxLength={120} /></label>
               <label>{t("Product name or number")}<input name="name" required maxLength={160} /></label>
+              {inventory.supportsProductWeight && newProductType === "Bullet" && (
+                <label>
+                  {t("Bullet weight")}
+                  <small>{t("Use the same unit as the recipe.")}</small>
+                  <input name="bulletWeight" type="number" min="0.000001" step="any" required />
+                </label>
+              )}
             </InventoryMutationForm>
           </div>
           <div>
@@ -285,10 +298,13 @@ function InventoryContent({
         {inventory.products.length ? (
           <div className="table-wrap mt-3">
             <table>
-              <thead><tr><th>{t("Type")}</th><th>{t("Brand")}</th><th>{t("Product")}</th><th>{t("Status")}</th><th>{t("Actions")}</th></tr></thead>
+              <thead><tr><th>{t("Type")}</th><th>{t("Brand")}</th><th>{t("Product")}</th><th>{t("Bullet weight")}</th><th>{t("Status")}</th><th>{t("Actions")}</th></tr></thead>
               <tbody>{inventory.products.map((product) => (
                 <tr key={product.id}>
                   <td>{t(product.type)}</td><td>{product.brand || "—"}</td><td>{product.name}</td>
+                  <td>{product.type === "Bullet"
+                    ? product.bulletWeight ?? t("Unknown")
+                    : "—"}</td>
                   <td>{t(product.archived ? "Archived" : "Active")}</td>
                   <td>
                     <div className="inventory-product-actions">
@@ -351,6 +367,20 @@ function InventoryContent({
               <p>{t("Type")}: {t(dialog.product.type)}</p>
               <label>{t("Brand")}<input name="brand" maxLength={120} defaultValue={dialog.product.brand ?? ""} /></label>
               <label>{t("Product name or number")}<input name="name" required maxLength={160} defaultValue={dialog.product.name} /></label>
+              {inventory.supportsProductWeight && dialog.product.type === "Bullet" && (
+                <label>
+                  {t("Bullet weight")}
+                  <small>{t("Use the same unit as the recipe.")}</small>
+                  <input
+                    name="bulletWeight"
+                    type="number"
+                    min="0.000001"
+                    step="any"
+                    required
+                    defaultValue={dialog.product.bulletWeight ?? ""}
+                  />
+                </label>
+              )}
             </InventoryMutationForm>
           </Dialog>
         )}
@@ -588,8 +618,32 @@ function InventoryContent({
 export default function Inventory() {
   const { t } = useI18n();
   const data = useLoaderData() as InventoryLoaderData;
+  const fetchers = useFetchers();
+  const pendingScrollRestore = useRef<{ idempotencyKey: string; scrollY: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const pending = pendingScrollRestore.current;
+    if (!pending) return;
+    const matchingFetcher = fetchers.find((fetcher) => {
+      const result = fetcher.data as InventoryActionResult | undefined;
+      return result?.idempotencyKey === pending.idempotencyKey;
+    });
+    if (!matchingFetcher || matchingFetcher.state !== "idle") return;
+
+    pendingScrollRestore.current = null;
+    window.requestAnimationFrame(() => window.scrollTo(0, pending.scrollY));
+  }, [fetchers]);
+
   return (
-    <div>
+    <div
+      onSubmitCapture={(event) => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement)) return;
+        const idempotencyKey = new FormData(form).get("idempotencyKey");
+        if (typeof idempotencyKey !== "string" || !idempotencyKey) return;
+        pendingScrollRestore.current = { idempotencyKey, scrollY: window.scrollY };
+      }}
+    >
       <PageTitle title={t("Inventory and finance")} subtitle={t("Online purchase records, stock lots and component costs.")} />
       {!data.online && (
         <section className="panel" role="status">

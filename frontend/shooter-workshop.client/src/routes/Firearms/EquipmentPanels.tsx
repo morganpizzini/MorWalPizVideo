@@ -11,6 +11,17 @@ import type { EquipmentLoaderData } from "./loader";
 type ActionFetcher = ReturnType<typeof useFetcher<typeof action>>;
 const UNINSTALLED = "__uninstalled";
 
+export function sortActiveComponentDefinitions(
+  definitions: WorkshopComponentDefinition[],
+  culture: string,
+): WorkshopComponentDefinition[] {
+  return definitions
+    .filter((definition) => !definition.archived)
+    .sort((left, right) =>
+      left.name.localeCompare(right.name, culture) || left.id.localeCompare(right.id),
+    );
+}
+
 export function EquipmentPanels({ definitions, inventory, firearms, installations, firearmId, onFirearmChange }: EquipmentLoaderData & {
   firearmId: string;
   onFirearmChange: (value: string) => void;
@@ -127,7 +138,7 @@ export function Inventory({ inventory, definitions, firearms, installations, fir
 }
 
 function ComponentForm({ fetcher, definitions, inventory, firearms, installations, item, installation, initialFirearmId = "", offline }: { fetcher: ActionFetcher; definitions: WorkshopComponentDefinition[]; inventory: WorkshopPhysicalComponent[]; firearms: EquipmentLoaderData["firearms"]; installations: EquipmentLoaderData["installations"]; item?: WorkshopPhysicalComponent; installation?: EquipmentLoaderData["installations"][number]; initialFirearmId?: string; offline: boolean }) {
-  const { t } = useI18n();
+  const { culture, t } = useI18n();
   const [trackingMode, setTrackingMode] = useState<WorkshopTrackingMode>(item?.trackingMode ?? "Counter");
   const [firearmId, setFirearmId] = useState(installation?.firearmId ?? initialFirearmId);
   const [replacementInstallationId, setReplacementInstallationId] = useState("");
@@ -176,7 +187,7 @@ function ComponentForm({ fetcher, definitions, inventory, firearms, installation
           />
         </label>
       )}
-      <label>{t("Definition")}<select name="definitionId" defaultValue={item?.definitionId ?? ""} required><option value="">{t("Select definition")}</option>{definitions.filter((definition) => !definition.archived).map((definition) => <option key={definition.id} value={definition.id}>{definition.name}</option>)}</select></label>
+      <label>{t("Definition")}<select name="definitionId" defaultValue={item?.definitionId ?? ""} required><option value="">{t("Select definition")}</option>{sortActiveComponentDefinitions(definitions, culture).map((definition) => <option key={definition.id} value={definition.id}>{definition.name}</option>)}</select></label>
       <div className="form-grid">
         <label>{t("Manufacturer")}<input name="manufacturer" defaultValue={item?.manufacturer ?? ""} /></label>
         <label>{t("Model")}<input name="model" defaultValue={item?.model ?? ""} /></label>

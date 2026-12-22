@@ -1,17 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  AccountApiResponseError,
   correctWorkshopComponentPurchase,
   createWorkshopInventoryProduct,
   recordWorkshopInventoryPurchase,
+  updateWorkshopInventoryProduct,
 } from "@morwalpizvideo/services";
 import { action } from "./action";
 
 vi.mock("@morwalpizvideo/services", () => ({
-  ApiResponseError: class ApiResponseError extends Error {
+  AccountApiResponseError: class AccountApiResponseError extends Error {
     status?: number;
-    constructor(status?: number) {
-      super("API rejected the request.");
-      this.status = status;
+    constructor(response: { status?: number; message?: string }) {
+      super(response.message ?? "API rejected the request.");
+      this.status = response.status;
     }
   },
   adjustWorkshopInventoryLot: vi.fn(),
@@ -59,6 +61,75 @@ describe("Inventory action", () => {
       name: "Practice bullet",
       idempotencyKey: "inventory-key",
     });
+  });
+
+  it("requires explicit weights in new bullet forms and preserves omitted legacy updates", async () => {
+    const createResult = await action({
+      request: request({
+        intent: "create-product",
+        idempotencyKey: "bullet-create",
+        type: "Bullet",
+        name: "180gr",
+        bulletWeight: "180",
+      }),
+    } as never);
+    expect(createResult).toMatchObject({ ok: true });
+    expect(createWorkshopInventoryProduct).toHaveBeenCalledWith({
+      type: "Bullet",
+      brand: null,
+      name: "180gr",
+      bulletWeight: 180,
+      idempotencyKey: "bullet-create",
+    });
+
+    const missingWeightResult = await action({
+      request: request({
+        intent: "create-product",
+        idempotencyKey: "bullet-missing-weight",
+        type: "Bullet",
+        name: "Unweighed bullet",
+        bulletWeight: "",
+      }),
+    } as never);
+    expect(missingWeightResult).toMatchObject({
+      ok: false,
+      uncertain: false,
+      error: "Enter a valid bullet weight greater than zero.",
+    });
+
+    await action({
+      request: request({
+        intent: "update-product",
+        idempotencyKey: "legacy-update",
+        productId: "bullet-1",
+        expectedRevision: "2",
+        name: "180 grain",
+        brand: "",
+      }),
+    } as never);
+    expect(updateWorkshopInventoryProduct).toHaveBeenLastCalledWith("bullet-1", {
+      name: "180 grain",
+      brand: null,
+      expectedRevision: 2,
+      idempotencyKey: "legacy-update",
+    });
+
+    const blankUpdateResult = await action({
+      request: request({
+        intent: "update-product",
+        idempotencyKey: "clear-weight",
+        productId: "bullet-1",
+        expectedRevision: "3",
+        name: "180 grain",
+        bulletWeight: "",
+      }),
+    } as never);
+    expect(blankUpdateResult).toMatchObject({
+      ok: false,
+      uncertain: false,
+      error: "Enter a valid bullet weight greater than zero.",
+    });
+    expect(updateWorkshopInventoryProduct).toHaveBeenCalledTimes(1);
   });
 
   it("does not submit inventory changes while offline", async () => {
@@ -148,6 +219,28 @@ describe("Inventory action", () => {
       idempotencyKey: "purchase-key",
       error: "Connection lost.",
       uncertain: true,
+    });
+  });
+
+  it("treats known HTTP 400 responses as determinate while preserving the detail", async () => {
+    vi.mocked(recordWorkshopInventoryPurchase).mockRejectedValue(
+      new AccountApiResponseError({ status: 400, message: "Add a bullet weight first." }),
+    );
+
+    await expect(action({
+      request: request({
+        intent: "record-purchase",
+        idempotencyKey: "bad-purchase",
+        productId: "product-1",
+        purchaseDate: "2026-11-25",
+        quantity: "10",
+        totalPrice: "12.50",
+        currency: "EUR",
+      }),
+    } as never)).resolves.toMatchObject({
+      ok: false,
+      uncertain: false,
+      error: "Add a bullet weight first.",
     });
   });
 });

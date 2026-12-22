@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using MorWalPizVideo.Models.Models.Workshop;
 
 namespace MorWalPiz.Contracts.Contracts.Workshop;
@@ -235,6 +236,7 @@ public sealed class CreateWorkshopSupplyProductRequest
     [Required, StringLength(40)] public string Type { get; init; } = string.Empty;
     [StringLength(120)] public string? Brand { get; init; }
     [Required, StringLength(160)] public string Name { get; init; } = string.Empty;
+    [Range(typeof(decimal), "0.000001", "999999999")] public decimal? BulletWeight { get; init; }
     [Required, StringLength(80)] public string IdempotencyKey { get; init; } = string.Empty;
 }
 
@@ -252,8 +254,21 @@ public sealed class RecordWorkshopSupplyPurchaseRequest
 
 public sealed class UpdateWorkshopSupplyProductRequest
 {
+    private decimal? bulletWeight;
+
     [StringLength(120)] public string? Brand { get; init; }
     [Required, StringLength(160)] public string Name { get; init; } = string.Empty;
+    [Range(typeof(decimal), "0.000001", "999999999")]
+    public decimal? BulletWeight
+    {
+        get => bulletWeight;
+        init
+        {
+            bulletWeight = value;
+            BulletWeightSpecified = true;
+        }
+    }
+    [JsonIgnore] public bool BulletWeightSpecified { get; private set; }
     [Range(0, long.MaxValue)] public long ExpectedRevision { get; init; }
     [Required, StringLength(80)] public string IdempotencyKey { get; init; } = string.Empty;
 }
@@ -306,7 +321,8 @@ public sealed class CorrectWorkshopComponentPurchaseRequest
 }
 
 public sealed record WorkshopInventoryProductContract(
-    string Id, string Type, string? Brand, string Name, bool Archived, long Revision = 0);
+    string Id, string Type, string? Brand, string Name, bool Archived, long Revision = 0,
+    decimal? BulletWeight = null);
 
 public sealed record WorkshopInventoryLotContract(
     string Id, string ProductId, DateTime PurchaseDate, long PurchasedQuantity,
@@ -328,7 +344,8 @@ public sealed record WorkshopInventoryContract(
     IReadOnlyList<string> MissingComponentPrices,
     bool SupportsPackageQuantities = false,
     bool SupportsProductManagement = false,
-    bool SupportsUntrackedProductionSupplies = false);
+    bool SupportsUntrackedProductionSupplies = false,
+    bool SupportsProductWeight = false);
 
 public sealed record WorkshopOperationMutationContract(
     string Id, WorkshopOperationType OperationType, DateTime EffectiveAt, DateTime RecordedAt,

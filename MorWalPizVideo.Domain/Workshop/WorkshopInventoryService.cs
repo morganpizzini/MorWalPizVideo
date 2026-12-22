@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using MorWalPizVideo.Models.Constraints;
 using MorWalPizVideo.Models.Models.Workshop;
@@ -146,15 +145,19 @@ public sealed partial class WorkshopService
     }
 
     public async Task<WorkshopSupplyProduct> CreateSupplyProductAsync(
-        string accountId, string type, string? brand, string name, string idempotencyKey, CancellationToken ct = default)
+        string accountId, string type, string? brand, string name, string idempotencyKey,
+        CancellationToken ct = default, decimal? bulletWeight = null)
     {
         if (!Enum.TryParse<WorkshopSupplyType>(type, true, out var productType) ||
             !Enum.IsDefined(productType))
             throw new WorkshopValidationException("Supply type is not supported.");
+        ValidateBulletWeight(productType, bulletWeight);
         RequireText(name, "Product name", 160);
         RequireText(idempotencyKey, "Idempotency key", 80);
         idempotencyKey = idempotencyKey.Trim();
-        var command = new { Type = productType, Brand = Trim(brand), Name = name.Trim(), IdempotencyKey = idempotencyKey.Trim() };
+        var command = bulletWeight.HasValue
+            ? (object)new { Type = productType, Brand = Trim(brand), Name = name.Trim(), IdempotencyKey = idempotencyKey, BulletWeight = bulletWeight }
+            : new { Type = productType, Brand = Trim(brand), Name = name.Trim(), IdempotencyKey = idempotencyKey };
         var id = StableId(accountId, idempotencyKey, "supply-product");
         var sources = new[] { id };
         var payload = JsonSerializer.Serialize(command);
@@ -170,7 +173,7 @@ public sealed partial class WorkshopService
             product = new WorkshopSupplyProduct
             {
                 Id = id, AccountId = accountId, Type = productType, Brand = Trim(brand),
-                Name = name.Trim(), CreationDateTime = Now()
+                Name = name.Trim(), BulletWeight = bulletWeight, CreationDateTime = Now()
             };
             await repository.AddAsync(DbCollections.WorkshopSupplyProducts, product, ct);
         }
@@ -181,7 +184,8 @@ public sealed partial class WorkshopService
 
     public async Task<WorkshopSupplyProduct> UpdateSupplyProductAsync(
         string accountId, string productId, string? brand, string name, long expectedRevision,
-        string idempotencyKey, CancellationToken ct = default)
+        string idempotencyKey, CancellationToken ct = default,
+        decimal? bulletWeight = null, bool bulletWeightSpecified = false)
     {
         RequireText(name, "Product name", 160);
         RequireText(idempotencyKey, "Idempotency key", 80);
@@ -191,7 +195,15 @@ public sealed partial class WorkshopService
             ?? throw new WorkshopValidationException("Supply product was not found.");
         var normalizedBrand = Trim(brand);
         var normalizedName = name.Trim();
-        var payload = JsonSerializer.Serialize(new
+        if (bulletWeightSpecified)
+            ValidateBulletWeight(product.Type, bulletWeight);
+        var payload = JsonSerializer.Serialize(bulletWeightSpecified
+            ? (object)new
+            {
+                productId, brand = normalizedBrand, name = normalizedName, expectedRevision,
+                bulletWeight
+            }
+            : new
         {
             productId, brand = normalizedBrand, name = normalizedName, expectedRevision
         });
@@ -214,6 +226,7 @@ public sealed partial class WorkshopService
                 ?? throw new WorkshopConflictException("Supply product could not be recovered.");
             if (product.Revision > expectedRevision)
                 return product.Brand == normalizedBrand && product.Name == normalizedName
+                    && (!bulletWeightSpecified || product.BulletWeight == bulletWeight)
                     ? product
                     : throw new WorkshopConflictException("Supply product was changed again after this update.");
         }
@@ -224,6 +237,7 @@ public sealed partial class WorkshopService
         {
             Brand = normalizedBrand,
             Name = normalizedName,
+            BulletWeight = bulletWeightSpecified ? bulletWeight : product.BulletWeight,
             Revision = product.Revision + 1
         };
         if (existing is null)
@@ -706,8 +720,8 @@ public sealed partial class WorkshopService
         var bulletProduct = bulletUntracked
             ? null
             : await RequireProductTypeAsync(accountId, command.BulletProductId, WorkshopSupplyType.Bullet, ct);
-        if (bulletProduct is not null && !MatchesBulletWeight(bulletProduct.Name, snapshot.BulletWeight))
-            throw new WorkshopValidationException("Select a bullet product whose name matches the recipe bullet weight.");
+        if (bulletProduct is not null)
+            ValidateProductionBulletWeight(bulletProduct, snapshot.BulletWeight);
         var primers = primerUntracked
             ? []
             : await ResolveProductionLotsAsync(accountId, recipe.PrimerProductId!, command.Quantity,
@@ -831,10 +845,8 @@ public sealed partial class WorkshopService
             : await RequireProductTypeAsync(
                 accountId, command.BulletProductId, WorkshopSupplyType.Bullet, ct,
                 requireActive: command.BulletProductId != session.BulletProductId);
-        if (bulletProduct is not null
-            && command.BulletProductId != session.BulletProductId
-            && !MatchesBulletWeight(bulletProduct.Name, snapshot.BulletWeight))
-            throw new WorkshopValidationException("Select a bullet product whose name matches the recipe bullet weight.");
+        if (bulletProduct is not null && command.BulletProductId != session.BulletProductId)
+            ValidateProductionBulletWeight(bulletProduct, snapshot.BulletWeight);
         if (command.ProductionDate == default) throw new WorkshopValidationException("Production date is required.");
         var priorSelections = session.PrimerLotAllocations.Concat(session.BulletLotAllocations).ToArray();
         var primers = primerUntracked
@@ -991,25 +1003,22 @@ public sealed partial class WorkshopService
         }
     }
 
-    private static bool MatchesBulletWeight(string name, decimal? recipeWeight)
+    private static void ValidateBulletWeight(WorkshopSupplyType type, decimal? bulletWeight)
     {
-        if (!recipeWeight.HasValue) return true;
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        var value = name.Trim();
-        if (value.Length == 0 || value[0] is '.' or ',' || value[^1] is '.' or ',')
-            return false;
+        if (bulletWeight.HasValue && type != WorkshopSupplyType.Bullet)
+            throw new WorkshopValidationException("Only bullet products can have a bullet weight.");
+        if (bulletWeight is <= 0)
+            throw new WorkshopValidationException("Bullet weight must be greater than zero.");
+    }
 
-        var separatorCount = 0;
-        foreach (var character in value)
-        {
-            if (character is >= '0' and <= '9') continue;
-            if (character is '.' or ',' && ++separatorCount == 1) continue;
-            return false;
-        }
-
-        return decimal.TryParse(
-                value.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var weight)
-            && weight == recipeWeight.Value;
+    private static void ValidateProductionBulletWeight(WorkshopSupplyProduct product, decimal? recipeWeight)
+    {
+        if (!recipeWeight.HasValue)
+            throw new WorkshopValidationException("Add a bullet weight to the recipe before recording tracked production.");
+        if (!product.BulletWeight.HasValue)
+            throw new WorkshopValidationException("Add a bullet weight to the selected product before recording tracked production.");
+        if (product.BulletWeight.Value != recipeWeight.Value)
+            throw new WorkshopValidationException("Select a bullet product whose recorded weight matches the recipe bullet weight.");
     }
 
     private async Task<IReadOnlyList<WorkshopLotAllocation>> ResolveProductionLotsAsync(

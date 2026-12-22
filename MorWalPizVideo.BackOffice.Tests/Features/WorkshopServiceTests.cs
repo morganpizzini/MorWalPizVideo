@@ -13,6 +13,32 @@ namespace MorWalPizVideo.BackOffice.Tests.Features;
 public sealed class WorkshopServiceTests
 {
     [Fact]
+    public void Legacy_supply_products_and_omitted_updates_keep_weight_unknown_or_preserve_it()
+    {
+        var productDocument = new BsonDocument
+        {
+            ["_id"] = "legacy-bullet",
+            ["accountId"] = "account-1",
+            ["type"] = (int)WorkshopSupplyType.Bullet,
+            ["name"] = "180gr"
+        };
+        var legacyProduct = BsonSerializer.Deserialize<WorkshopSupplyProduct>(productDocument);
+
+        Assert.Null(legacyProduct.BulletWeight);
+
+        var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var omitted = JsonSerializer.Deserialize<UpdateWorkshopSupplyProductRequest>(
+            """{"name":"180 grain","expectedRevision":2,"idempotencyKey":"legacy"}""", jsonOptions);
+        var explicitlyCleared = JsonSerializer.Deserialize<UpdateWorkshopSupplyProductRequest>(
+            """{"name":"180 grain","bulletWeight":null,"expectedRevision":2,"idempotencyKey":"clear"}""",
+            jsonOptions);
+
+        Assert.False(omitted!.BulletWeightSpecified);
+        Assert.True(explicitlyCleared!.BulletWeightSpecified);
+        Assert.Null(explicitlyCleared.BulletWeight);
+    }
+
+    [Fact]
     public void Stored_drawing_fields_are_tolerated_and_preserved_without_exposing_drawing_contracts()
     {
         var id = ObjectId.GenerateNewId().ToString();
@@ -667,7 +693,8 @@ public sealed class WorkshopServiceTests
     {
         var (service, scenario, firearm) = CreateService();
         var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer A", "primer-product");
-        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", "Brand", "Bullet A", "bullet-product");
+        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", "Brand", "Bullet A", "bullet-product",
+            bulletWeight: 124m);
         var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder A", "powder-product");
         var primerPurchase = await service.RecordSupplyPurchaseAsync("account-1", primer.Id,
             DateTime.UtcNow.AddDays(-4), 300, 30m, "USD", "primer-buy");
@@ -678,7 +705,7 @@ public sealed class WorkshopServiceTests
         await service.RecordSupplyPurchaseAsync("account-1", powder.Id,
             DateTime.UtcNow.AddDays(-1), 1, 10m, "USD", "powder-buy");
         var recipe = await service.CreateRecipeAsync("account-1",
-            new("Practice", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id));
+            new("Practice", "9mm", null, 124m, null, null, null, null, null, primer.Id, powder.Id));
 
         var created = await service.RecordProductionWithSuppliesAsync("account-1",
             new(recipe.Id, DateTime.UtcNow.AddHours(-2), 50, null, "production-create", recipe.Version,
@@ -740,14 +767,15 @@ public sealed class WorkshopServiceTests
     {
         var (service, scenario, _) = CreateService();
         var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "untracked-primer");
-        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "124", "untracked-bullet");
+        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "124gr", "untracked-bullet",
+            bulletWeight: 124m);
         var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "untracked-powder");
         var primerPurchase = await service.RecordSupplyPurchaseAsync("account-1", primer.Id,
             DateTime.UtcNow.AddDays(-2), 100, 10m, "USD", "untracked-primer-purchase");
         var bulletPurchase = await service.RecordSupplyPurchaseAsync("account-1", bullet.Id,
             DateTime.UtcNow.AddDays(-1), 100, 20m, "USD", "untracked-bullet-purchase");
         var recipe = await service.CreateRecipeAsync("account-1",
-            new("Practice", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id));
+            new("Practice", "9mm", null, 124m, null, null, null, null, null, primer.Id, powder.Id));
         var originalCommand = new WorkshopProductionCommand(
             recipe.Id, DateTime.UtcNow, 20, null, "untracked-production-create", recipe.Version, bullet.Id,
             [new(primerPurchase.Lots.Single().Id, 20)],
@@ -821,7 +849,7 @@ public sealed class WorkshopServiceTests
         var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "new-untracked-primer");
         var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "new-untracked-powder");
         var recipe = await service.CreateRecipeAsync("account-1",
-            new("Practice", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id));
+            new("Practice", "9mm", null, 124m, null, null, null, null, null, primer.Id, powder.Id));
 
         var result = await service.RecordProductionWithSuppliesAsync("account-1",
             new(recipe.Id, DateTime.UtcNow, 25, null, "new-untracked-production", recipe.Version, "", [], [])
@@ -843,14 +871,15 @@ public sealed class WorkshopServiceTests
     {
         var (service, scenario, _) = CreateService();
         var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "independent-primer");
-        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "Bullet", "independent-bullet");
+        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "180gr", "independent-bullet",
+            bulletWeight: 124m);
         var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "independent-powder");
         var primerPurchase = await service.RecordSupplyPurchaseAsync("account-1", primer.Id,
             DateTime.UtcNow.AddDays(-2), 100, 10m, "USD", "independent-primer-purchase");
         var bulletPurchase = await service.RecordSupplyPurchaseAsync("account-1", bullet.Id,
             DateTime.UtcNow.AddDays(-1), 100, 20m, "USD", "independent-bullet-purchase");
         var recipe = await service.CreateRecipeAsync("account-1",
-            new("Practice", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id));
+            new("Practice", "9mm", null, 124m, null, null, null, null, null, primer.Id, powder.Id));
 
         var primerUntracked = await service.RecordProductionWithSuppliesAsync("account-1",
             new(recipe.Id, DateTime.UtcNow, 10, null, "primer-untracked", recipe.Version, bullet.Id, [],
@@ -879,12 +908,16 @@ public sealed class WorkshopServiceTests
     }
 
     [Fact]
-    public async Task Production_requires_a_bullet_name_that_matches_a_defined_recipe_weight()
+    public async Task Production_requires_explicit_equal_recipe_and_bullet_product_weights()
     {
         var (service, _, _) = CreateService();
         var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "weight-primer");
-        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "124,0", "weight-bullet");
-        var wrongBullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "9mm 124gr", "weight-wrong-bullet");
+        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "180gr", "weight-bullet",
+            bulletWeight: 124m);
+        var wrongBullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "124", "weight-wrong-bullet",
+            bulletWeight: 125m);
+        var unknownWeightBullet = await service.CreateSupplyProductAsync(
+            "account-1", "bullet", null, "124", "weight-legacy-bullet");
         var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "weight-powder");
         var primerPurchase = await service.RecordSupplyPurchaseAsync("account-1", primer.Id,
             DateTime.UtcNow.AddDays(-2), 100, 10m, "USD", "weight-primer-purchase");
@@ -896,6 +929,14 @@ public sealed class WorkshopServiceTests
         await Assert.ThrowsAsync<WorkshopValidationException>(() => service.RecordProductionWithSuppliesAsync("account-1",
             new(recipe.Id, DateTime.UtcNow, 10, null, "weight-mismatch", recipe.Version, wrongBullet.Id,
                 [new(primerPurchase.Lots.Single().Id, 10)], [])));
+        await Assert.ThrowsAsync<WorkshopValidationException>(() => service.RecordProductionWithSuppliesAsync("account-1",
+            new(recipe.Id, DateTime.UtcNow, 10, null, "weight-unknown", recipe.Version, unknownWeightBullet.Id,
+                [new(primerPurchase.Lots.Single().Id, 10)], [])));
+        var recipeWithoutWeight = await service.CreateRecipeAsync("account-1",
+            new("Missing weight", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id));
+        await Assert.ThrowsAsync<WorkshopValidationException>(() => service.RecordProductionWithSuppliesAsync("account-1",
+            new(recipeWithoutWeight.Id, DateTime.UtcNow, 10, null, "weight-recipe-missing",
+                recipeWithoutWeight.Version, bullet.Id, [new(primerPurchase.Lots.Single().Id, 10)], [])));
 
         var created = await service.RecordProductionWithSuppliesAsync("account-1",
             new(recipe.Id, DateTime.UtcNow, 10, null, "weight-match", recipe.Version, bullet.Id,
@@ -904,18 +945,59 @@ public sealed class WorkshopServiceTests
     }
 
     [Fact]
+    public async Task Omitted_legacy_product_updates_preserve_recorded_weight_but_explicit_null_clears_it()
+    {
+        var (service, _, _) = CreateService();
+        var product = await service.CreateSupplyProductAsync(
+            "account-1", "bullet", "Santolini", "180gr", "bullet-weight-product", bulletWeight: 180m);
+
+        var legacyUpdate = await service.UpdateSupplyProductAsync(
+            "account-1", product.Id, "Santolini", "Competition bullet", product.Revision, "legacy-product-update");
+        Assert.Equal(180m, legacyUpdate.BulletWeight);
+
+        var cleared = await service.UpdateSupplyProductAsync(
+            "account-1", product.Id, "Santolini", "Competition bullet", legacyUpdate.Revision,
+            "clear-product-weight", bulletWeight: null, bulletWeightSpecified: true);
+        Assert.Null(cleared.BulletWeight);
+    }
+
+    [Fact]
+    public async Task Shooting_insufficient_stock_errors_use_recipe_names_without_exposing_unknown_ids()
+    {
+        var (service, _, firearm) = CreateService();
+        var primer = await service.CreateSupplyProductAsync(
+            "account-1", "primer", null, "Primer", "shooting-insufficient-primer");
+        var powder = await service.CreateSupplyProductAsync(
+            "account-1", "powder", null, "Powder", "shooting-insufficient-powder");
+        var recipe = await service.CreateRecipeAsync("account-1",
+            new("Allenamento", "9mm", null, 180m, null, null, null, null, null, primer.Id, powder.Id));
+
+        var namedError = await Assert.ThrowsAsync<WorkshopValidationException>(() =>
+            service.RecordShootingAsync("account-1",
+                new(firearm.Id, DateTime.UtcNow, 10, null, [new(recipe.Id, 10)], 0, [], "shooting-insufficient")));
+        var unknownError = await Assert.ThrowsAsync<WorkshopValidationException>(() =>
+            service.RecordShootingAsync("account-1",
+                new(firearm.Id, DateTime.UtcNow, 10, null, [new("missing-recipe", 10)], 0, [],
+                    "shooting-unknown-recipe")));
+
+        Assert.Equal("Insufficient ammunition for recipe 'Allenamento'.", namedError.Message);
+        Assert.Equal("Insufficient ammunition for the selected recipe.", unknownError.Message);
+    }
+
+    [Fact]
     public async Task Production_edit_preserves_the_original_recipe_snapshot_after_recipe_changes()
     {
         var (service, _, _) = CreateService();
         var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "snapshot-primer");
-        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "Bullet", "snapshot-bullet");
+        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "Bullet", "snapshot-bullet",
+            bulletWeight: 124m);
         var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "snapshot-powder");
         var primerPurchase = await service.RecordSupplyPurchaseAsync("account-1", primer.Id,
             DateTime.UtcNow.AddDays(-2), 100, 10m, "USD", "snapshot-primer-purchase");
         var bulletPurchase = await service.RecordSupplyPurchaseAsync("account-1", bullet.Id,
             DateTime.UtcNow.AddDays(-1), 100, 20m, "USD", "snapshot-bullet-purchase");
         var recipe = await service.CreateRecipeAsync("account-1",
-            new("Original recipe", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id,
+            new("Original recipe", "9mm", null, 124m, null, null, null, null, null, primer.Id, powder.Id,
                 Crimp: 0.125m));
         var produced = await service.RecordProductionWithSuppliesAsync("account-1",
             new(recipe.Id, DateTime.UtcNow, 50, null, "snapshot-production", recipe.Version,
@@ -947,7 +1029,8 @@ public sealed class WorkshopServiceTests
     {
         var (service, scenario, _) = CreateService();
         var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "inventory-primer");
-        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "Bullet", "inventory-bullet");
+        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", null, "Bullet", "inventory-bullet",
+            bulletWeight: 124m);
         var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "inventory-powder");
         var primerPurchase = await service.RecordSupplyPurchaseAsync("account-1", primer.Id,
             DateTime.UtcNow.AddDays(-3), 10, 10m, "USD", "inventory-primer-purchase");
@@ -956,7 +1039,7 @@ public sealed class WorkshopServiceTests
         await service.RecordSupplyPurchaseAsync("account-1", powder.Id,
             DateTime.UtcNow.AddDays(-1), 1, 5m, "USD", "inventory-powder-purchase");
         var recipe = await service.CreateRecipeAsync("account-1",
-            new("Inventory test", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id));
+            new("Inventory test", "9mm", null, 124m, null, null, null, null, null, primer.Id, powder.Id));
         var componentDefinition = await service.CreateComponentDefinitionAsync("account-1",
             new("Part", null, null, null, null, WorkshopTrackingMode.Manual, null));
         var component = await service.CreateComponentAsync("account-1",
@@ -1006,7 +1089,8 @@ public sealed class WorkshopServiceTests
     {
         var (service, _, _) = CreateService();
         var primer = await service.CreateSupplyProductAsync("account-1", "primer", null, "Primer", "pack-primer");
-        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", "Fiocchi", "Bullet", "pack-bullet");
+        var bullet = await service.CreateSupplyProductAsync("account-1", "bullet", "Fiocchi", "Bullet", "pack-bullet",
+            bulletWeight: 124m);
         var powder = await service.CreateSupplyProductAsync("account-1", "powder", null, "Powder", "pack-powder");
         var date = DateTime.UtcNow;
         var primerPurchase = await service.RecordSupplyPurchaseAsync("account-1", primer.Id, date,
@@ -1015,7 +1099,7 @@ public sealed class WorkshopServiceTests
             null, 4, 1500, 120m, "EUR", "pack-bullet-purchase");
         await service.RecordSupplyPurchaseAsync("account-1", powder.Id, date, 1, 5m, "EUR", "pack-powder-purchase");
         var recipe = await service.CreateRecipeAsync("account-1",
-            new("Pack test", "9mm", null, null, null, null, null, null, null, primer.Id, powder.Id));
+            new("Pack test", "9mm", null, 124m, null, null, null, null, null, primer.Id, powder.Id));
 
         await service.RecordProductionWithSuppliesAsync("account-1",
             new(recipe.Id, date, 100, null, "pack-production", recipe.Version, bullet.Id,

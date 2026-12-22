@@ -383,6 +383,7 @@ export interface WorkshopInventoryProduct {
   type: WorkshopInventoryProductType;
   brand?: string | null;
   name: string;
+  bulletWeight?: number | null;
   archived: boolean;
   revision: number;
 }
@@ -391,12 +392,14 @@ export interface CreateWorkshopInventoryProductRequest {
   type: WorkshopInventoryProductType;
   brand?: string | null;
   name: string;
+  bulletWeight?: number | null;
   idempotencyKey: string;
 }
 
 export interface UpdateWorkshopInventoryProductRequest {
   brand?: string | null;
   name: string;
+  bulletWeight?: number | null;
   expectedRevision: number;
   idempotencyKey: string;
 }
@@ -511,6 +514,7 @@ export interface WorkshopInventory {
   supportsPackageQuantities?: boolean;
   supportsProductManagement?: boolean;
   supportsUntrackedProductionSupplies?: boolean;
+  supportsProductWeight?: boolean;
 }
 
 export interface WorkshopInventorySummary {

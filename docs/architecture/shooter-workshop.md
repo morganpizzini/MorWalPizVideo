@@ -157,13 +157,23 @@ purchase information have an unknown historical price and contribute nothing to
 recorded spending until entered; this zero baseline is not a claim about historical
 spend.
 
-Recipes reference primer and powder products. When a recipe has a bullet weight,
-production lists active bullet products whose entire trimmed `name` parses as
-that numeric weight (period and comma decimal separators are equivalent).
-Descriptive names are not parsed; without a recipe weight all active bullet
-products are listed. This is a recordkeeping filter, not a compatibility or
-safety assessment. An existing production may retain its historical bullet
-product as a labelled exception.
+Recipes reference primer and powder products. Bullet supply products have an
+optional, explicit numeric `bulletWeight`, independent of their display name.
+The production selector lists active bullet products only when the product's
+recorded weight exactly equals the selected recipe's numeric bullet weight.
+Names are never parsed to infer a weight. Missing recipe or product weights
+remain unknown and require explicit user correction; legacy products are not
+backfilled. Tracked production enforces the same equality on the server after
+resolving the account-owned product ID and continues to validate product type,
+status and lot ownership. A production edit may retain its original bullet
+product as a historical exception. This is a recordkeeping filter, not a
+compatibility or safety assessment.
+
+Inventory responses expose a `supportsProductWeight` capability so independently
+deployed clients can distinguish servers that persist the field. The UI only
+offers weight entry and new tracked production against a supporting server.
+Product updates from older clients that omit the field preserve any recorded
+weight; an explicit `null` clears it.
 
 Production tracks primer and bullet inventory by default and selects oldest
 available purchase lots. Users may independently mark either supply untracked;

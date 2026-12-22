@@ -1,5 +1,5 @@
 import {
-  ApiResponseError,
+  AccountApiResponseError,
   getWorkshopBatches,
   getWorkshopInventory,
   getWorkshopProductionRecords,
@@ -75,6 +75,8 @@ export async function submitProduction(form: FormData): Promise<ProductionAction
   const idempotencyKey = text(form, "idempotencyKey");
   const recipeId = text(form, "recipeId");
   const recipeVersion = Number(text(form, "recipeVersion"));
+  const recipeBulletWeightInput = text(form, "recipeBulletWeight");
+  const recipeBulletWeight = recipeBulletWeightInput ? Number(recipeBulletWeightInput) : undefined;
   const productionDate = text(form, "productionDate");
   const quantityProduced = Number(text(form, "quantityProduced"));
   const bulletProductId = text(form, "bulletProductId");
@@ -100,6 +102,10 @@ export async function submitProduction(form: FormData): Promise<ProductionAction
     || !bulletLotAllocations
   ) {
     return failed(intent, idempotencyKey, "Please review the form.");
+  }
+  if (recipeBulletWeightInput
+    && (recipeBulletWeight === undefined || !Number.isFinite(recipeBulletWeight) || recipeBulletWeight <= 0)) {
+    return failed(intent, idempotencyKey, "The recipe bullet weight is invalid.");
   }
 
   if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -217,6 +223,23 @@ export async function submitProduction(form: FormData): Promise<ProductionAction
     && inventory.supportsUntrackedProductionSupplies !== true) {
     return failed(intent, idempotencyKey, "Untracked supplies require an updated Workshop server.");
   }
+  const retainsHistoricalBullet = intent === "update-production"
+    && bulletProductId === session?.bulletProductId;
+  const effectiveRecipeBulletWeight = recipe?.bulletWeight ?? recipeBulletWeight;
+  if (!bulletUntracked && !retainsHistoricalBullet) {
+    if (inventory.supportsProductWeight !== true) {
+      return failed(intent, idempotencyKey, "Tracked bullet production requires an updated Workshop server.");
+    }
+    if (effectiveRecipeBulletWeight === null || effectiveRecipeBulletWeight === undefined) {
+      return failed(intent, idempotencyKey, "Add a bullet weight to the recipe before recording tracked production.");
+    }
+    if (bulletProduct?.bulletWeight === null || bulletProduct?.bulletWeight === undefined) {
+      return failed(intent, idempotencyKey, "Add a bullet weight to the selected product before recording tracked production.");
+    }
+    if (bulletProduct.bulletWeight !== effectiveRecipeBulletWeight) {
+      return failed(intent, idempotencyKey, "Select a bullet product whose recorded weight matches the recipe bullet weight.");
+    }
+  }
 
   const primerAllocationValid = primerUntracked
     ? primerLotAllocations.length === 0
@@ -268,7 +291,7 @@ export async function submitProduction(form: FormData): Promise<ProductionAction
     }
     return { ok: true, intent };
   } catch (error) {
-    const uncertain = !(error instanceof ApiResponseError)
+    const uncertain = !(error instanceof AccountApiResponseError)
       || (error.status ?? 500) >= 500
       || error.status === 409;
     return failed(

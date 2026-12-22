@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  AccountApiResponseError,
   getWorkshopBatches,
   getWorkshopInventory,
   getWorkshopProductionRecords,
@@ -10,11 +11,11 @@ import type { WorkshopInventory, WorkshopProductionRecord } from "@morwalpizvide
 import { submitProduction } from "./submitProduction";
 
 vi.mock("@morwalpizvideo/services", () => ({
-  ApiResponseError: class ApiResponseError extends Error {
+  AccountApiResponseError: class AccountApiResponseError extends Error {
     status?: number;
-    constructor(status?: number) {
-      super("API rejected the request.");
-      this.status = status;
+    constructor(response: { status?: number; message?: string }) {
+      super(response.message ?? "API rejected the request.");
+      this.status = response.status;
     }
   },
   getWorkshopBatches: vi.fn(),
@@ -28,7 +29,7 @@ const inventory: WorkshopInventory = {
   products: [
     { id: "primer-1", type: "Primer", name: "Primer", archived: false, revision: 0 },
     { id: "powder-1", type: "Powder", name: "Powder", archived: false, revision: 0 },
-    { id: "bullet-1", type: "Bullet", name: "124", archived: false, revision: 0 },
+    { id: "bullet-1", type: "Bullet", name: "180gr", bulletWeight: 124, archived: false, revision: 0 },
   ],
   lots: [
     { id: "primer-lot", productId: "primer-1", purchaseDate: "2026-01-01", purchasedQuantity: 100, availableQuantity: 100, totalPrice: 10, currency: "EUR", isEmpty: false, revision: 1 },
@@ -38,6 +39,7 @@ const inventory: WorkshopInventory = {
   spending: [],
   partialConsumptionCosts: [],
   missingComponentPrices: [],
+  supportsProductWeight: true,
 };
 
 const session: WorkshopProductionRecord = {
@@ -97,6 +99,7 @@ describe("production action", () => {
       idempotencyKey: "production-key",
       recipeId: "recipe-1",
       recipeVersion: "1",
+      recipeBulletWeight: "124",
       productionDate: "2026-11-25",
       quantityProduced: "75",
       bulletProductId: "bullet-1",
@@ -123,6 +126,7 @@ describe("production action", () => {
       expectedRevision: "1",
       recipeId: "recipe-1",
       recipeVersion: "1",
+      recipeBulletWeight: "124",
       productionDate: "2026-11-25",
       quantityProduced: "19",
       bulletProductId: "bullet-1",
@@ -146,6 +150,7 @@ describe("production action", () => {
       idempotencyKey: "same-key",
       recipeId: "recipe-1",
       recipeVersion: "1",
+      recipeBulletWeight: "124",
       productionDate: "2026-11-25",
       quantityProduced: "10",
       bulletProductId: "bullet-1",
@@ -161,6 +166,61 @@ describe("production action", () => {
     });
   });
 
+  it("shows a known HTTP 400 detail as determinate and retains it", async () => {
+    vi.mocked(recordWorkshopProduction).mockRejectedValue(
+      new AccountApiResponseError({ status: 400 }),
+    );
+
+    await expect(submitProduction(form({
+      intent: "produce",
+      idempotencyKey: "validation-key",
+      recipeId: "recipe-1",
+      recipeVersion: "1",
+      recipeBulletWeight: "124",
+      productionDate: "2026-11-25",
+      quantityProduced: "10",
+      bulletProductId: "bullet-1",
+      primerProductId: "primer-1",
+      powderProductId: "powder-1",
+      primerLotAllocations: '[{"lotId":"primer-lot","quantity":10}]',
+      bulletLotAllocations: '[{"lotId":"bullet-lot","quantity":10}]',
+      notes: "",
+    }))).resolves.toMatchObject({
+      ok: false,
+      uncertain: false,
+      error: "API rejected the request.",
+    });
+  });
+
+  it("does not infer a missing bullet weight from a numeric product name", async () => {
+    vi.mocked(getWorkshopInventory).mockResolvedValue({
+      ...inventory,
+      products: inventory.products.map((product) =>
+        product.id === "bullet-1" ? { ...product, bulletWeight: null } : product),
+    });
+
+    await expect(submitProduction(form({
+      intent: "produce",
+      idempotencyKey: "unknown-weight-key",
+      recipeId: "recipe-1",
+      recipeVersion: "1",
+      recipeBulletWeight: "124",
+      productionDate: "2026-11-25",
+      quantityProduced: "10",
+      bulletProductId: "bullet-1",
+      primerProductId: "primer-1",
+      powderProductId: "powder-1",
+      primerLotAllocations: '[{"lotId":"primer-lot","quantity":10}]',
+      bulletLotAllocations: '[{"lotId":"bullet-lot","quantity":10}]',
+      notes: "",
+    }))).resolves.toMatchObject({
+      ok: false,
+      uncertain: false,
+      error: "Add a bullet weight to the selected product before recording tracked production.",
+    });
+    expect(recordWorkshopProduction).not.toHaveBeenCalled();
+  });
+
   it("submits a production with both supplies explicitly untracked", async () => {
     vi.mocked(getWorkshopInventory).mockResolvedValue({
       ...inventory,
@@ -172,6 +232,7 @@ describe("production action", () => {
       idempotencyKey: "untracked-key",
       recipeId: "recipe-1",
       recipeVersion: "1",
+      recipeBulletWeight: "124",
       productionDate: "2026-11-25",
       quantityProduced: "10",
       bulletProductId: "",

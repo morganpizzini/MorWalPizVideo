@@ -16,10 +16,14 @@ import {
   getWorkshopFirearmDetail,
   getWorkshopRecipe,
   getWorkshopRecipes,
+  createWorkshopInventoryProduct,
+  updateWorkshopInventoryProduct,
   createWorkshopRecipe,
   updateWorkshopRecipe,
 } from "./workshopService";
 import { accountApiService } from "./apiTransport";
+import { AccountApiResponseError } from "./index";
+import { ApiResponseError as LegacyApiResponseError } from "./apiService";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -210,6 +214,100 @@ describe("Workshop account transport", () => {
     expect(inventory.supportsPackageQuantities).toBe(false);
     expect(inventory.supportsProductManagement).toBe(false);
     expect(inventory.supportsUntrackedProductionSupplies).toBe(false);
+    expect(inventory.supportsProductWeight).toBe(false);
+  });
+
+  it("preserves explicit product weights and the product-weight capability", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      products: [
+        { id: "bullet-1", type: "bullet", name: "180gr", bulletWeight: 180, archived: false },
+      ],
+      lots: [],
+      componentPurchases: [],
+      spending: [],
+      partialConsumptionCosts: [],
+      missingComponentPrices: [],
+      supportsProductWeight: true,
+    })));
+
+    const inventory = await getWorkshopInventory();
+
+    expect(inventory.supportsProductWeight).toBe(true);
+    expect(inventory.products[0]?.bulletWeight).toBe(180);
+  });
+
+  it("sends explicit product weights while leaving omitted legacy updates omitted", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => Promise.resolve(
+      String(input).endsWith("/csrf")
+        ? Response.json({ token: "product-weight-csrf" })
+        : Response.json({
+            id: "bullet-1",
+            type: "Bullet",
+            name: "180gr",
+            bulletWeight: 180,
+            archived: false,
+            revision: 1,
+          }),
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createWorkshopInventoryProduct({
+      type: "Bullet",
+      brand: "Santolini",
+      name: "180gr",
+      bulletWeight: 180,
+      idempotencyKey: "create-weight",
+    });
+    await updateWorkshopInventoryProduct("bullet-1", {
+      name: "180 grain",
+      expectedRevision: 1,
+      idempotencyKey: "legacy-update",
+    });
+
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toMatchObject({
+      type: "Bullet",
+      name: "180gr",
+      bulletWeight: 180,
+    });
+    const omittedUpdate = JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body)) as Record<string, unknown>;
+    expect(omittedUpdate).not.toHaveProperty("bulletWeight");
+  });
+
+  it("exports the account transport error separately and keeps the legacy class identity", async () => {
+    expect(AccountApiResponseError).not.toBe(LegacyApiResponseError);
+    const fetchMock = vi.fn((input: RequestInfo | URL) => Promise.resolve(
+      String(input).endsWith("/csrf")
+        ? Response.json({ token: "production-error-csrf" })
+        : Response.json(
+            { title: "Bad request", detail: "Add a bullet weight to the selected product." },
+            { status: 400 },
+          ),
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+
+    let caughtError: unknown;
+    try {
+      await recordWorkshopProduction({
+        recipeId: "recipe-1",
+        recipeVersion: 1,
+        productionDate: "2026-12-01",
+        quantityProduced: 10,
+        bulletProductId: "bullet-1",
+        primerUntracked: false,
+        bulletUntracked: false,
+        primerLotAllocations: [],
+        bulletLotAllocations: [],
+        idempotencyKey: "production-error-key",
+      });
+    } catch (error) {
+      caughtError = error;
+    }
+    expect(caughtError).toBeInstanceOf(AccountApiResponseError);
+    expect(caughtError).not.toBeInstanceOf(LegacyApiResponseError);
+    expect(caughtError).toMatchObject({
+      status: 400,
+      message: "Add a bullet weight to the selected product.",
+    });
   });
 
   it("rejects unknown supply type strings instead of silently casting them", async () => {

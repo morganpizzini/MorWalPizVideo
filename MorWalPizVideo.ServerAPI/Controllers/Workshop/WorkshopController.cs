@@ -166,7 +166,8 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
             inventory.MissingComponentPrices,
             SupportsPackageQuantities: true,
             SupportsProductManagement: true,
-            SupportsUntrackedProductionSupplies: true));
+            SupportsUntrackedProductionSupplies: true,
+            SupportsProductWeight: true));
     }
 
     [HttpPost("inventory/products")]
@@ -176,7 +177,7 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
         try
         {
             var product = await service.CreateSupplyProductAsync(AccountId(), request.Type, request.Brand,
-                request.Name, request.IdempotencyKey, ct);
+                request.Name, request.IdempotencyKey, ct, request.BulletWeight);
             return Ok(ToInventoryProductContract(product));
         }
         catch (WorkshopValidationException ex) { return ValidationProblem(ex.Message); }
@@ -191,7 +192,8 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
         try
         {
             var product = await service.UpdateSupplyProductAsync(AccountId(), productId,
-                request.Brand, request.Name, request.ExpectedRevision, request.IdempotencyKey, ct);
+                request.Brand, request.Name, request.ExpectedRevision, request.IdempotencyKey, ct,
+                request.BulletWeight, request.BulletWeightSpecified);
             return Ok(ToInventoryProductContract(product));
         }
         catch (WorkshopValidationException ex) { return ValidationProblem(ex.Message); }
@@ -683,7 +685,8 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
             BulletUntracked = request.BulletUntracked
         };
     private static WorkshopInventoryProductContract ToInventoryProductContract(WorkshopSupplyProduct product) =>
-        new(product.Id, SupplyTypeName(product.Type), product.Brand, product.Name, product.Archived, product.Revision);
+        new(product.Id, SupplyTypeName(product.Type), product.Brand, product.Name, product.Archived,
+            product.Revision, product.BulletWeight);
     private static WorkshopInventoryLotContract ToInventoryLotContract(WorkshopSupplyLot lot) =>
         new(lot.Id, lot.ProductId, lot.PurchasedAt, lot.PurchasedQuantity, lot.AvailableQuantity,
             lot.TotalPrice, lot.Currency, lot.Status == WorkshopSupplyLotStatus.Empty, lot.ItemCount, lot.Revision,

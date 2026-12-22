@@ -1,5 +1,5 @@
 import {
-  ApiResponseError,
+  AccountApiResponseError,
   adjustWorkshopInventoryLot,
   correctWorkshopComponentPurchase,
   createWorkshopInventoryProduct,
@@ -50,9 +50,26 @@ function currency(value: string): boolean {
 }
 
 function isUncertain(error: unknown): boolean {
-  return !(error instanceof ApiResponseError)
+  return !(error instanceof AccountApiResponseError)
     || (error.status ?? 500) >= 500
     || error.status === 409;
+}
+
+function parseBulletWeight(
+  form: FormData,
+  supportedProduct: boolean,
+): { valid: boolean; included: boolean; value: number | null } {
+  if (!supportedProduct || !form.has("bulletWeight")) {
+    return { valid: true, included: false, value: null };
+  }
+  const value = text(form, "bulletWeight");
+  if (!value) return { valid: false, included: true, value: null };
+  const weight = Number(value);
+  return {
+    valid: Number.isFinite(weight) && weight > 0,
+    included: true,
+    value: weight,
+  };
 }
 
 export async function action({ request }: ActionFunctionArgs): Promise<InventoryActionResult> {
@@ -73,10 +90,15 @@ export async function action({ request }: ActionFunctionArgs): Promise<Inventory
       if (!name || !supplyType) {
         return failure(intent, idempotencyKey, "Enter a product name and type.");
       }
+      const bulletWeight = parseBulletWeight(form, supplyType === "Bullet");
+      if (!bulletWeight.valid) {
+        return failure(intent, idempotencyKey, "Enter a valid bullet weight greater than zero.");
+      }
       await createWorkshopInventoryProduct({
         type: supplyType,
         brand: brand || null,
         name,
+        ...(bulletWeight.included ? { bulletWeight: bulletWeight.value } : {}),
         idempotencyKey,
       });
     } else if (intent === "update-product") {
@@ -87,9 +109,14 @@ export async function action({ request }: ActionFunctionArgs): Promise<Inventory
       if (!productId || !name || expectedRevision === undefined) {
         return failure(intent, idempotencyKey, "Enter a product name before saving.");
       }
+      const bulletWeight = parseBulletWeight(form, form.has("bulletWeight"));
+      if (!bulletWeight.valid) {
+        return failure(intent, idempotencyKey, "Enter a valid bullet weight greater than zero.");
+      }
       await updateWorkshopInventoryProduct(productId, {
         name,
         brand: brand || null,
+        ...(bulletWeight.included ? { bulletWeight: bulletWeight.value } : {}),
         expectedRevision,
         idempotencyKey,
       });
@@ -100,6 +127,7 @@ export async function action({ request }: ActionFunctionArgs): Promise<Inventory
       if (!productId || expectedRevision === undefined || (archived !== "true" && archived !== "false")) {
         return failure(intent, idempotencyKey, "The product status form is incomplete.");
       }
+
       await setWorkshopInventoryProductArchived(productId, {
         archived: archived === "true",
         expectedRevision,

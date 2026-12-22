@@ -69,6 +69,7 @@ public sealed record WorkshopSupplyProduct : BaseEntity
     [BsonElement("type")] public WorkshopSupplyType Type { get; init; }
     [BsonElement("brand")] public string? Brand { get; init; }
     [BsonElement("name")] public string Name { get; init; } = string.Empty;
+    [BsonElement("bulletWeight")] public decimal? BulletWeight { get; init; }
     [BsonElement("archived")] public bool Archived { get; init; }
     [BsonElement("revision")] public long Revision { get; init; }
 }

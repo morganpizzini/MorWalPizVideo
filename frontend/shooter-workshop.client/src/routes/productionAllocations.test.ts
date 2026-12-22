@@ -21,11 +21,12 @@ const inventory: WorkshopInventory = {
 };
 
 describe("production lot allocation", () => {
-  it("matches complete numeric product names to recipe weight without guessing from descriptions", () => {
-    expect(matchesRecipeBulletWeight(" 124,0 ", 124)).toBe(true);
-    expect(matchesRecipeBulletWeight("124.5", 124.5)).toBe(true);
-    expect(matchesRecipeBulletWeight("9mm 124gr", 124)).toBe(false);
-    expect(matchesRecipeBulletWeight("124", undefined)).toBe(true);
+  it("matches only explicit numeric product weights to recipe weights", () => {
+    expect(matchesRecipeBulletWeight(124, 124)).toBe(true);
+    expect(matchesRecipeBulletWeight(124.5, 124.5)).toBe(true);
+    expect(matchesRecipeBulletWeight(null, 124)).toBe(false);
+    expect(matchesRecipeBulletWeight(124, undefined)).toBe(false);
+    expect(matchesRecipeBulletWeight(123, 124)).toBe(false);
   });
 
   it("allocates oldest available lots first and splits across lots", () => {

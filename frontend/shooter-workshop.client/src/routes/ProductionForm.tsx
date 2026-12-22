@@ -159,7 +159,7 @@ export default function ProductionForm({
   const bulletProducts = inventory.products.filter(
     (product) => product.type === "Bullet"
       && !product.archived
-      && matchesRecipeBulletWeight(product.name, recipeBulletWeight),
+      && matchesRecipeBulletWeight(product.bulletWeight, recipeBulletWeight),
   );
   const priorBulletProduct = session
     ? inventory.products.find((product) => product.id === session.bulletProductId && product.type === "Bullet")
@@ -170,6 +170,9 @@ export default function ProductionForm({
     : bulletProducts;
   const priorBulletIsException = Boolean(
     priorBulletProduct && !bulletProducts.some((product) => product.id === priorBulletProduct.id),
+  );
+  const priorBulletSelection = Boolean(
+    editing && priorBulletProduct && bulletProductId === priorBulletProduct.id,
   );
   const requiredQuantity = Number.isSafeInteger(quantity) && quantity > 0 ? quantity : 0;
   const validAllocations = requiredQuantity > 0
@@ -200,6 +203,7 @@ export default function ProductionForm({
   );
   const canSubmit = referencesReady
     && (bulletUntracked || Boolean(bulletProductId))
+    && (bulletUntracked || inventory.supportsProductWeight === true || priorBulletSelection)
     && (!primerUntracked || inventory.supportsUntrackedProductionSupplies === true)
     && (!bulletUntracked || inventory.supportsUntrackedProductionSupplies === true)
     && validAllocations
@@ -246,7 +250,7 @@ export default function ProductionForm({
       ));
     }
     const currentBullet = inventory.products.find((product) => product.id === bulletProductId);
-    if (currentBullet && !matchesRecipeBulletWeight(currentBullet.name, nextRecipe?.bulletWeight)) {
+    if (currentBullet && !matchesRecipeBulletWeight(currentBullet.bulletWeight, nextRecipe?.bulletWeight)) {
       setBulletProductId("");
       if (!bulletUntracked) {
         setBulletLotAllocations([]);
@@ -301,10 +305,12 @@ export default function ProductionForm({
   };
 
   const result = visibleResult;
+  const uncertainResult = result && !result.ok && result.uncertain;
+  const errorDetail = result && !result.ok ? result.error : null;
   const resultMessage = result && !result.ok && result.uncertain
     ? t("The save outcome is uncertain. Check production records and stock before trying again.")
     : result && !result.ok
-      ? result.error
+      ? t(result.error)
       : null;
 
   return (
@@ -319,6 +325,7 @@ export default function ProductionForm({
       )}
       <input type="hidden" name="recipeId" value={recipeId} />
       <input type="hidden" name="recipeVersion" value={recipeVersion} />
+      <input type="hidden" name="recipeBulletWeight" value={recipeBulletWeight ?? ""} />
       <input type="hidden" name="primerProductId" value={primerProductId} />
       <input type="hidden" name="powderProductId" value={powderProductId} />
       <input type="hidden" name="primerLotAllocations" value={JSON.stringify(primerLotAllocations)} />
@@ -404,7 +411,14 @@ export default function ProductionForm({
         </label>
         {recipeId && (recipeBulletWeight === null || recipeBulletWeight === undefined) && (
           <p className="status-note" role="status">
-            {t("This recipe has no bullet weight; all active bullet products are listed.")}
+            {t("This recipe has no recorded bullet weight; add one before tracked production.")}
+            {" "}
+            <a href="/ammunition?tab=recipes">{t("Update recipe")}</a>
+          </p>
+        )}
+        {!inventory.supportsProductWeight && !bulletUntracked && !priorBulletSelection && recipeId && (
+          <p className="status-note" role="status">
+            {t("Tracked bullet production requires an updated Workshop server.")}
           </p>
         )}
         {inventory.supportsUntrackedProductionSupplies && (
@@ -443,7 +457,7 @@ export default function ProductionForm({
           && availableBulletProducts.length === 0
           && !bulletUntracked && (
             <p className="status-note" role="status">
-              {t("No inventory bullet name matches this recipe weight.")}
+              {t("No active bullet product has a recorded weight matching this recipe.")}
               {" "}
               <a href="/inventory">{t("Add or update a bullet product")}</a>
             </p>
@@ -485,9 +499,11 @@ export default function ProductionForm({
         </p>
       )}
       {resultMessage && (
-        <p className={result?.ok ? "form-success" : "form-error"} role="alert">
-          {resultMessage}
-        </p>
+        <div className={result?.ok ? "form-success" : "form-error"} role="alert">
+          {uncertainResult && <p>{resultMessage}</p>}
+          {!uncertainResult && resultMessage}
+          {uncertainResult && errorDetail && <p>{errorDetail}</p>}
+        </div>
       )}
       {result?.ok && fetcher.state === "idle" && (
         <p className="form-success" role="status">{t("Production recorded.")}</p>
@@ -498,8 +514,11 @@ export default function ProductionForm({
             {t("Cancel")}
           </button>
         )}
-        <button className="button button-primary" disabled={!canSubmit}>
-          {fetcher.state !== "idle"
+        <button
+          className={`button button-primary${fetcher.state === "submitting" ? " button-submitting" : ""}`}
+          disabled={!canSubmit}
+        >
+          {fetcher.state === "submitting"
             ? t("Saving…")
             : t(editing ? "Save production changes" : "Create batch")}
         </button>

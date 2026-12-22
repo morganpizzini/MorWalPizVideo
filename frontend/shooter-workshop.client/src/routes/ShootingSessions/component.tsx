@@ -12,6 +12,7 @@ import { useI18n } from "../../i18n";
 import { formatDateTime, localDateTimeInputValue } from "../../i18n-formatters";
 import { useWorkshopAuth } from "../../auth/AuthProvider";
 import { readWorkshopPreferences, writeWorkshopPreferences } from "../../services/workshopPreferences";
+import { shootingErrorMessage } from "./feedback";
 import Maintenance from "../Maintenance/component";
 import { DeferredRoute, type DeferredRouteData } from "../shared";
 import { ActivitySkeleton, PanelSkeleton } from "../../components/loading/LoadingPrimitives";
@@ -149,7 +150,7 @@ function ShootingSessionsContent({ data }: { data: ShootingSessionsLoaderData })
         <AmmunitionFields records={records} recipes={recipes} onChange={setRecords} />
         {draftNotice && <p className="status-note" role="status">{t("Repeated session loaded as a new unsaved draft.")}</p>}
         {fetcher.state === "idle" && fetcher.data && !fetcher.data.ok && (
-          <p className="form-error" role="alert">{fetcher.data.error}</p>
+          <p className="form-error" role="alert">{shootingErrorMessage(fetcher.data.error, recipes, t)}</p>
         )}
         <button className="button button-primary" disabled={fetcher.state !== "idle"}>
           {fetcher.state === "submitting" ? t("Saving…") : t("Record session")}
@@ -177,6 +178,7 @@ function ShootingSessionsContent({ data }: { data: ShootingSessionsLoaderData })
     </div>
   );
 }
+
 
 function AmmunitionFields({
   records,
