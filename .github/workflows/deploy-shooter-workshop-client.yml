@@ -49,7 +49,31 @@ jobs:
 
       - name: Test Shooter Workshop client
         working-directory: frontend
-        run: yarn workspace shooter-workshop.client test --passWithNoTests=false
+        run: |
+          set +e
+          test_output="$(yarn workspace shooter-workshop.client test --passWithNoTests=false 2>&1)"
+          test_status=$?
+          printf '%s\n' "$test_output"
+
+          if [ "$test_status" -eq 0 ]; then
+            result="Passed"
+            summary_lines=20
+          else
+            result="Failed (exit code $test_status)"
+            summary_lines=120
+          fi
+
+          {
+            echo "## Shooter Workshop client tests"
+            echo
+            echo "**Result:** $result"
+            echo
+            echo '```text'
+            printf '%s\n' "$test_output" | tail -n "$summary_lines"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit "$test_status"
 
       - name: Build Shooter Workshop client
         working-directory: frontend

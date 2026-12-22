@@ -18,7 +18,7 @@ const inventory: WorkshopInventory = {
   products: [
     { id: "primer-1", type: "Primer", name: "Primer", archived: false, revision: 0 },
     { id: "powder-1", type: "Powder", name: "Powder", archived: false, revision: 0 },
-    { id: "bullet-1", type: "Bullet", name: "Bullet", archived: false, revision: 0 },
+    { id: "bullet-1", type: "Bullet", name: "Bullet", bulletWeight: 124, archived: false, revision: 0 },
   ],
   lots: [
     { id: "primer-lot", productId: "primer-1", purchaseDate: "2026-01-01", purchasedQuantity: 100, availableQuantity: 100, totalPrice: 10, currency: "EUR", isEmpty: false, revision: 1 },
@@ -28,6 +28,7 @@ const inventory: WorkshopInventory = {
   spending: [],
   partialConsumptionCosts: [],
   missingComponentPrices: [],
+  supportsProductWeight: true,
 };
 
 const request = (values: Record<string, string>) =>
@@ -64,6 +65,7 @@ describe("Recipe production route data functions", () => {
           idempotencyKey: "production-key",
           recipeId: "recipe-1",
           recipeVersion: "1",
+          recipeBulletWeight: "124",
           productionDate: "2026-03-20",
           quantityProduced: "50",
           primerProductId: "primer-1",
@@ -82,6 +84,8 @@ describe("Recipe production route data functions", () => {
       productionDate: "2026-03-20",
       quantityProduced: 50,
       bulletProductId: "bullet-1",
+      primerUntracked: false,
+      bulletUntracked: false,
       primerLotAllocations: [{ lotId: "primer-lot", quantity: 50 }],
       bulletLotAllocations: [{ lotId: "bullet-lot", quantity: 50 }],
       notes: "range batch",

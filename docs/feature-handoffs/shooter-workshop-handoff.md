@@ -106,6 +106,28 @@ authentication, actual index-state evidence, domain/TLS, and acceptance gates.
 BackOffice index failures are non-blocking; duplicate and TTL reviews remain
 operational safeguards rather than API startup gates.
 
+## Verification follow-up — 2026-12-22 Workshop SPA test fixtures
+
+Updated the Ammunition and Recipe Production test fixtures to model the current
+Workshop inventory contract: supported product weights, explicit bullet
+weights, and the recipe weight submitted by the production form. Updated the
+expected production requests for the explicit tracked-supply flags and added
+the account API error class to the Ammunition service mock. No production SPA
+behavior needed changing; the failures came from stale test fixtures that
+caused supported tracked production to be rejected before the mocked service
+could run.
+
+Changed files:
+
+- `frontend/shooter-workshop.client/src/routes/Ammunition/AmmunitionPanel.test.tsx`
+- `frontend/shooter-workshop.client/src/routes/Ammunition/route.test.ts`
+- `frontend/shooter-workshop.client/src/routes/RecipeProduction/route.test.ts`
+
+Validation:
+
+- `yarn --cwd frontend workspace shooter-workshop.client test --passWithNoTests=false` — initial reproduction: 6 failed, 133 passed; after fixture updates: 139 passed across 34 files.
+- `yarn --cwd frontend workspace shooter-workshop.client test --passWithNoTests=false --run src/routes/Ammunition/AmmunitionPanel.test.tsx src/routes/Ammunition/route.test.ts src/routes/RecipeProduction/route.test.ts` — 17 passed across 3 files.
+
 ## Verification follow-up — 2026-11-20 ammunition production form reset
 
 The Ammunition production form now resets to its defaults after a successful
