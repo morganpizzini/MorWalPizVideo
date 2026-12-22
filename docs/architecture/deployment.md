@@ -163,6 +163,13 @@ collections. Matrix `fail-fast: false` collects independent failures; it does no
 permit failure. Delivery wiring does not claim that Workshop product implementation is
 complete.
 
+The Back Office, FreezerAnalysis, public client, Shooter Booking, Shooting Range, and
+Workshop SPA deployment workflows publish Vitest JUnit results as GitHub Checks and
+upload the report as a run artifact when Vitest produces it. Their job summaries state
+the test outcome and whether a report is available; raw ANSI test output is kept in
+the step logs. The Shop client currently has no test script or test files, so its
+workflow reports build validation only and does not claim test results.
+
 FreezerAnalysis Chromium dependency installation is pinned to Ubuntu 24.04, which is supported by its Playwright version. Its Node image supplies Yarn directly. Linux test-result publishers do not create PR comments, while Windows test jobs upload TRX reports as artifacts because the publisher action requires a Linux runner.
 
 The BackOffice and ServerAPI deployment workflows use the mixed `MorWalPizVideo.BackOffice.Tests` project with stable group filters before image publishing. BackOffice runs `BackOffice`, `Shared`, and `CrossApi`; ServerAPI runs `ServerAPI`, `Shared`, and `CrossApi`. ShortLinks has a focused gate in `MorWalPizVideo.ShortLinks.Tests`, containing only host-owned redirect/resolution/click coverage; BackOffice-owned management and Reqnroll coverage remains in the mixed project. ShootingRange uses `MorWalPizVideo.ShootingRange.Tests` for both mock and real-Mongo gates. Each active focused job rejects an empty test list. Neither workflow creates a separate ServerAPI test project. A failed validation job prevents image publication.

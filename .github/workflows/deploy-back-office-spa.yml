@@ -45,16 +45,57 @@ jobs:
         run: yarn build:shared
 
       - name: Run tests
+        id: spa_tests
+        env:
+          NO_COLOR: '1'
         working-directory: frontend/back-office-spa
-        run: yarn test --passWithNoTests=false
+        run: |
+          mkdir -p test-results
+          rm -f test-results/back-office-spa-junit.xml
+          yarn test --passWithNoTests=false
 
-      - name: Publish test results
-        if: always()
+      - name: Summarize Back Office SPA test results
+        id: spa_test_summary
+        if: ${{ always() && (steps.spa_tests.outcome == 'success' || steps.spa_tests.outcome == 'failure') }}
+        env:
+          TEST_OUTCOME: ${{ steps.spa_tests.outcome }}
+          TEST_REPORT: frontend/back-office-spa/test-results/back-office-spa-junit.xml
+        run: |
+          if [ "$TEST_OUTCOME" = "success" ]; then
+            result="Passed"
+          else
+            result="Failed"
+          fi
+
+          {
+            echo "## Back Office SPA tests"
+            echo
+            echo "**Result:** $result"
+            echo
+            if [ -f "$TEST_REPORT" ]; then
+              echo "**Report:** JUnit results are available in the test-results artifact and the Back Office SPA test check."
+              echo "report_available=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "**Report unavailable:** Vitest did not produce a JUnit report. See the test step logs for details."
+              echo "report_available=false" >> "$GITHUB_OUTPUT"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish Back Office SPA test results
+        if: ${{ always() && steps.spa_test_summary.outputs.report_available == 'true' }}
         uses: dorny/test-reporter@v1
         with:
-          name: Frontend test results
-          path: frontend/back-office-spa/test-results/*-junit.xml
+          name: Back Office SPA test results
+          path: frontend/back-office-spa/test-results/back-office-spa-junit.xml
           reporter: java-junit
+
+      - name: Upload Back Office SPA test report
+        if: ${{ always() && steps.spa_test_summary.outputs.report_available == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: back-office-spa-test-results
+          path: frontend/back-office-spa/test-results/back-office-spa-junit.xml
+          if-no-files-found: error
 
       - name: Checked application build
         working-directory: frontend

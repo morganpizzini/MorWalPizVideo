@@ -47,8 +47,57 @@ jobs:
         run: yarn build:shared
 
       - name: Run tests
+        id: spa_tests
+        env:
+          NO_COLOR: '1'
         working-directory: frontend/FreezerAnalysis.spa
-        run: yarn test
+        run: |
+          mkdir -p test-results
+          rm -f test-results/freezer-analysis-junit.xml
+          yarn test --reporter=default --reporter=junit --outputFile=test-results/freezer-analysis-junit.xml
+
+      - name: Summarize FreezerAnalysis SPA test results
+        id: spa_test_summary
+        if: ${{ always() && (steps.spa_tests.outcome == 'success' || steps.spa_tests.outcome == 'failure') }}
+        env:
+          TEST_OUTCOME: ${{ steps.spa_tests.outcome }}
+          TEST_REPORT: frontend/FreezerAnalysis.spa/test-results/freezer-analysis-junit.xml
+        run: |
+          if [ "$TEST_OUTCOME" = "success" ]; then
+            result="Passed"
+          else
+            result="Failed"
+          fi
+
+          {
+            echo "## FreezerAnalysis SPA tests"
+            echo
+            echo "**Result:** $result"
+            echo
+            if [ -f "$TEST_REPORT" ]; then
+              echo "**Report:** JUnit results are available in the test-results artifact and the FreezerAnalysis SPA test check."
+              echo "report_available=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "**Report unavailable:** Vitest did not produce a JUnit report. See the test step logs for details."
+              echo "report_available=false" >> "$GITHUB_OUTPUT"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish FreezerAnalysis SPA test results
+        if: ${{ always() && steps.spa_test_summary.outputs.report_available == 'true' }}
+        uses: dorny/test-reporter@v1
+        with:
+          name: FreezerAnalysis SPA test results
+          path: frontend/FreezerAnalysis.spa/test-results/freezer-analysis-junit.xml
+          reporter: java-junit
+
+      - name: Upload FreezerAnalysis SPA test report
+        if: ${{ always() && steps.spa_test_summary.outputs.report_available == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: freezer-analysis-spa-test-results
+          path: frontend/FreezerAnalysis.spa/test-results/freezer-analysis-junit.xml
+          if-no-files-found: error
 
       - name: Check application build
         working-directory: frontend

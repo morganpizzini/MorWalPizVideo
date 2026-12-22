@@ -40,8 +40,30 @@ jobs:
         run: yarn install --frozen-lockfile
 
       - name: Build application
+        id: shop_build
         working-directory: ./frontend
         run: yarn build:shared && yarn workspace morwalpiz-shop.client build
+
+      - name: Summarize Shop client validation
+        if: ${{ always() && (steps.shop_build.outcome == 'success' || steps.shop_build.outcome == 'failure') }}
+        env:
+          BUILD_OUTCOME: ${{ steps.shop_build.outcome }}
+        run: |
+          if [ "$BUILD_OUTCOME" = "success" ]; then
+            build_result="Passed"
+          else
+            build_result="Failed"
+          fi
+
+          {
+            echo "## Shop client validation"
+            echo
+            echo "**Build:** $build_result"
+            echo
+            echo "**Tests:** Not configured for this workspace."
+            echo
+            echo "No test report is available; see the build step logs for details."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   build-and-push-image:
     name: Build and Push Docker Image

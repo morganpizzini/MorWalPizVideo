@@ -29,6 +29,9 @@ jobs:
   validate:
     name: Validate Shooter Booking Client
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -49,8 +52,57 @@ jobs:
         run: yarn build:shared
 
       - name: Test Shooter Booking client
+        id: spa_tests
+        env:
+          NO_COLOR: '1'
         working-directory: frontend
-        run: yarn workspace shooter-booking.client test --passWithNoTests=false
+        run: |
+          mkdir -p shooter-booking.client/test-results
+          rm -f shooter-booking.client/test-results/shooter-booking-junit.xml
+          yarn workspace shooter-booking.client test --passWithNoTests=false --reporter=default --reporter=junit --outputFile=test-results/shooter-booking-junit.xml
+
+      - name: Summarize Shooter Booking test results
+        id: spa_test_summary
+        if: ${{ always() && (steps.spa_tests.outcome == 'success' || steps.spa_tests.outcome == 'failure') }}
+        env:
+          TEST_OUTCOME: ${{ steps.spa_tests.outcome }}
+          TEST_REPORT: frontend/shooter-booking.client/test-results/shooter-booking-junit.xml
+        run: |
+          if [ "$TEST_OUTCOME" = "success" ]; then
+            result="Passed"
+          else
+            result="Failed"
+          fi
+
+          {
+            echo "## Shooter Booking client tests"
+            echo
+            echo "**Result:** $result"
+            echo
+            if [ -f "$TEST_REPORT" ]; then
+              echo "**Report:** JUnit results are available in the test-results artifact and the Shooter Booking test check."
+              echo "report_available=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "**Report unavailable:** Vitest did not produce a JUnit report. See the test step logs for details."
+              echo "report_available=false" >> "$GITHUB_OUTPUT"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish Shooter Booking test results
+        if: ${{ always() && steps.spa_test_summary.outputs.report_available == 'true' }}
+        uses: dorny/test-reporter@v1
+        with:
+          name: Shooter Booking test results
+          path: frontend/shooter-booking.client/test-results/shooter-booking-junit.xml
+          reporter: java-junit
+
+      - name: Upload Shooter Booking test report
+        if: ${{ always() && steps.spa_test_summary.outputs.report_available == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: shooter-booking-test-results
+          path: frontend/shooter-booking.client/test-results/shooter-booking-junit.xml
+          if-no-files-found: error
 
       - name: Build Shooter Booking client
         working-directory: frontend

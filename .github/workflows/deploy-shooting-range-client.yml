@@ -25,6 +25,9 @@ jobs:
   validate:
     name: Validate Shooting Range Client
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
 
     steps:
       - name: Checkout code
@@ -50,8 +53,57 @@ jobs:
         run: yarn workspace shooting-range.client build:all
 
       - name: Test Shooting Range client
+        id: spa_tests
+        env:
+          NO_COLOR: '1'
         working-directory: frontend
-        run: yarn workspace shooting-range.client test --passWithNoTests=false
+        run: |
+          mkdir -p shooting-range.client/test-results
+          rm -f shooting-range.client/test-results/shooting-range-junit.xml
+          yarn workspace shooting-range.client test --passWithNoTests=false --reporter=default --reporter=junit --outputFile=test-results/shooting-range-junit.xml
+
+      - name: Summarize Shooting Range test results
+        id: spa_test_summary
+        if: ${{ always() && (steps.spa_tests.outcome == 'success' || steps.spa_tests.outcome == 'failure') }}
+        env:
+          TEST_OUTCOME: ${{ steps.spa_tests.outcome }}
+          TEST_REPORT: frontend/shooting-range.client/test-results/shooting-range-junit.xml
+        run: |
+          if [ "$TEST_OUTCOME" = "success" ]; then
+            result="Passed"
+          else
+            result="Failed"
+          fi
+
+          {
+            echo "## Shooting Range client tests"
+            echo
+            echo "**Result:** $result"
+            echo
+            if [ -f "$TEST_REPORT" ]; then
+              echo "**Report:** JUnit results are available in the test-results artifact and the Shooting Range test check."
+              echo "report_available=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "**Report unavailable:** Vitest did not produce a JUnit report. See the test step logs for details."
+              echo "report_available=false" >> "$GITHUB_OUTPUT"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish Shooting Range test results
+        if: ${{ always() && steps.spa_test_summary.outputs.report_available == 'true' }}
+        uses: dorny/test-reporter@v1
+        with:
+          name: Shooting Range test results
+          path: frontend/shooting-range.client/test-results/shooting-range-junit.xml
+          reporter: java-junit
+
+      - name: Upload Shooting Range test report
+        if: ${{ always() && steps.spa_test_summary.outputs.report_available == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: shooting-range-test-results
+          path: frontend/shooting-range.client/test-results/shooting-range-junit.xml
+          if-no-files-found: error
 
   build-and-push-image:
     name: Build and Push Docker Image
