@@ -82,7 +82,7 @@ function RecipeProductionContent({
   }, [destination]);
 
   const display = (value: string | number | null | undefined) =>
-    value === null || value === undefined || value === "" ? t("Not set") : String(value);
+    value === null || value === undefined || value === "" ? t("-") : String(value);
 
   return (
     <div>

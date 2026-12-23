@@ -378,7 +378,7 @@ function RecipeDetails({
 
 function RecipeJournalList({ entries }: { entries: WorkshopRecipeJournalEntry[] }) {
   const { culture, t } = useI18n();
-  const display = (value: string | null | undefined) => value || t("Not set");
+  const display = (value: string | null | undefined) => value || t("-");
   if (!entries.length) return <p className="status-note">{t("No journal entries yet")}</p>;
 
   return (
@@ -411,11 +411,11 @@ function RecipeJournalList({ entries }: { entries: WorkshopRecipeJournalEntry[] 
                   }).format(new Date(`${entry.entryDate}T00:00:00Z`))}
                 </time>
               </td>
-              <td>{entry.timeOfDay ? t(entry.timeOfDay) : t("Not set")}</td>
+              <td>{entry.timeOfDay ? t(entry.timeOfDay) : t("-")}</td>
               <td>{display(entry.weather)}</td>
               <td>{entry.temperature
                 ? `${entry.temperature} ${entry.temperatureUnit ?? ""}`.trim()
-                : t("Not set")}</td>
+                : t("-")}</td>
               <td>{display(entry.powerFactor)}</td>
               <td>{display(entry.notes)}</td>
             </tr>
