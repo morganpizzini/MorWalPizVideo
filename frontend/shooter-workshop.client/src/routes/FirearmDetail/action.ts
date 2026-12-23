@@ -31,7 +31,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
       const result = await runOrQueueOffline(
         () => recordWorkshopMaintenance(request),
         "maintenance-create",
-        request,
+        { request },
       );
       return { ok: true as const, intent, offline: result.offline };
     } catch (error) {

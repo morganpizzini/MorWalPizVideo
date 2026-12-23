@@ -8,6 +8,7 @@ using MorWalPiz.Contracts.Contracts.Workshop;
 using MorWalPizVideo.Domain.Workshop;
 using MorWalPizVideo.ServerAPI.Controllers;
 using MorWalPizVideo.BackOffice.Tests.Infrastructure;
+using MorWalPizVideo.Models.Models.Workshop;
 
 namespace MorWalPizVideo.BackOffice.Tests.Features;
 
@@ -337,6 +338,42 @@ public sealed class PublicAccountEndpointTests : IClassFixture<ServerApiWebAppli
             var concealed = await otherAccount.GetAsync(path);
             Assert.Equal(HttpStatusCode.NotFound, concealed.StatusCode);
         }
+    }
+
+    [Fact]
+    public async Task Workshop_maintenance_endpoint_accepts_an_empty_description()
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+        var (csrf, accountId) = await RegisterAccountAsync(client);
+        Firearm firearm;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var service = scope.ServiceProvider.GetRequiredService<WorkshopService>();
+            firearm = await service.CreateFirearmAsync(accountId, new WorkshopFirearmCommand(
+                "Example", "Empty-description test firearm", "9mm", null, null, null, null,
+                IdempotencyKey: $"firearm-{Guid.NewGuid():N}"));
+        }
+
+        var request = new RecordWorkshopMaintenanceRequest
+        {
+            FirearmId = firearm.Id,
+            EventType = WorkshopMaintenanceEventType.Cleaning,
+            Date = DateTime.UtcNow,
+            Description = string.Empty,
+            IdempotencyKey = $"maintenance-{Guid.NewGuid():N}"
+        };
+        using var message = new HttpRequestMessage(HttpMethod.Post, "/api/v1/workshop/maintenance")
+        {
+            Content = JsonContent.Create(request)
+        };
+        message.Headers.Add("X-CSRF-TOKEN", csrf.Token);
+
+        var response = await client.SendAsync(message);
+        var saved = await response.Content.ReadFromJsonAsync<MaintenanceEvent>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(saved);
+        Assert.Equal(string.Empty, saved!.Description);
     }
 
     private async Task<(PublicAccountCsrfContract Csrf, string AccountId)> RegisterAccountAsync(

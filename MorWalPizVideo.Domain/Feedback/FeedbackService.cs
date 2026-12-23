@@ -120,6 +120,25 @@ public sealed class FeedbackService(
             boundedDetails.IndexKey ?? string.Empty,
             boundedDetails.AttemptId ?? requestId);
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(diagnosticIdentity)));
+        var diagnosticDeduplicationKey = boundedDetails.Kind == "ServerApiMongo"
+            ? Convert.ToHexString(SHA256.HashData(new BsonDocument
+            {
+                { "version", 1 },
+                { "kind", boundedDetails.Kind },
+                {
+                    "exceptionType",
+                    boundedDetails.ExceptionType is { } exceptionType
+                        ? new BsonString(exceptionType)
+                        : BsonNull.Value
+                },
+                {
+                    "errorCode",
+                    boundedDetails.ErrorCode is int errorCode
+                        ? new BsonInt32(errorCode)
+                        : BsonNull.Value
+                }
+            }.ToBson()))
+            : null;
         var description = boundedDetails.Kind switch
         {
             "ServerApiMongo" => "ServerAPI encountered an unexpected MongoDB request failure.",
@@ -131,6 +150,7 @@ public sealed class FeedbackService(
             Id = ObjectId.GenerateNewId().ToString(),
             RequestId = requestId,
             Fingerprint = fingerprint,
+            DiagnosticDeduplicationKey = diagnosticDeduplicationKey,
             Application = "System",
             Description = description,
             PagePath = "https://morwalpiz.com/system-diagnostics",
@@ -147,11 +167,30 @@ public sealed class FeedbackService(
             Diagnostic = boundedDetails
         };
 
-        var stored = await repository.AddAsync(feedback, cancellationToken);
-        logger.LogInformation(
-            "Stored system feedback diagnostic {DiagnosticKind} as {FeedbackId}",
-            boundedDetails.Kind,
-            stored.Id);
+        FeedbackModel stored;
+        if (diagnosticDeduplicationKey is not null)
+        {
+            var result = await repository.AddSystemDiagnosticAsync(feedback, now, cancellationToken);
+            stored = result.Feedback;
+            if (result.Created)
+                logger.LogInformation(
+                    "Stored system feedback diagnostic {DiagnosticKind} as {FeedbackId}",
+                    boundedDetails.Kind,
+                    stored.Id);
+            else
+                logger.LogInformation(
+                    "Suppressed duplicate system feedback diagnostic {DiagnosticKind} using {FeedbackId}",
+                    boundedDetails.Kind,
+                    stored.Id);
+        }
+        else
+        {
+            stored = await repository.AddAsync(feedback, cancellationToken);
+            logger.LogInformation(
+                "Stored system feedback diagnostic {DiagnosticKind} as {FeedbackId}",
+                boundedDetails.Kind,
+                stored.Id);
+        }
         return stored;
     }
 

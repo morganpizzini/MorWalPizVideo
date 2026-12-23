@@ -52,6 +52,8 @@ public sealed record Feedback : BaseEntity
     public string RequestId { get; init; } = string.Empty;
     [BsonElement("fingerprint")]
     public string Fingerprint { get; init; } = string.Empty;
+    [BsonElement("diagnosticDeduplicationKey")]
+    public string? DiagnosticDeduplicationKey { get; init; }
     [BsonElement("application")]
     public string Application { get; init; } = string.Empty;
     [BsonElement("description")]

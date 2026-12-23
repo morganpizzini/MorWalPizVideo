@@ -7,7 +7,10 @@ import { useAppStore } from '@/state/appStore';
 import { createAsyncRouteComponent, deferRouteData } from '@/router/asyncData';
 import FeedbackPageView from './Component';
 
-const { updateFeedbackStatus } = vi.hoisted(() => ({ updateFeedbackStatus: vi.fn() }));
+const { deleteFeedback, updateFeedbackStatus } = vi.hoisted(() => ({
+  deleteFeedback: vi.fn(),
+  updateFeedbackStatus: vi.fn(),
+}));
 vi.mock('@morwalpizvideo/services', () => {
   class ApiResponseError extends Error {
     readonly status?: number;
@@ -17,7 +20,7 @@ vi.mock('@morwalpizvideo/services', () => {
       this.name = 'ApiResponseError';
     }
   }
-  return { ApiResponseError, updateFeedbackStatus };
+  return { ApiResponseError, deleteFeedback, updateFeedbackStatus };
 });
 
 import { ApiResponseError } from '@morwalpizvideo/services';
@@ -66,6 +69,7 @@ describe('feedback index component', () => {
   });
   afterEach(() => {
     routers.splice(0).forEach(router => router.dispose());
+    vi.unstubAllGlobals();
   });
 
   it('renders rows and pagination from resolved deferred loader data', async () => {
@@ -123,6 +127,82 @@ describe('feedback index component', () => {
     expect(router.state.location.search).toBe('?status=New&application=Workshop');
   });
 
+  it('changes page size, returns to page one, and preserves filters', async () => {
+    const user = userEvent.setup();
+    const router = renderFeedbackPage('/?page=3&status=New&application=Workshop', {
+      ...feedbackPage,
+      page: 3,
+      total: 100,
+    });
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Items per page' }), '50');
+
+    expect(router.state.location.search).toBe('?status=New&application=Workshop&pageSize=50');
+  });
+
+  it('applies a bulk status to selected visible feedback using each loaded revision', async () => {
+    useAppStore.setState({ effectivePermissions: ['feedback.manage'] });
+    const secondItem = { ...feedbackItem, id: 'feedback-2', revision: 4 };
+    vi.mocked(updateFeedbackStatus).mockResolvedValue(feedbackItem);
+    const user = userEvent.setup();
+    renderFeedbackPage('/', { ...feedbackPage, items: [feedbackItem, secondItem], total: 2 });
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Select all feedback on this page' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Bulk feedback status' }), 'Resolved');
+    await user.click(screen.getByRole('button', { name: 'Apply status' }));
+
+    await screen.findByText('2 feedback items updated; 0 unchanged.');
+    expect(updateFeedbackStatus).toHaveBeenNthCalledWith(1, 'feedback-1', {
+      status: 'Resolved',
+      expectedRevision: 1,
+    });
+    expect(updateFeedbackStatus).toHaveBeenNthCalledWith(2, 'feedback-2', {
+      status: 'Resolved',
+      expectedRevision: 4,
+    });
+    expect(screen.getByText('0 selected')).toBeInTheDocument();
+  });
+
+  it('blocks detail navigation while a bulk update is in progress', async () => {
+    useAppStore.setState({ effectivePermissions: ['feedback.manage'] });
+    let resolveUpdate!: (item: FeedbackItem) => void;
+    vi.mocked(updateFeedbackStatus).mockImplementation(
+      () => new Promise(resolve => { resolveUpdate = resolve; }),
+    );
+    const user = userEvent.setup();
+    const router = renderFeedbackPage('/');
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Select feedback feedback-1' }));
+    await user.click(screen.getByRole('button', { name: 'Apply status' }));
+
+    const openLink = screen.getByRole('link', { name: 'Open' });
+    expect(openLink).toHaveAttribute('aria-disabled', 'true');
+    await user.click(openLink);
+    expect(router.state.location.pathname).toBe('/');
+
+    await act(async () => resolveUpdate({ ...feedbackItem, status: 'Reviewing', revision: 2 }));
+    await screen.findByText('1 feedback item updated; 0 unchanged.');
+  });
+
+  it('confirms bulk deletion and reports partial failures without retrying', async () => {
+    useAppStore.setState({ effectivePermissions: ['feedback.manage'] });
+    const secondItem = { ...feedbackItem, id: 'feedback-2' };
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
+    vi.mocked(deleteFeedback)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Network unavailable'));
+    const user = userEvent.setup();
+    renderFeedbackPage('/', { ...feedbackPage, items: [feedbackItem, secondItem], total: 2 });
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Select all feedback on this page' }));
+    await user.click(screen.getByRole('button', { name: 'Delete selected' }));
+
+    expect(window.confirm).toHaveBeenCalledWith('Permanently delete 2 selected feedback items?');
+    await screen.findByText('1 feedback item deleted. 1 failed.');
+    expect(deleteFeedback).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText(/Feedback feedback-2: could not be deleted/)).toBeInTheDocument();
+  });
+
   it('keeps view-only users read-only', async () => {
     useAppStore.setState({ effectivePermissions: ['feedback.view'] });
     renderFeedbackPage();
@@ -130,6 +210,9 @@ describe('feedback index component', () => {
     await screen.findByText('Recipe save failed on mobile Safari');
     expect(screen.queryByRole('combobox', { name: 'Status for feedback feedback-1' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Update status for feedback feedback-1' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Items per page' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Select feedback feedback-1' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument();
   });
 
   it('shows a recoverable error when a status update fails', async () => {

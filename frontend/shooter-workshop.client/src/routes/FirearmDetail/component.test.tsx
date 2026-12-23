@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { WorkshopComponentCondition } from "@morwalpizvideo/models";
+import type { WorkshopComponentCondition, WorkshopMaintenanceEvent } from "@morwalpizvideo/models";
 import { I18nProvider } from "../../i18n";
-import FirearmDetail, { MaintenanceFeedback } from "./component";
+import FirearmDetail, { MaintenanceFeedback, normalizeMaintenanceEventType } from "./component";
 import type { FirearmDetailLoaderData } from "./loader";
 
 const routers: ReturnType<typeof createMemoryRouter>[] = [];
@@ -43,7 +43,16 @@ function makeComponent(id: string, rounds: number, trackingMode: "Counter" | "In
   };
 }
 
-function makeDetail(components: WorkshopComponentCondition[]): FirearmDetailLoaderData {
+function makeDetail(
+  components: WorkshopComponentCondition[],
+  {
+    archived = true,
+    maintenanceItems = [],
+  }: {
+    archived?: boolean;
+    maintenanceItems?: WorkshopMaintenanceEvent[];
+  } = {},
+): FirearmDetailLoaderData {
   return {
     firearm: {
       id: "firearm-1",
@@ -53,11 +62,11 @@ function makeDetail(components: WorkshopComponentCondition[]): FirearmDetailLoad
       caliber: "9mm",
       totalRounds: 750,
       revision: 1,
-      archived: true,
+      archived,
     },
     components,
     installationHistory: { items: components, page: 1, pageSize: 15, hasMore: false },
-    maintenance: { items: [], page: 1, pageSize: 15, hasMore: false },
+    maintenance: { items: maintenanceItems, page: 1, pageSize: 15, hasMore: false },
     shooting: { items: [], page: 1, pageSize: 15, hasMore: false },
     roundHistory: [],
     replacementCandidates: [],
@@ -157,6 +166,77 @@ describe("Firearm detail component usage", () => {
     expect(screen.getByText("-")).toBeTruthy();
     expect(screen.getByRole("table").textContent).toContain("2026");
     expect(screen.getByRole("link", { name: "Next" }).getAttribute("href")).toBe("/firearms/firearm-1?installationPage=2");
+  });
+
+  it("keeps maintenance entry and history together and places firearm actions in the header", async () => {
+    const detail = makeDetail([], {
+      archived: false,
+      maintenanceItems: [{
+        id: "maintenance-1",
+        accountId: "account-1",
+        firearmId: "firearm-1",
+        eventType: "1",
+        date: "2026-12-11T12:00:00Z",
+        description: "Pre-gara",
+      }, {
+        id: "maintenance-2",
+        accountId: "account-1",
+        firearmId: "firearm-1",
+        eventType: "6",
+        date: "2026-12-12T12:00:00Z",
+        description: "Malfunction note",
+      }, {
+        id: "maintenance-3",
+        accountId: "account-1",
+        firearmId: "firearm-1",
+        eventType: "99",
+        date: "2026-12-13T12:00:00Z",
+        description: "Unknown event note",
+      }],
+    });
+
+    renderDetail(detail);
+
+    const heading = await screen.findByRole("heading", { name: "Maintenance history", level: 2 });
+    const panel = heading.closest(".panel");
+    expect(screen.getAllByRole("heading", { name: "Maintenance history", level: 2 })).toHaveLength(1);
+    expect(panel?.querySelector(".firearm-maintenance-form")).toBeTruthy();
+    expect(panel?.querySelector(".timeline")).toBeTruthy();
+    expect(screen.queryByText("Record activity")).toBeNull();
+    expect(screen.queryByText("Record maintenance")).toBeNull();
+    expect(screen.queryByText("Use the recipe-aware flow so ammunition and component history remain traceable.")).toBeNull();
+
+    const description = screen.getByLabelText("Description") as HTMLInputElement;
+    expect(description.required).toBe(false);
+    expect(screen.getByRole("button", { name: "Save event" }).className).toContain("button-primary");
+    expect(screen.getAllByText("Cleaning").some((element) => element.tagName === "STRONG")).toBe(true);
+    expect(screen.getByText("Pre-gara")).toBeTruthy();
+    expect(screen.getAllByText("Malfunction").find((element) => element.tagName === "STRONG")?.closest("li")?.className)
+      .toContain("timeline-alert");
+    expect(screen.getByText("Unknown event type: 99")).toBeTruthy();
+
+    const actions = panel?.querySelector(".record-actions");
+    expect(actions?.firstElementChild?.textContent).toBe("Record session");
+    expect(actions?.firstElementChild?.getAttribute("href")).toBe("/sessions/shooting?firearmId=firearm-1");
+    expect(actions?.lastElementChild?.textContent).toContain("Archive firearm");
+  });
+
+  it.each([
+    [0, "Inspection"],
+    [1, "Cleaning"],
+    [2, "ComponentMaintenance"],
+    [3, "Replacement"],
+    [4, "CounterAdjustment"],
+    [5, "General"],
+    [6, "Malfunction"],
+  ])("normalizes maintenance event enum value %s to %s", (value, expected) => {
+    expect(normalizeMaintenanceEventType(value)).toBe(expected);
+    expect(normalizeMaintenanceEventType(String(value))).toBe(expected);
+  });
+
+  it("normalizes named maintenance event values and preserves unknown ones", () => {
+    expect(normalizeMaintenanceEventType("malfunction")).toBe("Malfunction");
+    expect(normalizeMaintenanceEventType("not-an-event")).toBeNull();
   });
 
   it("announces a successful maintenance save", async () => {

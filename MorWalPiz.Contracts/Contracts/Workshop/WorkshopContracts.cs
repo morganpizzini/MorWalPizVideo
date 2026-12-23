@@ -135,7 +135,7 @@ public sealed class RecordWorkshopMaintenanceRequest
     public WorkshopMaintenanceEventType EventType { get; init; }
     public DateTime Date { get; init; }
     [Range(0, long.MaxValue)] public long? RoundCountAtEvent { get; init; }
-    [Required, StringLength(2000)] public string Description { get; init; } = string.Empty;
+    [Required(AllowEmptyStrings = true), StringLength(2000)] public string Description { get; init; } = string.Empty;
     [StringLength(4000)] public string? Notes { get; init; }
     [Required, StringLength(80)] public string IdempotencyKey { get; init; } = string.Empty;
 }

@@ -92,7 +92,7 @@ public sealed class ServerApiMongoFeedbackMiddleware(
                 }, timeout.Token);
 
             logger.LogWarning(
-                "Stored ServerAPI Mongo failure feedback for {HttpMethod} {RouteTemplate} with trace {TraceId}, exception {ExceptionType}, and code {ErrorCode}",
+                "ServerAPI Mongo request failed for {HttpMethod} {RouteTemplate} with trace {TraceId}, exception {ExceptionType}, and code {ErrorCode}",
                 context.Request.Method,
                 routeTemplate,
                 context.TraceIdentifier,

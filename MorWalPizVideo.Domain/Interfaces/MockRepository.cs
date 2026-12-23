@@ -897,6 +897,29 @@ namespace MorWalPizVideo.Server.Services.Interfaces
                 return AddItemAsync(feedback);
             }
         }
+        public Task<(Feedback Feedback, bool Created)> AddSystemDiagnosticAsync(
+            Feedback feedback, DateTime now, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var key = feedback.DiagnosticDeduplicationKey;
+            if (feedback.Source != FeedbackSources.System || string.IsNullOrWhiteSpace(key))
+                throw new ArgumentException("A system diagnostic deduplication key is required.", nameof(feedback));
+
+            lock (scenario)
+            {
+                var matching = scenario.Read<Feedback>(_fileName)
+                    .Where(item => item.DiagnosticDeduplicationKey == key)
+                    .ToArray();
+                var existing = matching.FirstOrDefault(item => item.ExpiresAtUtc > now);
+                if (existing is not null)
+                    return Task.FromResult((existing, false));
+
+                foreach (var expired in matching.Where(item => item.ExpiresAtUtc <= now))
+                    scenario.Delete<Feedback>(_fileName, expired.Id);
+
+                return Task.FromResult((scenario.Add(_fileName, feedback), true));
+            }
+        }
         public async Task<IReadOnlyList<Feedback>> ListAsync(FeedbackStatus? status, string? application, int page, int pageSize, DateTime now, CancellationToken cancellationToken = default) =>
             (await GetItemsAsync(item => item.ExpiresAtUtc > now && (!status.HasValue || item.Status == status) &&
                 (string.IsNullOrWhiteSpace(application) || item.Application == application)))

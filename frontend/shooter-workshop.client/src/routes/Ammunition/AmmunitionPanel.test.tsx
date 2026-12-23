@@ -116,9 +116,16 @@ describe("AmmunitionPanel", () => {
     fireEvent.click(screen.getByLabelText("Bullets are not in inventory"));
 
     expect((screen.getByLabelText("Bullet product") as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.getByLabelText("Bullets are not in inventory").closest(".production-tracking-option")?.textContent)
+      .toContain("No bullet stock or cost will be recorded for this production.");
     expect(screen.getAllByDisplayValue("true").map((input) => (input as HTMLInputElement).name))
       .toEqual(["primerUntracked", "bulletUntracked"]);
     expect((screen.getByRole("button", { name: "Create batch" }) as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(screen.getByLabelText("Bullets are not in inventory"));
+    expect((screen.getByLabelText("Bullet product") as HTMLSelectElement).disabled).toBe(false);
+    expect((screen.getByLabelText("Bullet product") as HTMLSelectElement).value).toBe("");
+    expect(screen.queryByText("No bullet stock or cost will be recorded for this production.")).toBeNull();
   });
 
   it("resets the production form after a successful submission", async () => {

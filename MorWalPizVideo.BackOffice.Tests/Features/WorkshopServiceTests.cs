@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
@@ -12,6 +13,25 @@ namespace MorWalPizVideo.BackOffice.Tests.Features;
 
 public sealed class WorkshopServiceTests
 {
+    [Fact]
+    public void Maintenance_request_accepts_empty_description_but_rejects_null_and_overlong_values()
+    {
+        static bool IsValid(string? description)
+        {
+            var request = new RecordWorkshopMaintenanceRequest
+            {
+                Description = description!,
+                IdempotencyKey = "maintenance-validation"
+            };
+            return Validator.TryValidateObject(request, new ValidationContext(request), [], validateAllProperties: true);
+        }
+
+        Assert.True(IsValid(string.Empty));
+        Assert.True(IsValid(new string('x', 2000)));
+        Assert.False(IsValid(null));
+        Assert.False(IsValid(new string('x', 2001)));
+    }
+
     [Fact]
     public void Legacy_supply_products_and_omitted_updates_keep_weight_unknown_or_preserve_it()
     {

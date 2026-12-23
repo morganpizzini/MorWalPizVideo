@@ -55,6 +55,16 @@ existing moderation/revision behavior.
   allowlisted metadata; provider messages, commands, request values and stack
   traces are not stored. Mongo-backed writes are best effort and have a
   two-second timeout.
+- New `ServerApiMongo` records additionally receive a versioned SHA-256
+  deduplication key derived only from diagnostic kind, exception type, and
+  numeric Mongo error code, with a distinct representation for a missing code.
+  A unique partial index enforces this key across concurrent API instances.
+  A repeated live incident returns the original record unchanged: it does not
+  increment a counter, change status, replace diagnostic metadata, or extend
+  retention. Only expired records bearing this key may be removed before a
+  replacement is inserted. Other system diagnostic kinds and public
+  request-ID replay behavior are unchanged. Existing historical records do
+  not have keys and are not migrated, merged, or deleted automatically.
 - System diagnostics are not eligible for feedback triage. The discovery query
   excludes new system records; source reads and eligibility checks reject
   system records already present in triage storage, and uncertain-outcome
@@ -98,7 +108,14 @@ existing moderation/revision behavior.
   prevent the report from being stored. ServerAPI logs a bounded, sanitized
   capture failure; BackOffice index failures are returned by its
   post-deploy initialization endpoint and are not written as feedback. No
-  independent durable incident sink is introduced. See
+  independent durable incident sink is introduced. A unique-index race or
+  provider incompatibility must not be treated as a successful suppression
+  unless the matching live record can be read. Missing error codes deliberately
+  make all diagnostics of the same exception type share one incident key;
+  recurring failures stay suppressed until deletion or 90-day expiry, even
+  if an administrator resolved them. The index must be verified on the target
+  Mongo provider before deploying the dependent ServerAPI version; its
+  post-deploy initializer is non-blocking. See
   [ADR-034](ADR-034-post-deploy-mongo-index-initialization.md).
 
 ## Validation and rollout
@@ -116,3 +133,24 @@ bootstrap the prompt baseline, audit/apply the indexes, verify the Foundry
 Decision-1.1 version 1 contract using synthetic input, and test the fine-grained
 GitHub token in a private non-production repository. Set the cutoff to the
 approved UTC start; no historical backfill is performed.
+
+### Feedback diagnostic deduplication and admin bulk actions (2026-12-23)
+
+- ServerAPI Mongo diagnostics use a canonical, versioned SHA-256 key of kind,
+  exception type and nullable Mongo error code. A unique partial index backs
+  race-safe first-write behavior; duplicates return the unchanged live record,
+  and only logically expired records with that key can be replaced.
+  Historical feedback and other system diagnostic kinds are unchanged.
+- BackOffice managers can change status or permanently delete selected rows
+  from the current feedback page using existing single-record endpoints.
+  Every status call carries its loaded revision; operations run serially and
+  report partial failures. All viewers may choose page sizes 10, 20 or 50 in
+  the URL-backed pagination controls.
+- Focused verification on 2026-12-23: 59 BackOffice tests covering diagnostic
+  middleware, index operations and feedback endpoints passed; 12 feedback SPA
+  tests passed; the BackOffice SPA production build passed. These mock/unit
+  and component checks do not validate provider-specific partial-index
+  behavior or cross-instance atomicity. Apply and audit
+  `feedback.diagnostic_deduplication.unique` on the target Mongo-compatible
+  provider before deploying the dependent ServerAPI code. Historical unkeyed
+  duplicates require deliberate admin cleanup.

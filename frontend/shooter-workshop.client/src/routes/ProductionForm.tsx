@@ -423,34 +423,36 @@ export default function ProductionForm({
         )}
         {inventory.supportsUntrackedProductionSupplies && (
           <>
-            <label>
-              <input
-                type="checkbox"
-                checked={primerUntracked}
-                onChange={(event) => changePrimerTracking(event.target.checked)}
-              />
-              {" "}
-              {t("Primers are not in inventory")}
-            </label>
-            {primerUntracked && (
-              <p className="status-note" role="status">
-                {t("No primer stock or cost will be recorded for this production.")}
-              </p>
-            )}
-            <label>
-              <input
-                type="checkbox"
-                checked={bulletUntracked}
-                onChange={(event) => changeBulletTracking(event.target.checked)}
-              />
-              {" "}
-              {t("Bullets are not in inventory")}
-            </label>
-            {bulletUntracked && (
-              <p className="status-note" role="status">
-                {t("No bullet stock or cost will be recorded for this production.")}
-              </p>
-            )}
+            <div className="production-tracking-option">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={primerUntracked}
+                  onChange={(event) => changePrimerTracking(event.target.checked)}
+                />
+                {t("Primers are not in inventory")}
+              </label>
+              {primerUntracked && (
+                <p className="status-note" role="status">
+                  {t("No primer stock or cost will be recorded for this production.")}
+                </p>
+              )}
+            </div>
+            <div className="production-tracking-option">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={bulletUntracked}
+                  onChange={(event) => changeBulletTracking(event.target.checked)}
+                />
+                {t("Bullets are not in inventory")}
+              </label>
+              {bulletUntracked && (
+                <p className="status-note" role="status">
+                  {t("No bullet stock or cost will be recorded for this production.")}
+                </p>
+              )}
+            </div>
           </>
         )}
         {recipeBulletWeight !== null && recipeBulletWeight !== undefined

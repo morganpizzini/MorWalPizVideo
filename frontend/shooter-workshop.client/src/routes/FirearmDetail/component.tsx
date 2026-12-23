@@ -9,6 +9,62 @@ import type { action } from "./action";
 import type { FirearmDetailLoaderData } from "./loader";
 import { DetailSkeleton } from "../../components/loading/LoadingPrimitives";
 
+const maintenanceEventTypeNames = [
+  "Inspection",
+  "Cleaning",
+  "ComponentMaintenance",
+  "Replacement",
+  "CounterAdjustment",
+  "General",
+  "Malfunction",
+] as const;
+
+export function normalizeMaintenanceEventType(value: string | number): typeof maintenanceEventTypeNames[number] | null {
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? maintenanceEventTypeNames[value] ?? null : null;
+  }
+
+  const normalized = value.trim();
+  if (/^\d+$/.test(normalized)) {
+    const index = Number(normalized);
+    return maintenanceEventTypeNames[index] ?? null;
+  }
+  return maintenanceEventTypeNames.find((name) => name.toLowerCase() === normalized.toLowerCase()) ?? null;
+}
+
+function MaintenanceHistoryContent({
+  detail,
+  searchParams,
+}: {
+  detail: FirearmDetailLoaderData;
+  searchParams: URLSearchParams;
+}) {
+  const { culture, t } = useI18n();
+  return (
+    <>
+      {detail.maintenance.items.length === 0 ? <p>{t("No maintenance recorded.")}</p> : (
+        <ul className="timeline">
+          {detail.maintenance.items.map((event) => {
+            const eventType = normalizeMaintenanceEventType(event.eventType);
+            const eventTypeLabel = eventType
+              ? t(eventType)
+              : t("Unknown event type: {value}", { value: String(event.eventType) });
+            return (
+              <li key={event.id} className={eventType === "Malfunction" ? "timeline-alert" : ""}>
+                <strong>{eventTypeLabel}</strong>
+                <time>{formatDate(event.date, culture)}</time>
+                {event.description && <p>{event.description}</p>}
+                {event.notes && <small>{event.notes}</small>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <HistoryPager kind="maintenance" page={detail.maintenance.page} hasMore={detail.maintenance.hasMore} searchParams={searchParams} />
+    </>
+  );
+}
+
 export default function FirearmDetail() {
   const { data } = useLoaderData() as DeferredRouteData<FirearmDetailLoaderData>;
   const { t } = useI18n();
@@ -84,24 +140,44 @@ function FirearmDetailContent({ detail }: { detail: FirearmDetailLoaderData }) {
         )}
         <HistoryPager kind="installation" page={detail.installationHistory.page} hasMore={detail.installationHistory.hasMore} searchParams={searchParams} />
       </section>
-      {!firearm.archived && <section className="panel firearm-actions">
-        <div className="section-heading"><h2>{t("Record activity")}</h2><form method="post"><input type="hidden" name="intent" value="archive" /><input type="hidden" name="revision" value={firearm.revision} /><button className="button button-quiet" type="submit">{t("Archive firearm")}</button></form></div>
-        <div className="form-grid">
-          <div className="form-panel">
-            <h3>{t("Shooting")}</h3>
-            <p>{t("Use the recipe-aware flow so ammunition and component history remain traceable.")}</p>
-            <Link className="button" to={`/sessions/shooting?firearmId=${encodeURIComponent(firearm.id)}`}>{t("Record session")}</Link>
+      {!firearm.archived ? <section className="panel firearm-actions">
+        <div className="section-heading">
+          <h2>{t("Maintenance history")}</h2>
+          <div className="record-actions">
+            <Link className="button button-primary" to={`/sessions/shooting?firearmId=${encodeURIComponent(firearm.id)}`}>{t("Record session")}</Link>
+            <form method="post">
+              <input type="hidden" name="intent" value="archive" />
+              <input type="hidden" name="revision" value={firearm.revision} />
+              <button className="button button-quiet" type="submit">{t("Archive firearm")}</button>
+            </form>
           </div>
-          <maintenanceFetcher.Form method="post"><input type="hidden" name="intent" value="maintenance" /><input type="hidden" name="idempotencyKey" value={maintenanceKey} /><label>{t("Event type")}<select name="eventType" defaultValue="General"><option value="General">{t("General")}</option><option value="Malfunction">{t("Malfunction")}</option><option value="Cleaning">{t("Cleaning")}</option><option value="Inspection">{t("Inspection")}</option></select></label><label>{t("Effective date and time")}<input name="date" type="datetime-local" defaultValue={localDateTimeInputValue()} required /></label><label>{t("Description")}<input name="description" required /></label><MaintenanceFeedback result={maintenanceResult} submitting={maintenanceFetcher.state !== "idle"} /><button className="button" type="submit" disabled={maintenanceFetcher.state !== "idle"}>{maintenanceFetcher.state === "submitting" ? t("Saving…") : t("Save event")}</button></maintenanceFetcher.Form>
         </div>
+        <maintenanceFetcher.Form method="post" className="form-panel firearm-maintenance-form">
+          <input type="hidden" name="intent" value="maintenance" />
+          <input type="hidden" name="idempotencyKey" value={maintenanceKey} />
+          <label>
+            {t("Event type")}
+            <select name="eventType" defaultValue="General">
+              <option value="General">{t("General")}</option>
+              <option value="Malfunction">{t("Malfunction")}</option>
+              <option value="Cleaning">{t("Cleaning")}</option>
+              <option value="Inspection">{t("Inspection")}</option>
+            </select>
+          </label>
+          <label>{t("Effective date and time")}<input name="date" type="datetime-local" defaultValue={localDateTimeInputValue()} required /></label>
+          <label>{t("Description")}<input name="description" /></label>
+          <div className="feedback-actions">
+            <MaintenanceFeedback result={maintenanceResult} submitting={maintenanceFetcher.state !== "idle"} />
+            <button className="button button-primary" type="submit" disabled={maintenanceFetcher.state !== "idle"}>
+              {maintenanceFetcher.state === "submitting" ? t("Saving…") : t("Save event")}
+            </button>
+          </div>
+        </maintenanceFetcher.Form>
+        <MaintenanceHistoryContent detail={detail} searchParams={searchParams} />
+      </section> : <section className="panel">
+        <div className="section-heading"><h2>{t("Maintenance history")}</h2></div>
+        <MaintenanceHistoryContent detail={detail} searchParams={searchParams} />
       </section>}
-      <section className="panel">
-        <div className="section-heading"><h2>{t("Maintenance history")}</h2><Link className="button button-quiet" to="/sessions/shooting?tab=maintenance">{t("Record maintenance")}</Link></div>
-        {detail.maintenance.items.length === 0 ? <p>{t("No maintenance recorded.")}</p> : (
-          <ul className="timeline">{detail.maintenance.items.map((event) => <li key={event.id} className={event.eventType === "Malfunction" ? "timeline-alert" : ""}><strong>{t(event.eventType)}</strong><time>{formatDate(event.date, culture)}</time><p>{event.description}</p>{event.notes && <small>{event.notes}</small>}</li>)}</ul>
-        )}
-        <HistoryPager kind="maintenance" page={detail.maintenance.page} hasMore={detail.maintenance.hasMore} searchParams={searchParams} />
-      </section>
       <section className="panel firearm-history">
         <div className="section-heading"><h2>{t("Activity history")}</h2><Link className="button button-quiet" to={`/sessions/shooting?firearmId=${encodeURIComponent(firearm.id)}`}>{t("Record session")}</Link></div>
         <section className="round-history-section">

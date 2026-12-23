@@ -187,7 +187,9 @@ stays fixed so shooting-history links are not silently rewritten; the
 production's recipe snapshot also remains unchanged when the current recipe is
 later revised.
 Crimp is stored as a numeric recipe value and copied unchanged into version and
-production snapshots.
+production snapshots. Production tracking controls keep their messages grouped
+with their checkboxes; disabled bullet selection has an explicit theme-aware
+appearance.
 Corrected quantity cannot be less than the amount already consumed.
 Primer and bullet purchase cost is attributed as recorded stock is consumed.
 Powder and case cost is recognized at purchase time without inferring their
@@ -328,6 +330,12 @@ Maintenance and malfunction recording use the existing maintenance-event model;
 `Malfunction` is an additive event value. The detail route also provides
 pre-targeted shooting, maintenance/malfunction, and archive actions while retaining
 the existing account transport, CSRF, idempotency, and server validation rules.
+The maintenance request accepts a non-null description of up to 2,000
+characters, including an empty string. The firearm detail page presents its
+maintenance form and event history in one panel; its record-session action is
+pre-targeted to that firearm. Numeric event enum values from both live and
+offline-cached detail data are normalized to known names for display, with
+unknown values identified rather than mislabelled.
 Component swapping remains a separate follow-up until the durable multi-document
 convergence command is delivered.
 
@@ -1087,7 +1095,12 @@ bounded analytics periods from the authenticated Workshop API; analytics are der
 from immutable operations and historical facts, include reconciliation state, and are
 not cached by the PWA or shared output caching. Firearm detail pagination preserves
 independent maintenance and shooting cursors, and corrected shooting sessions remain
-visible with a superseded label.
+visible with a superseded label. The shooting-session creation dialog filters active
+recipe choices by the selected firearm's nonempty caliber text, ignoring case and
+whitespace only. Changing the firearm clears mismatching draft recipe IDs without
+discarding their quantities; each row must be corrected or removed before submission.
+This client filter is recordkeeping guidance, not a server compatibility or safety
+assessment; historical sessions and correction behavior remain unchanged.
 
 ## Main navigation
 

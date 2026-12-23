@@ -26,21 +26,22 @@ const account = {
   displayName: "Range User",
 };
 
-async function queueMaintenance() {
+async function queueMaintenance(wrappedRequest = true) {
   await rememberOfflineAccount(account);
   await markOfflinePrepared(account.id);
+  const request = {
+    firearmId: "firearm-1",
+    eventType: "Cleaning",
+    date: "2025-01-01T10:00:00.000Z",
+    roundCountAtEvent: null,
+    description: "Cleaned at range",
+    notes: null,
+    idempotencyKey: "maintenance-sync-1",
+  };
   await enqueueOfflineCommand(
     account.id,
     createOfflineCommand("maintenance-create", {
-      request: {
-        firearmId: "firearm-1",
-        eventType: "Cleaning",
-        date: "2025-01-01T10:00:00.000Z",
-        roundCountAtEvent: null,
-        description: "Cleaned at range",
-        notes: null,
-        idempotencyKey: "maintenance-sync-1",
-      },
+      ...(wrappedRequest ? { request } : request),
     }),
   );
 }
@@ -62,6 +63,19 @@ beforeEach(async () => {
 describe("offline command synchronization", () => {
   it("sends a queued operation and removes it after the server accepts it", async () => {
     await queueMaintenance();
+    vi.mocked(recordWorkshopMaintenance).mockResolvedValue({} as never);
+
+    const result = await action({ request: syncRequest() } as ActionFunctionArgs);
+
+    expect(result).toMatchObject({ ok: true, processed: 1 });
+    expect(recordWorkshopMaintenance).toHaveBeenCalledWith(
+      expect.objectContaining({ idempotencyKey: "maintenance-sync-1" }),
+    );
+    expect(await getOfflineState(account.id)).toMatchObject({ pending: 0, blocked: 0 });
+  });
+
+  it("replays an existing detail-form maintenance command with its original identity", async () => {
+    await queueMaintenance(false);
     vi.mocked(recordWorkshopMaintenance).mockResolvedValue({} as never);
 
     const result = await action({ request: syncRequest() } as ActionFunctionArgs);

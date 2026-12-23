@@ -59,6 +59,128 @@ public sealed class ServerApiMongoFeedbackMiddlewareTests
         Assert.DoesNotContain("private-recipe-id", feedback.Diagnostic?.RouteTemplate ?? string.Empty);
         Assert.DoesNotContain("provider details", feedback.Description);
         Assert.DoesNotContain("provider details", feedback.Diagnostic?.ExceptionType ?? string.Empty);
+        Assert.NotNull(feedback.DiagnosticDeduplicationKey);
+
+        Assert.True(await repository.UpdateStatusAsync(
+            feedback.Id,
+            FeedbackStatus.Resolved,
+            feedback.Revision,
+            DateTime.UtcNow,
+            "admin",
+            "Admin"));
+        context.TraceIdentifier = "different-trace";
+        context.Request.Method = HttpMethods.Post;
+
+        var repeated = await Assert.ThrowsAsync<MongoException>(() => middleware.InvokeAsync(context));
+        var afterRepeat = Assert.Single(await repository.ListAsync(null, null, 1, 10, DateTime.UtcNow));
+
+        Assert.Same(original, repeated);
+        Assert.Equal(feedback.Id, afterRepeat.Id);
+        Assert.Equal(FeedbackStatus.Resolved, afterRepeat.Status);
+        Assert.Equal("trace-id", afterRepeat.Diagnostic?.TraceId);
+    }
+
+    [Fact]
+    public async Task Serverapi_diagnostic_identity_includes_exception_type_and_error_code_only()
+    {
+        var repository = new FeedbackMockRepository(new PrimaryScenario());
+        var feedbackService = new FeedbackService(
+            repository,
+            TimeProvider.System,
+            NullLogger<FeedbackService>.Instance);
+
+        var first = await feedbackService.RecordSystemDiagnosticAsync(new FeedbackDiagnosticDetails
+        {
+            Kind = "ServerApiMongo",
+            ExceptionType = "MongoCommandException",
+            ErrorCode = 2,
+            TraceId = "trace-1",
+            RouteTemplate = "/route/one"
+        });
+        var duplicate = await feedbackService.RecordSystemDiagnosticAsync(new FeedbackDiagnosticDetails
+        {
+            Kind = "ServerApiMongo",
+            ExceptionType = "MongoCommandException",
+            ErrorCode = 2,
+            TraceId = "trace-2",
+            RouteTemplate = "/route/two"
+        });
+        var differentCode = await feedbackService.RecordSystemDiagnosticAsync(new FeedbackDiagnosticDetails
+        {
+            Kind = "ServerApiMongo",
+            ExceptionType = "MongoCommandException",
+            ErrorCode = 3
+        });
+        var differentType = await feedbackService.RecordSystemDiagnosticAsync(new FeedbackDiagnosticDetails
+        {
+            Kind = "ServerApiMongo",
+            ExceptionType = "MongoWriteException",
+            ErrorCode = 2
+        });
+        var records = await repository.ListAsync(null, null, 1, 10, DateTime.UtcNow);
+
+        Assert.Equal(first.Id, duplicate.Id);
+        Assert.Equal(first.DiagnosticDeduplicationKey, duplicate.DiagnosticDeduplicationKey);
+        Assert.NotEqual(first.DiagnosticDeduplicationKey, differentCode.DiagnosticDeduplicationKey);
+        Assert.NotEqual(first.DiagnosticDeduplicationKey, differentType.DiagnosticDeduplicationKey);
+        Assert.Equal(3, records.Count);
+    }
+
+    [Fact]
+    public async Task Concurrent_duplicate_diagnostics_share_one_live_feedback_record()
+    {
+        var repository = new FeedbackMockRepository(new PrimaryScenario());
+        var feedbackService = new FeedbackService(
+            repository,
+            TimeProvider.System,
+            NullLogger<FeedbackService>.Instance);
+
+        var records = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ =>
+            feedbackService.RecordSystemDiagnosticAsync(new FeedbackDiagnosticDetails
+            {
+                Kind = "ServerApiMongo",
+                ExceptionType = "MongoCommandException",
+                ErrorCode = 2,
+                TraceId = Guid.NewGuid().ToString("N")
+            })));
+        var stored = await repository.ListAsync(null, null, 1, 20, DateTime.UtcNow);
+
+        Assert.Single(records.Select(record => record.Id).Distinct());
+        Assert.Single(stored);
+    }
+
+    [Fact]
+    public async Task Expired_diagnostic_record_does_not_block_a_new_record_with_the_same_key()
+    {
+        var timeProvider = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        var repository = new FeedbackMockRepository(new PrimaryScenario());
+        var feedbackService = new FeedbackService(
+            repository,
+            timeProvider,
+            NullLogger<FeedbackService>.Instance);
+        var details = new FeedbackDiagnosticDetails
+        {
+            Kind = "ServerApiMongo",
+            ExceptionType = "MongoCommandException",
+            ErrorCode = 2
+        };
+
+        var expired = await feedbackService.RecordSystemDiagnosticAsync(details);
+        timeProvider.Advance(TimeSpan.FromDays(91));
+        var replacement = await feedbackService.RecordSystemDiagnosticAsync(details);
+        var stored = await repository.ListAsync(null, null, 1, 10, timeProvider.GetUtcNow().UtcDateTime);
+
+        Assert.NotEqual(expired.Id, replacement.Id);
+        Assert.Single(stored);
+        Assert.Equal(replacement.Id, stored[0].Id);
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset utcNow = now;
+
+        public override DateTimeOffset GetUtcNow() => utcNow;
+        public void Advance(TimeSpan duration) => utcNow += duration;
     }
 
     [Fact]

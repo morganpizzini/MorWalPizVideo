@@ -37,10 +37,13 @@ import {
   type OfflineCommand,
 } from "../services/offlineStore";
 
-function payload<T>(command: OfflineCommand, key: string): T {
-  const value = command.payload[key];
+function payloadValue<T>(value: unknown, command: OfflineCommand, key: string): T {
   if (!value || typeof value !== "object") throw new Error(`Offline command ${command.id} is missing ${key}.`);
   return value as T;
+}
+
+function payload<T>(command: OfflineCommand, key: string): T {
+  return payloadValue(command.payload[key], command, key);
 }
 
 async function resolveReferences<T>(accountId: string, value: T): Promise<T> {
@@ -149,9 +152,12 @@ async function synchronizeOfflineCommands(accountId: string) {
           await saveOfflineIdMapping(accountId, command.localIds.installation, created.installation.id);
         }
       } else if (command.kind === "maintenance-create") {
+        const requestPayload = "request" in command.payload
+          ? command.payload.request
+          : command.payload;
         const request = await resolveReferences(
           accountId,
-          payload<CreateWorkshopMaintenanceRequest>(command, "request"),
+          payloadValue<CreateWorkshopMaintenanceRequest>(requestPayload, command, "request"),
         );
         await recordWorkshopMaintenance(request);
       } else if (command.kind === "shooting-create") {

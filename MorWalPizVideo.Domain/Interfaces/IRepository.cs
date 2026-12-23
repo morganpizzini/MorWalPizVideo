@@ -36,6 +36,8 @@ namespace MorWalPizVideo.Server.Services.Interfaces
         Task<Feedback?> GetAsync(string id, DateTime now, CancellationToken cancellationToken = default);
         Task<Feedback?> FindByRequestIdAsync(string requestId, CancellationToken cancellationToken = default);
         Task<Feedback> AddAsync(Feedback feedback, CancellationToken cancellationToken = default);
+        Task<(Feedback Feedback, bool Created)> AddSystemDiagnosticAsync(
+            Feedback feedback, DateTime now, CancellationToken cancellationToken = default);
         Task<IReadOnlyList<Feedback>> ListAsync(FeedbackStatus? status, string? application, int page, int pageSize, DateTime now, CancellationToken cancellationToken = default);
         Task<long> CountAsync(FeedbackStatus? status, string? application, DateTime now, CancellationToken cancellationToken = default);
         Task<IReadOnlyList<Feedback>> ListForReporterAsync(string reporterAccountId, int page, int pageSize, DateTime now, CancellationToken cancellationToken = default);

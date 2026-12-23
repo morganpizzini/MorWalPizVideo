@@ -168,6 +168,23 @@ public sealed class MongoIndexOperationsTests
     }
 
     [Fact]
+    public void Feedback_serverapi_diagnostics_have_a_partial_unique_deduplication_index()
+    {
+        var index = MongoIndexOperationsService.Manifest
+            .Single(item => item.Key == "feedback.diagnostic_deduplication.unique");
+
+        Assert.Equal("feedback", index.Collection);
+        Assert.Equal("ux_feedback_diagnostic_deduplication", index.Name);
+        Assert.Equal(new BsonDocument("diagnosticDeduplicationKey", 1), index.Keys);
+        Assert.True(index.Unique);
+        Assert.Equal(
+            new BsonDocument(
+                "diagnosticDeduplicationKey",
+                new BsonDocument("$type", "string")),
+            index.PartialFilter);
+    }
+
+    [Fact]
     public void Feedback_triage_manifest_covers_discovery_due_and_recurrence_queries()
     {
         Assert.Equal(

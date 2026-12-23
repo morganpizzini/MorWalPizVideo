@@ -1249,6 +1249,39 @@ namespace MorWalPizVideo.Server.Services.Interfaces
             _collection.Find(item => item.RequestId == requestId).FirstOrDefaultAsync(cancellationToken);
         public Task<Feedback> AddAsync(Feedback feedback, CancellationToken cancellationToken = default) => AddItemAsync(feedback);
 
+        public async Task<(Feedback Feedback, bool Created)> AddSystemDiagnosticAsync(
+            Feedback feedback, DateTime now, CancellationToken cancellationToken = default)
+        {
+            var key = feedback.DiagnosticDeduplicationKey;
+            if (feedback.Source != FeedbackSources.System || string.IsNullOrWhiteSpace(key))
+                throw new ArgumentException("A system diagnostic deduplication key is required.", nameof(feedback));
+
+            var filters = Builders<Feedback>.Filter;
+            var matchingKey = filters.Eq(item => item.DiagnosticDeduplicationKey, key);
+            var activeKey = matchingKey & filters.Gt(item => item.ExpiresAtUtc, now);
+            var existing = await _collection.Find(activeKey).FirstOrDefaultAsync(cancellationToken);
+            if (existing is not null)
+                return (existing, false);
+
+            await _collection.DeleteManyAsync(
+                matchingKey & filters.Lte(item => item.ExpiresAtUtc, now),
+                cancellationToken);
+
+            try
+            {
+                await _collection.InsertOneAsync(feedback, cancellationToken: cancellationToken);
+                return (feedback, true);
+            }
+            catch (MongoWriteException exception) when (exception.WriteError?.Code == 11000)
+            {
+                existing = await _collection.Find(activeKey).FirstOrDefaultAsync(cancellationToken);
+                if (existing is not null)
+                    return (existing, false);
+
+                throw;
+            }
+        }
+
         public async Task<IReadOnlyList<Feedback>> ListAsync(FeedbackStatus? status, string? application, int page, int pageSize, DateTime now, CancellationToken cancellationToken = default)
         {
             var filter = Builders<Feedback>.Filter.Gt(item => item.ExpiresAtUtc, now);

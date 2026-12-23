@@ -420,6 +420,15 @@ public sealed class MongoIndexOperationsService(IMongoDatabase database) : IMong
             Keys: new BsonDocument("requestId", 1),
             Unique: true),
         new(
+            Key: "feedback.diagnostic_deduplication.unique",
+            Collection: DbCollections.Feedback,
+            Name: "ux_feedback_diagnostic_deduplication",
+            Keys: new BsonDocument("diagnosticDeduplicationKey", 1),
+            Unique: true,
+            PartialFilter: new BsonDocument(
+                "diagnosticDeduplicationKey",
+                new BsonDocument("$type", "string"))),
+        new(
             Key: "feedback.createdat_desc",
             Collection: DbCollections.Feedback,
             Name: "ix_feedback_creationdatetime_desc",

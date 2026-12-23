@@ -83,6 +83,13 @@ BackOffice admin transport, with a dedicated global permission. List/detail
 views disclose the best-effort recording, redaction and truncation, and render
 archived content as inert text. See [ADR-032](adr/ADR-032-platform-email-history.md).
 
+The global feedback list uses URL-backed pagination with 10, 20 or 50 items per
+page. Feedback managers can select visible rows to serially update status with
+each loaded revision or permanently delete them through the existing
+single-record endpoints. Bulk operations report partial outcomes and revalidate;
+they are not transactional and do not select rows across pages. See
+[ADR-033](adr/ADR-033-feedback-report-ai-github-triage.md).
+
 Channel creation and global/self-service editing expose optional `publicBaseUrl`
 configuration. QuickLinks detail generates an external `/quick-links/:url`
 destination only when the selected accessible channel owns the record and has

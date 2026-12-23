@@ -20,6 +20,25 @@ import type { ShootingSessionsLoaderData } from "./loader";
 
 type RecipeRow = WorkshopConsumptionRequest & { key: string };
 
+function normalizeCaliber(caliber: string) {
+  return caliber.replace(/\s+/g, "").toLowerCase();
+}
+
+function matchingRecipesForFirearm(
+  firearmId: string,
+  firearms: WorkshopFirearm[],
+  recipes: WorkshopRecipe[],
+) {
+  const firearm = firearms.find((item) => item.id === firearmId && !item.archived);
+  const firearmCaliber = firearm ? normalizeCaliber(firearm.caliber) : "";
+  return firearmCaliber
+    ? recipes.filter((recipe) =>
+        !isArchivedRecipe(recipe.status)
+        && normalizeCaliber(recipe.caliber) === firearmCaliber,
+      )
+    : [];
+}
+
 export default function ShootingSessions() {
   const { data } = useLoaderData() as DeferredRouteData<ShootingSessionsLoaderData>;
   return <DeferredRoute data={data} fallback={<ShootingLoadingShell />}>{(resolved) => <ShootingSessionsContent data={resolved} />}</DeferredRoute>;
@@ -55,7 +74,7 @@ function ShootingLoadingShell() {
   );
 }
 
-function ShootingSessionsContent({ data }: { data: ShootingSessionsLoaderData }) {
+export function ShootingSessionsContent({ data }: { data: ShootingSessionsLoaderData }) {
   const { t } = useI18n();
   const { session } = useWorkshopAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -71,9 +90,34 @@ function ShootingSessionsContent({ data }: { data: ShootingSessionsLoaderData })
   const [showForm, setShowForm] = useState(false);
   const [historyNotice, setHistoryNotice] = useState("");
   const { firearms, recipes, sessions } = data;
-  const processedResult = useRef<unknown>(null);
+  const selectedFirearm = firearms.find((firearm) => firearm.id === firearmId && !firearm.archived);
+  const availableRecipes = useMemo(
+    () => matchingRecipesForFirearm(firearmId, firearms, recipes),
+    [firearmId, firearms, recipes],
+  );
+  const availableRecipeIds = useMemo(() => new Set(availableRecipes.map((recipe) => recipe.id)), [availableRecipes]);
   const trackedRounds = records.reduce((sum, record) => sum + Math.max(0, record.quantity), 0);
   const totalRounds = trackedRounds + Math.max(0, Number(untracked) || 0);
+  const hasIncompleteRecipeRows = records.some((record) =>
+    !availableRecipeIds.has(record.recipeId)
+    || !Number.isSafeInteger(record.quantity)
+    || record.quantity <= 0,
+  );
+  const canSubmit = fetcher.state === "idle"
+    && totalRounds > 0
+    && Number.isSafeInteger(Number(untracked))
+    && Number(untracked) >= 0
+    && !hasIncompleteRecipeRows;
+  const processedResult = useRef<unknown>(null);
+  const changeFirearm = (nextFirearmId: string) => {
+    const eligibleRecipeIds = new Set(
+      matchingRecipesForFirearm(nextFirearmId, firearms, recipes).map((recipe) => recipe.id),
+    );
+    setFirearmId(nextFirearmId);
+    setRecords((current) => current.map((record) => eligibleRecipeIds.has(record.recipeId)
+      ? record
+      : { ...record, recipeId: "" }));
+  };
   useEffect(() => {
     if (fetcher.state !== "idle" || !fetcher.data?.ok || !("intent" in fetcher.data) || fetcher.data.intent !== "record" ||
         fetcher.data === processedResult.current) return;
@@ -95,13 +139,21 @@ function ShootingSessionsContent({ data }: { data: ShootingSessionsLoaderData })
   }, [fetcher.state, fetcher.data, session.account?.id, firearmId, records]);
 
   const repeatSession = (record: WorkshopShootingSessionRecord) => {
-    setFirearmId(record.session.firearmId);
+    const nextFirearmId = record.session.firearmId;
+    const nextRecipeIds = new Set(
+      matchingRecipesForFirearm(nextFirearmId, firearms, recipes).map((recipe) => recipe.id),
+    );
+    setFirearmId(nextFirearmId);
     setEffectiveAt(localDateTimeInputValue());
     setNotes(record.session.notes ?? "");
     setUntracked(String(record.session.untrackedAmmunition));
     setRecords(record.session.consumptionRecords
       .filter((item) => item.recipeId && item.quantity > 0)
-      .map((item) => ({ key: crypto.randomUUID(), recipeId: item.recipeId ?? "", quantity: item.quantity })));
+      .map((item) => ({
+        key: crypto.randomUUID(),
+        recipeId: item.recipeId && nextRecipeIds.has(item.recipeId) ? item.recipeId : "",
+        quantity: item.quantity,
+      })));
     setIdempotencyKey(crypto.randomUUID());
     setDraftNotice(true);
     setActiveTab("shooting");
@@ -134,25 +186,35 @@ function ShootingSessionsContent({ data }: { data: ShootingSessionsLoaderData })
         <input type="hidden" name="usageSegments" value="[]" />
         <label>
           {t("Firearm")}
-          <select required name="firearmId" value={firearmId} onChange={(event) => setFirearmId(event.target.value)}>
+          <select required name="firearmId" value={firearmId} onChange={(event) => changeFirearm(event.target.value)}>
             <option value="">{t("Select firearm")}</option>
             {firearms.filter((firearm) => !firearm.archived).map((firearm) => (
               <option value={firearm.id} key={firearm.id}>{firearm.nickname || `${firearm.manufacturer} ${firearm.model}`}</option>
             ))}
           </select>
         </label>
+        {!selectedFirearm ? (
+          <p className="status-note" role="status">{t("Select a firearm to see matching recipes.")}</p>
+        ) : availableRecipes.length === 0 ? (
+          <p className="status-note" role="status">{t("No active recipes match this firearm's caliber.")}</p>
+        ) : null}
         <div className="form-grid">
           <label>{t("Effective date and time")}<input name="date" type="datetime-local" required value={effectiveAt} onChange={(event) => setEffectiveAt(event.target.value)} /></label>
           <label>{t("Untracked ammunition")}<input name="untrackedAmmunition" type="number" min="0" required value={untracked} onChange={(event) => setUntracked(event.target.value)} /></label>
           <div className="calculated-field"><span>{t("Total rounds")}</span><strong>{totalRounds}</strong></div>
         </div>
         <label>{t("Notes")}<input name="notes" value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
-        <AmmunitionFields records={records} recipes={recipes} onChange={setRecords} />
+        <AmmunitionFields records={records} recipes={availableRecipes} onChange={setRecords} />
         {draftNotice && <p className="status-note" role="status">{t("Repeated session loaded as a new unsaved draft.")}</p>}
+        {hasIncompleteRecipeRows && (
+          <p className="status-note" role="status">
+            {t("Choose a matching recipe for each ammunition row or remove incomplete rows before saving.")}
+          </p>
+        )}
         {fetcher.state === "idle" && fetcher.data && !fetcher.data.ok && (
           <p className="form-error" role="alert">{shootingErrorMessage(fetcher.data.error, recipes, t)}</p>
         )}
-        <button className="button button-primary" disabled={fetcher.state !== "idle"}>
+        <button className="button button-primary" disabled={!canSubmit}>
           {fetcher.state === "submitting" ? t("Saving…") : t("Record session")}
         </button>
       </fetcher.Form>
@@ -200,7 +262,7 @@ function AmmunitionFields({
               const next = [...records]; next[index] = { ...record, recipeId: event.target.value }; onChange(next);
             }}>
               <option value="">{t("Select recipe")}</option>
-              {recipes.filter((recipe) => !isArchivedRecipe(recipe.status)).map((recipe) => <option value={recipe.id} key={recipe.id}>{recipe.name} · {recipe.caliber}</option>)}
+              {recipes.map((recipe) => <option value={recipe.id} key={recipe.id}>{recipe.name} · {recipe.caliber}</option>)}
             </select>
           </label>
           <label>{t("Quantity")}<input type="number" min="1" required value={record.quantity || ""} onChange={(event) => {
@@ -209,7 +271,14 @@ function AmmunitionFields({
           <button type="button" className="button button-quiet" onClick={() => onChange(records.filter((_, itemIndex) => itemIndex !== index))}>{t("Remove")}</button>
         </div>
       ))}
-      <button type="button" className="button button-quiet" onClick={() => onChange([...records, { key: crypto.randomUUID(), recipeId: "", quantity: 0 }])}>+ {t("Ammunition record")}</button>
+      <button
+        type="button"
+        className="button button-quiet"
+        disabled={recipes.length === 0}
+        onClick={() => onChange([...records, { key: crypto.randomUUID(), recipeId: "", quantity: 0 }])}
+      >
+        + {t("Ammunition record")}
+      </button>
     </fieldset>
   );
 }

@@ -7,7 +7,11 @@ deployment and exact-query verification against Cosmos remain outstanding.
 The BackOffice Mongo index feedback-capture exception described below was
 superseded by [ADR-034](../architecture/adr/ADR-034-post-deploy-mongo-index-initialization.md):
 index failures are returned by the post-deploy endpoint and no longer create
-feedback records. ServerAPI diagnostic capture remains unchanged.
+feedback records. ServerAPI capture scope and privacy remain unchanged; new
+`ServerApiMongo` reports suppress additional records with the same diagnostic
+kind, exception type and Mongo error code. Historical reports are not merged
+or removed. See the
+[deduplication and bulk-edit handoff](feedback-deduplication-bulk-edit-handoff.md).
 
 ## Outcome
 
