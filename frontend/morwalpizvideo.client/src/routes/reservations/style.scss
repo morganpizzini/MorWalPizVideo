@@ -44,6 +44,10 @@
     color: var(--magazine-secondary);
   }
 
+  &__description {
+    white-space: pre-line;
+  }
+
   &__mine {
     margin-block: 1.5rem 2rem;
 

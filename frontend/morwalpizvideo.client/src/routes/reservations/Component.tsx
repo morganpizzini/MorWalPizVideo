@@ -178,7 +178,7 @@ export default function ReservationEventPage() {
       <header className="reservation-page__header">
         <p className="reservation-page__context">EVENTO</p>
         <h1>{event.title}</h1>
-        <p>{event.form.description}</p>
+        <p className="reservation-page__description">{event.form.description}</p>
         <p className="reservation-page__timezone">Orari nel fuso {event.timeZone}.</p>
       </header>
 

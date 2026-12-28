@@ -88,6 +88,15 @@ describe('Reservation event page', () => {
     expect(mocks.getMine).not.toHaveBeenCalled();
   });
 
+  it('preserves line breaks in the event description as text', async () => {
+    event.form.description = 'Scegli un turno.\nPorta un documento.';
+    renderPage();
+
+    const description = await screen.findByText(/Scegli un turno/);
+    expect(description.className).toContain('reservation-page__description');
+    expect(description.textContent).toBe('Scegli un turno.\nPorta un documento.');
+  });
+
   it('validates required answers and sends an account-owned idempotent request', async () => {
     mocks.authenticated = true;
     renderPage();

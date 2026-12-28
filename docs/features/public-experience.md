@@ -35,6 +35,8 @@ and later site-wide alignment supersede it.
   video/Shorts destinations, episode badges, sharing, sponsors/gear/community/
   donations. Use incumbent Sass/Bootstrap; no Tailwind. Shorts promotion is
   fixed content, not a new managed-content/API feature.
+- Homepage feature story and side panels stay side-by-side from 1024px; below
+  that breakpoint the image story spans the content width above the panels.
 - Below 480px use one column; coarse-pointer targets are 44px. Restrict hover to
   fine pointers. Menu needs first focus/trap/Escape/route-close/focus return;
   shell/footer respect safe areas and viewport-fit=cover.

@@ -198,11 +198,13 @@ with Follow and Donation panels. Its latest feed is a four-column desktop grid,
 three columns on tablet, two columns on larger phones, and one column below 480px
 so card titles and metadata remain readable. Article cards follow the same rule.
 The homepage keeps its four newest mixed-feed cards and Shorts independent of
-filter state. Type and category filters live with the "Ancora da scoprire"
-results; categories remain visible as the primary chips, while tags use a
-collapsed disclosure with a selected-count label. Unfiltered discovery starts
-after the newest four items; filtered discovery searches the complete feed, so
-recent matches may also appear there.
+filter state. Its featured story and side panels sit side-by-side from 1024px;
+below that they stack, with the featured story spanning the content width. Type
+and category filters live with the "Ancora da scoprire" results; categories
+remain visible as the primary chips, while tags use a collapsed disclosure
+with a selected-count label. Unfiltered discovery starts after the newest four
+items; filtered discovery searches the complete feed, so recent matches may
+also appear there.
 Matches, calendar, sponsors, accessories, forms, gallery, legal pages, and
 utility pages keep layouts suited to their individual tasks.
 
@@ -260,7 +262,8 @@ consent destinations.
 ## Responsive rules
 
 - 1200px: collapse primary navigation into a menu and stack sponsor/gear regions.
-- 768px: stack the feature region and reduce page gutters.
+- 1024px: stack the homepage feature and its side panels.
+- 768px: reduce page gutters and refine mobile layouts.
 - 480px: use one content column, stack Follow and Donation, and preserve full-width controls.
 - 360px: retain one column and reduce only nonessential spacing.
 - The appearance selector remains touch-sized and moves into the mobile navigation.
