@@ -62,7 +62,7 @@ export default function Maintenance({
           </p>
         )}
         <Dialog open={showForm} title={t("Record maintenance")} closeLabel={t("Close")} onClose={() => setShowForm(false)}>
-        <fetcher.Form method="post" className="panel form-panel">
+        <fetcher.Form method="post" action={embedded ? "/sessions/shooting" : undefined} className="panel form-panel">
           <input type="hidden" name="intent" value="maintenance" />
           <div className="template-row" aria-label={t("Neutral maintenance templates")}>
             <span>{t("Templates")}</span>

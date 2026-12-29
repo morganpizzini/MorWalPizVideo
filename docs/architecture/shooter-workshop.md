@@ -1076,18 +1076,22 @@ closing the modal and failed submissions retaining the draft and error. The shar
 `@morwalpiz/layout`; feature-specific routing, copy, and styling remain in this
 client.
 
-The Shooting Sessions route loads firearms, recipes, sessions, component definitions,
-and physical inventory once, then presents Shooting Sessions and Maintenance as
-URL-selected tabs. Shooting and maintenance creation forms use modal dialogs;
-Repeat as draft selects the shooting tab, generates a fresh idempotency key, and
-opens the populated shooting dialog. `/maintenance` redirects to the Maintenance
-tab. The Dashboard, History, Equipment, and Reconciliation
+Equipment is the canonical `/firearms` workspace. Its Firearms tab shows the
+firearm list followed by recent shooting sessions; Maintenance, Inventory, and
+Catalogue remain URL-selected tabs in the same workspace. Equipment starts the
+shooting reads independently from firearm cards and reuses its account-scoped
+firearm, inventory, and definition requests for the relevant panels. Shooting
+record, correction, archive, delete, and maintenance submissions continue through
+the existing `/sessions/shooting` action boundary. The former
+`/sessions/shooting` page redirects to Equipment, preserving firearm selection and
+the Maintenance tab; `/maintenance` also redirects directly to that tab. Repeat
+as draft generates a fresh idempotency key and opens the populated shooting
+dialog in the Firearms tab. The Dashboard, History, Equipment, and Reconciliation
 routes load their account-scoped read models through colocated loaders. Equipment
-is the canonical `/firearms` workspace and loads firearms, physical component
-inventory, component definitions, and installations once, presenting Firearms,
-Inventory, and Catalogue as URL-selected tabs. The legacy `/components` URL
-redirects to the Inventory tab without issuing a read. Its mutations are owned by
-the Equipment action boundary, which delegates component intents to the focused
+also loads physical component inventory, component definitions, and installations
+once. The legacy `/components` URL redirects to the Inventory tab without issuing
+a read. Equipment mutations are owned by its action boundary, which delegates
+component intents to the focused
 component action. Their mutations are submitted through fetchers, including
 shooting corrections, maintenance events, firearm creation, and projection rebuilds.
 Successful submissions use normal route revalidation. The Dashboard loader requests

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountApiService } from "@morwalpizvideo/services";
 import { action } from "./action";
+import { loader } from "./loader";
 
 const request = (values: Record<string, string>) =>
   new Request("https://workshop.local/sessions/shooting", {
@@ -30,6 +31,24 @@ afterEach(() => {
 });
 
 describe("Shooting sessions route action", () => {
+  it("redirects the retired page to equipment and keeps its maintenance selection", async () => {
+    const response = await loader({
+      request: new Request("https://workshop.local/sessions/shooting?tab=maintenance&firearmId=firearm-1"),
+    } as never);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe("/firearms?tab=maintenance&firearmId=firearm-1");
+  });
+
+  it("redirects session deep links to the firearm section", async () => {
+    const response = await loader({
+      request: new Request("https://workshop.local/sessions/shooting?firearmId=firearm-1"),
+    } as never);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe("/firearms?firearmId=firearm-1");
+  });
+
   it("records recipe quantities and preserves the submitted idempotency key", async () => {
     await expect(action({
       request: request({

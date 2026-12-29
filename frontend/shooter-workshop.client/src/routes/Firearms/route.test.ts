@@ -4,6 +4,8 @@ import {
   getWorkshopComponentInstallations,
   getWorkshopComponents,
   getWorkshopFirearms,
+  getWorkshopRecipes,
+  getWorkshopShootingSessions,
 } from "@morwalpizvideo/services";
 import { loader, firearmsShouldRevalidate } from "./loader";
 import { loader as componentsCompatibilityLoader } from "../Components/loader";
@@ -13,6 +15,8 @@ vi.mock("@morwalpizvideo/services", () => ({
   getWorkshopComponentInstallations: vi.fn(),
   getWorkshopComponents: vi.fn(),
   getWorkshopFirearms: vi.fn(),
+  getWorkshopRecipes: vi.fn(),
+  getWorkshopShootingSessions: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -25,6 +29,8 @@ describe("Equipment route data", () => {
     vi.mocked(getWorkshopComponentDefinitions).mockResolvedValue([]);
     vi.mocked(getWorkshopComponents).mockResolvedValue([]);
     vi.mocked(getWorkshopComponentInstallations).mockResolvedValue([]);
+    vi.mocked(getWorkshopRecipes).mockResolvedValue([]);
+    vi.mocked(getWorkshopShootingSessions).mockResolvedValue([]);
 
     const result = loader();
     await expect(result.firearms).resolves.toEqual([]);
@@ -32,10 +38,22 @@ describe("Equipment route data", () => {
     await expect(result.inventory).resolves.toEqual([]);
     await expect(result.installations).resolves.toEqual([]);
     await expect(result.inventoryPanel).resolves.toEqual([[], [], [], []]);
+    await expect(result.maintenancePanel).resolves.toEqual({
+      firearms: [],
+      definitions: [],
+      inventory: [],
+    });
+    await expect(result.shootingPanel).resolves.toEqual({
+      firearms: [],
+      recipes: [],
+      sessions: [],
+    });
     expect(getWorkshopFirearms).toHaveBeenCalledTimes(1);
     expect(getWorkshopComponentDefinitions).toHaveBeenCalledTimes(1);
     expect(getWorkshopComponents).toHaveBeenCalledTimes(1);
     expect(getWorkshopComponentInstallations).toHaveBeenCalledTimes(1);
+    expect(getWorkshopRecipes).toHaveBeenCalledTimes(1);
+    expect(getWorkshopShootingSessions).toHaveBeenCalledTimes(1);
   });
 
   it("skips revalidation for presentation-only tab and firearm filter changes", () => {

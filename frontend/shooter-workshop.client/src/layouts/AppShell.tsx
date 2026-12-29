@@ -20,8 +20,7 @@ import type { action as offlineAction } from "../routes/offlineAction";
 
 const navigation = [
   ["Dashboard", "/"], ["Equipment", "/firearms"],
-  ["Ammunition", "/ammunition"], ["Inventory", "/inventory"],
-  ["Recordings", "/sessions/shooting"], ["History", "/history"],
+  ["Ammunition", "/ammunition"], ["Economics", "/inventory"], ["History", "/history"],
 ] as const;
 
 type HeaderIcon = "account" | "globe" | "download" | "logout";

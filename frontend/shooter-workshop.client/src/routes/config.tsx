@@ -84,7 +84,7 @@ export const routes: RouteObject[] = [
           return { loader };
         },
       },
-      { path: "maintenance", element: <Navigate to="/sessions/shooting?tab=maintenance" replace /> },
+      { path: "maintenance", element: <Navigate to="/firearms?tab=maintenance" replace /> },
       {
         path: "ammunition",
         lazy: async () => {
@@ -129,12 +129,11 @@ export const routes: RouteObject[] = [
       {
         path: "sessions/shooting",
         lazy: async () => {
-          const [component, loader, action] = await Promise.all([
-            import("./ShootingSessions"),
+          const [loader, action] = await Promise.all([
             import("./ShootingSessions/loader"),
             import("./ShootingSessions/action"),
           ]);
-          return { Component: component.Component, loader: loader.loader, action: action.action };
+          return { loader: loader.loader, action: action.action };
         },
       },
       {

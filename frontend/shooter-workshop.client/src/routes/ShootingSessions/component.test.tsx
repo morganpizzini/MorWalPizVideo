@@ -5,7 +5,7 @@ import type { WorkshopFirearm, WorkshopRecipe } from "@morwalpizvideo/models";
 import { Dialog } from "@morwalpiz/layout";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { I18nProvider } from "../../i18n";
-import type { ShootingSessionsLoaderData } from "./loader";
+import type { ShootingSessionsPanelData } from "./loader";
 import { ShootingSessionsContent } from "./component";
 
 vi.mock("../../auth/AuthProvider", () => ({
@@ -75,13 +75,10 @@ const recipes: WorkshopRecipe[] = [
   },
 ];
 
-const shootingData: ShootingSessionsLoaderData = {
+const shootingData: ShootingSessionsPanelData = {
   firearms,
   recipes,
   sessions: [],
-  definitions: [],
-  inventory: [],
-  batches: [],
 };
 
 const routers: ReturnType<typeof createMemoryRouter>[] = [];
@@ -90,10 +87,10 @@ function renderShootingSessions() {
   const router = createMemoryRouter(
     [{
       id: "shooting",
-      path: "/sessions/shooting",
+      path: "/firearms",
       Component: () => <ShootingSessionsContent data={shootingData} />,
     }],
-    { initialEntries: ["/sessions/shooting"] },
+    { initialEntries: ["/firearms"] },
   );
   routers.push(router);
   return render(<I18nProvider><RouterProvider router={router} /></I18nProvider>);
@@ -134,6 +131,7 @@ describe("Shooting sessions dialog", () => {
     renderShootingSessions();
     await screen.findByText("No shooting sessions recorded.");
     fireEvent.click(await screen.findByRole("button", { name: "+ Record shooting" }));
+    expect(document.querySelector(".shooting-sessions-form")?.getAttribute("action")).toBe("/sessions/shooting");
     fireEvent.change(screen.getByLabelText("Firearm"), { target: { value: "drake" } });
     fireEvent.click(screen.getByRole("button", { name: "+ Ammunition record" }));
 

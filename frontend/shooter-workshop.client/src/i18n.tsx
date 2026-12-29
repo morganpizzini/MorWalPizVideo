@@ -12,7 +12,7 @@ const italian: Record<string, string> = {
   "Firearms": "Armi",
   "Equipment": "Attrezzatura",
   "Open inventory": "Apri magazzino",
-  "Manage firearms, physical inventory and component definitions.": "Gestisci armi, inventario fisico e definizioni dei componenti.",
+  "Manage firearms, shooting history, physical inventory and component definitions.": "Gestisci armi, cronologia di tiro, inventario fisico e definizioni dei componenti.",
   "Inventory": "Inventario",
   "Inventory and finance": "Inventario e finanze",
   "Online purchase records, stock lots and component costs.": "Acquisti online, lotti di scorta e costi dei componenti.",

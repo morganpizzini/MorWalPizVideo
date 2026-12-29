@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useFetcher, useLoaderData, useSearchParams } from "react-router";
-import { Dialog, PageTitle, TabbedWorkspace } from "@morwalpiz/layout";
+import { Navigate, useFetcher, useSearchParams } from "react-router";
+import { Dialog } from "@morwalpiz/layout";
 import type {
   WorkshopConsumptionRequest,
   WorkshopFirearm,
@@ -13,10 +13,7 @@ import { formatDateTime, localDateTimeInputValue } from "../../i18n-formatters";
 import { useWorkshopAuth } from "../../auth/AuthProvider";
 import { readWorkshopPreferences, writeWorkshopPreferences } from "../../services/workshopPreferences";
 import { shootingErrorMessage } from "./feedback";
-import Maintenance from "../Maintenance/component";
-import { DeferredRoute, type DeferredRouteData } from "../shared";
-import { ActivitySkeleton, PanelSkeleton } from "../../components/loading/LoadingPrimitives";
-import type { ShootingSessionsLoaderData } from "./loader";
+import type { ShootingSessionsPanelData } from "./loader";
 
 type RecipeRow = WorkshopConsumptionRequest & { key: string };
 
@@ -40,45 +37,13 @@ function matchingRecipesForFirearm(
 }
 
 export default function ShootingSessions() {
-  const { data } = useLoaderData() as DeferredRouteData<ShootingSessionsLoaderData>;
-  return <DeferredRoute data={data} fallback={<ShootingLoadingShell />}>{(resolved) => <ShootingSessionsContent data={resolved} />}</DeferredRoute>;
+  return <Navigate to="/firearms" replace />;
 }
 
-function ShootingLoadingShell() {
-  const { t } = useI18n();
-  return (
-    <div>
-      <PageTitle title={t("Shooting sessions")} subtitle={t("Record shooting sessions and maintain equipment history.")} />
-      <TabbedWorkspace
-        aria-label={t("Shooting workspace sections")}
-        selectedKey="shooting"
-        onSelectedKeyChange={() => undefined}
-        tabs={[
-          {
-            key: "shooting",
-            label: t("Shooting sessions"),
-            panel: (
-              <section className="panel">
-                <div className="section-heading shooting-history-heading">
-                  <h2>{t("Recent shooting sessions")}</h2>
-                  <button className="button button-primary" type="button" disabled>+ {t("Record shooting")}</button>
-                </div>
-                <ActivitySkeleton />
-              </section>
-            ),
-          },
-          { key: "maintenance", label: t("Maintenance"), panel: <PanelSkeleton /> },
-        ]}
-      />
-    </div>
-  );
-}
-
-export function ShootingSessionsContent({ data }: { data: ShootingSessionsLoaderData }) {
+export function ShootingSessionsContent({ data }: { data: ShootingSessionsPanelData }) {
   const { t } = useI18n();
   const { session } = useWorkshopAuth();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState(searchParams.get("tab") === "maintenance" ? "maintenance" : "shooting");
+  const [searchParams] = useSearchParams();
   const fetcher = useFetcher<typeof action>();
   const [firearmId, setFirearmId] = useState(searchParams.get("firearmId") ?? "");
   const [effectiveAt, setEffectiveAt] = useState(localDateTimeInputValue());
@@ -156,27 +121,13 @@ export function ShootingSessionsContent({ data }: { data: ShootingSessionsLoader
       })));
     setIdempotencyKey(crypto.randomUUID());
     setDraftNotice(true);
-    setActiveTab("shooting");
     setShowForm(true);
   };
 
   return (
-    <div>
-      <PageTitle title={t("Shooting sessions")} subtitle={t("Record shooting sessions and maintain equipment history.")} />
-      <TabbedWorkspace
-        aria-label={t("Shooting workspace sections")}
-        selectedKey={activeTab}
-        onSelectedKeyChange={(key) => {
-          setActiveTab(key);
-          setSearchParams(key === "maintenance" ? { tab: key } : {});
-        }}
-        tabs={[
-          {
-            key: "shooting",
-            label: t("Shooting sessions"),
-            panel: <>
+    <>
       <Dialog open={showForm} title={t("Record shooting")} closeLabel={t("Close")} onClose={() => setShowForm(false)}>
-      <fetcher.Form method="post" className="panel form-panel shooting-sessions-form">
+      <fetcher.Form method="post" action="/sessions/shooting" className="panel form-panel shooting-sessions-form">
         <input type="hidden" name="intent" value="record" />
         <input type="hidden" name="totalRounds" value={totalRounds} />
         <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
@@ -228,16 +179,7 @@ export function ShootingSessionsContent({ data }: { data: ShootingSessionsLoader
         notice={historyNotice}
         onNotice={setHistoryNotice}
       />
-            </>,
-          },
-          {
-            key: "maintenance",
-            label: t("Maintenance"),
-            panel: <Maintenance embedded data={{ firearms, definitions: data.definitions, inventory: data.inventory }} />,
-          },
-        ]}
-      />
-    </div>
+    </>
   );
 }
 
@@ -405,7 +347,7 @@ function ShootingRow({
         idempotencyKey: crypto.randomUUID(),
       }),
       idempotencyKey: crypto.randomUUID(),
-    }, { method: "post" });
+    }, { method: "post", action: "/sessions/shooting" });
   };
   const manage = (intent: "archive" | "delete") => {
     setError("");
@@ -414,7 +356,7 @@ function ShootingRow({
       intent,
       sessionId: session.id,
       idempotencyKey: crypto.randomUUID(),
-    }, { method: "post" });
+    }, { method: "post", action: "/sessions/shooting" });
   };
   return (
     <>
