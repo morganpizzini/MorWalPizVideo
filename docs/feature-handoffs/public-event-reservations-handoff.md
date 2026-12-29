@@ -102,6 +102,10 @@ and limits returned records to 20. This avoids the prior fixed 100-document
 candidate truncation and excludes full/expired slots before the result limit.
 Personal history uses an account-filtered bounded aggregation and cursor.
 
+The public homepage shows the summed remaining capacity across every available
+slot for each event, while retaining the earliest available slot's date as its
+display date.
+
 Elapsed slots with retained history remain immutable and visible to
 administrators, but no longer block configuration changes or republication.
 Administrators can add future slots while an event is published; new slots
@@ -114,6 +118,7 @@ the services they own.
 
 Focused validation performed:
 
+- Homepage availability counter: `yarn --cwd frontend workspace morwalpizvideo.client test src/routes/home/Component.test.tsx` — 11 passed, including the multi-slot capacity regression test; `yarn --cwd frontend workspace morwalpizvideo.client build` — passed.
 - `dotnet test MorWalPizVideo.BackOffice.Tests/MorWalPizVideo.BackOffice.Tests.csproj --configuration Release --no-restore -m:1 -p:BuildInParallel=false --filter "FullyQualifiedName~BackOffice_diagnostics_report_every_declared_feature_flag_and_its_effective_value"` — passed; compiles both API hosts and verifies the shared feature-flag catalog is reported.
 - Loading correction: `yarn --cwd frontend workspace back-office-spa test --passWithNoTests=false --run src/routes/reservationEvents/routes.test.tsx src/routes/reservationEvents/detail/Component.test.tsx src/router/asyncData.test.tsx src/router/guards.test.ts` — 30 passed, with no unhandled rejections.
 - Loading correction: `yarn --cwd frontend workspace back-office-spa test --passWithNoTests=false` — all 466 tests passed; existing Node `TimeoutNaNWarning` warnings remain.

@@ -219,11 +219,15 @@ export default function Index() {
                 </h2>
                 <ul>
                   {data.reservationEvents.map((event) => {
-                    const slot = event.slots
+                    const availableSlots = event.slots
                       .filter((candidate) => candidate.remaining > 0)
-                      .slice()
-                      .sort((left, right) => left.startUtc.localeCompare(right.startUtc))[0];
+                      .sort((left, right) => left.startUtc.localeCompare(right.startUtc));
+                    const slot = availableSlots[0];
                     if (!slot) return null;
+                    const totalRemaining = availableSlots.reduce(
+                      (total, candidate) => total + candidate.remaining,
+                      0,
+                    );
                     const date = new Intl.DateTimeFormat('it-IT', {
                       dateStyle: 'medium',
                       timeStyle: 'short',
@@ -234,7 +238,7 @@ export default function Index() {
                         <Link to={`/reservations/${encodeURIComponent(event.slug || event.id)}`}>
                           <span>{event.title}</span>
                           <span>
-                            {date} · {slot.remaining} posti disponibili
+                            {date} · {totalRemaining} posti disponibili
                           </span>
                           <span className="editorial-text-link">
                             Scopri l'evento <i className="fas fa-arrow-right" aria-hidden="true" />

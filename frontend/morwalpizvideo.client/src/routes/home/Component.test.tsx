@@ -79,6 +79,30 @@ function LocationProbe() {
 }
 
 describe('editorial homepage', () => {
+  it('shows total availability across all available event slots', async () => {
+    const data = makeHomeData();
+    renderHome('/', {
+      ...data,
+      reservationEvents: [{
+        id: 'event-1',
+        slug: 'event-1',
+        title: 'Evento con più turni',
+        timeZone: 'UTC',
+        maxActiveRequestsPerAccount: 1,
+        formVersion: 1,
+        form: { version: 1, title: '', description: '', questions: [] },
+        slots: [
+          { id: 'slot-1', startUtc: '2027-01-02T10:00:00Z', endUtc: '2027-01-02T11:00:00Z', capacity: 5, remaining: 2 },
+          { id: 'slot-2', startUtc: '2027-01-03T10:00:00Z', endUtc: '2027-01-03T11:00:00Z', capacity: 5, remaining: 4 },
+          { id: 'slot-3', startUtc: '2027-01-04T10:00:00Z', endUtc: '2027-01-04T11:00:00Z', capacity: 5, remaining: 0 },
+        ],
+      }],
+    });
+
+    const events = await screen.findByRole('region', { name: 'Prossimi eventi aperti' });
+    expect(within(events).getByText(/6 posti disponibili/)).toBeTruthy();
+  });
+
   it('keeps latest content independent and shows the complete filtered feed in discovery', async () => {
     renderHome();
 

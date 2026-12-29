@@ -276,7 +276,7 @@ const italian: Record<string, string> = {
   "Keep a physical component and its history separate from its reusable definition.": "Tieni separati il componente fisico e la sua storia dalla definizione riutilizzabile.",
   "Open components": "Apri componenti",
   "Create a recipe (optional)": "Crea una ricetta (facoltativo)",
-  "Recordings": "Registrazioni",
+  "Economics": "Economia",
   "Save your own recipe record before recording production or tracked use.": "Salva il tuo record di ricetta prima di registrare produzione o utilizzo tracciato.",
   "Open recipes": "Apri ricette",
   "Record your first activity": "Registra la tua prima attività",
