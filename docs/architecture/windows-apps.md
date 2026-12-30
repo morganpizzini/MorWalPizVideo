@@ -11,6 +11,9 @@ VideoImporter is a .NET 11 WPF application for tenant-aware local media preparat
 - EF Core SQLite persists settings, tenants, schedules, and local state.
 - `ITenantContext` and `ITenantService` coordinate tenant behavior.
 - Configuration loads JSON, user secrets, environment variables, and optional Key Vault.
+- Packaged JSON is resolved relative to the application base directory. The per-user SQLite database and tenant selection are stored under `%LOCALAPPDATA%\MorWalPiz.VideoImporter\`; `DOTNET_ENVIRONMENT=Development` selects a separate `Development` subdirectory. Neither path depends on the launch directory.
+- The repository's manually triggered `Build VideoImporter installer` workflow tests, publishes a self-contained `win-x64` application, compiles a per-user Inno Setup installer, and uploads a versioned 90-day artifact. Installer files live under `%LOCALAPPDATA%\Programs\MorWalPiz.VideoImporter\`; user data remains outside the installation and is retained by uninstall.
+- First-time Azure/Key Vault setup and local install/update steps are in the [VideoImporter install and update runbook](operations/video-importer-install-and-update.md); the accepted distribution and data-path decision is [ADR-037](adr/ADR-037-video-importer-windows-installer.md).
 - YouTube upload is abstracted through `IYouTubeUploadService`.
 - A Generic Host owns configuration and DI; `IHttpClientFactory` creates the named BackOffice client used by `IApiServiceFactory`.
 - Startup pins one absolute SQLite path, applies pending EF migrations, rejects migration history from a newer binary, and verifies the physical tables, columns, primary keys, indexes, and foreign keys against EF's relational model before resolving the main window or database consumers. Migration or schema failure shows a fatal Italian notification, disposes the host, and exits nonzero; startup does not recreate or repair the database.
@@ -77,7 +80,7 @@ InsightScanner is a .NET 11 WPF application that scans external sources and subm
 
 ## Testing Gaps
 
-Neither WPF application has a complete automated suite. VideoImporter tests cover migration upgrades, physical schema drift, unknown migration history, pinned database path, and fail-closed startup. These Windows/WPF tests must execute on Windows; cross-target compilation on Linux does not prove runtime startup. Continue prioritizing tenant isolation, contract serialization, retry/cancellation behavior, and fake external providers before UI automation.
+Neither WPF application has a complete automated suite. VideoImporter tests cover migration upgrades, physical schema drift, unknown migration history, explicit database paths, tenant-selection persistence, and fail-closed startup. The installer workflow and its artifact must still be exercised on GitHub and installed/updated interactively on Windows; cross-target compilation on Linux does not prove runtime startup or installer behavior. Continue prioritizing tenant isolation, contract serialization, retry/cancellation behavior, and fake external providers before UI automation.
 
 ## Desktop Slice 8 Verification (2026-10-01)
 

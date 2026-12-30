@@ -64,7 +64,7 @@ first narrowing boundary.
 | FreezerAnalysis API coverage | `FreezerAnalysis.Api.Tests/FreezerAnalysis.Api.Tests.csproj` | `net11.0`; FreezerAnalysis host, import diagnostics, and deterministic engine behavior |
 | YouTube utilities | `MorWalPizVideo.YouTubeUtilities.Tests/MorWalPizVideo.YouTubeUtilities.Tests.csproj` | `net11.0`; parsing and transformation reliability |
 | InsightScanner Windows tests | `MorWalPiz.InsightScanner.Tests/MorWalPiz.InsightScanner.Tests.csproj` | `net11.0-windows`, WPF; fake scan-service coverage |
-| VideoImporter Windows tests | `MorWalPiz.VideoImporter.Tests/MorWalPiz.VideoImporter.Tests.csproj` | `net11.0-windows`, WPF; image, database compatibility, and channel settings synchronization coverage |
+| VideoImporter Windows tests | `MorWalPiz.VideoImporter.Tests/MorWalPiz.VideoImporter.Tests.csproj` | `net11.0-windows`, WPF; image, database compatibility, channel settings synchronization, per-user paths, and tenant selection persistence |
 
 Restore a selected project, then run it:
 

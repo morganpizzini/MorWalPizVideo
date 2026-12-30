@@ -65,6 +65,7 @@ Excluded:
 34. [Post-deploy Mongo index initialization](adr/ADR-034-post-deploy-mongo-index-initialization.md)
 35. [Public event reservations](adr/ADR-035-public-event-reservations.md)
 36. [Mongo index collection recovery](adr/ADR-036-mongo-index-collection-recovery.md)
+37. [VideoImporter Windows installer](adr/ADR-037-video-importer-windows-installer.md)
 
 ## Architectural Baseline
 

@@ -290,7 +290,9 @@ public sealed class ChannelConfigurationSyncTests
         try
         {
             Directory.SetCurrentDirectory(directory);
-            var database = new DatabaseService(tenantContext);
+            var database = new DatabaseService(
+                tenantContext,
+                Path.Combine(directory, "VideoImporter.db"));
             using (var context = database.CreateContext())
             {
                 await context.Database.EnsureCreatedAsync();

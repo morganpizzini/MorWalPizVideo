@@ -35,7 +35,7 @@ namespace MorWalPiz.VideoImporter.Data
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
-      string dbPath = _databasePath ?? Path.Combine(Directory.GetCurrentDirectory(), "VideoImporter.db");
+      string dbPath = _databasePath ?? VideoImporterPaths.GetDatabasePath();
       optionsBuilder.UseSqlite($"Data Source={dbPath}");
     }
 

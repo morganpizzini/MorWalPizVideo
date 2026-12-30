@@ -40,6 +40,8 @@ For a former filename, consult the
   [MongoDB operations](architecture/mongo-operations.md): operating procedures.
 - [Operations records](architecture/operations/): environment-specific release
   and recovery guidance.
+- [VideoImporter install and update](architecture/operations/video-importer-install-and-update.md):
+  build/download the Windows x64 installer and configure the local machine.
 
 ## Maintenance
 

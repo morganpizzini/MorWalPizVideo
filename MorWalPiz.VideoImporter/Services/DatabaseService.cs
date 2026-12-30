@@ -14,8 +14,15 @@ namespace MorWalPiz.VideoImporter.Services
         private readonly ITenantContext _tenantContext;
 
         public DatabaseService(ITenantContext tenantContext)
+            : this(tenantContext, VideoImporterPaths.GetDatabasePath())
         {
-            _dbPath = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "VideoImporter.db"));
+        }
+
+        public DatabaseService(ITenantContext tenantContext, string databasePath)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+            _dbPath = Path.GetFullPath(databasePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(_dbPath)!);
             _tenantContext = tenantContext;
         }
 

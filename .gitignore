@@ -237,3 +237,4 @@ MorWalPizVideo.Server/credentials.json
 MorWalPizVideo.ServerAPI/credentials.json
 MorWalPiz.VideoImporter/credentials-*.json
 **/test-results/
+/artifacts/VideoImporter/

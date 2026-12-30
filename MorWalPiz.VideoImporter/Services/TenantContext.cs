@@ -5,7 +5,7 @@ namespace MorWalPiz.VideoImporter.Services
 {
     public class TenantContext : ITenantContext
     {
-        private const string SETTINGS_FILE = "tenant-settings.json";
+        private readonly string _settingsFilePath;
         private int _currentTenantId = 1; // Default tenant ID
         private string _currentTenantName = "MorWalPiz";
 
@@ -15,7 +15,14 @@ namespace MorWalPiz.VideoImporter.Services
         public event EventHandler<TenantChangedEventArgs> TenantChanged;
 
         public TenantContext()
+            : this(VideoImporterPaths.GetTenantSettingsPath())
         {
+        }
+
+        public TenantContext(string settingsFilePath)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(settingsFilePath);
+            _settingsFilePath = Path.GetFullPath(settingsFilePath);
             LoadSettings();
         }
 
@@ -23,50 +30,46 @@ namespace MorWalPiz.VideoImporter.Services
         {
             if (_currentTenantId != tenantId)
             {
+                SaveSettings(tenantId, tenantName);
                 _currentTenantId = tenantId;
                 _currentTenantName = tenantName;
-                SaveSettings();
                 TenantChanged?.Invoke(this, new TenantChangedEventArgs(tenantId, tenantName));
             }
         }
 
         private void LoadSettings()
         {
+            string json;
             try
             {
-                if (File.Exists(SETTINGS_FILE))
-                {
-                    var json = File.ReadAllText(SETTINGS_FILE);
-                    var settings = JsonSerializer.Deserialize<TenantSettings>(json);
-                    if (settings != null)
-                    {
-                        _currentTenantId = settings.CurrentTenantId;
-                        _currentTenantName = settings.CurrentTenantName ?? "MorWalPiz";
-                    }
-                }
+                json = File.ReadAllText(_settingsFilePath);
             }
-            catch (Exception)
+            catch (FileNotFoundException)
             {
-                // If loading fails, keep default values
+                return;
             }
+            catch (DirectoryNotFoundException)
+            {
+                return;
+            }
+
+            var settings = JsonSerializer.Deserialize<TenantSettings>(json)
+                ?? throw new InvalidDataException("The saved tenant settings are empty or invalid.");
+            _currentTenantId = settings.CurrentTenantId;
+            _currentTenantName = settings.CurrentTenantName ?? "MorWalPiz";
         }
 
-        private void SaveSettings()
+        private void SaveSettings(int tenantId, string tenantName)
         {
-            try
+            var directory = Path.GetDirectoryName(_settingsFilePath)!;
+            Directory.CreateDirectory(directory);
+            var settings = new TenantSettings
             {
-                var settings = new TenantSettings
-                {
-                    CurrentTenantId = _currentTenantId,
-                    CurrentTenantName = _currentTenantName
-                };
-                var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(SETTINGS_FILE, json);
-            }
-            catch (Exception)
-            {
-                // If saving fails, ignore for now
-            }
+                CurrentTenantId = tenantId,
+                CurrentTenantName = tenantName
+            };
+            var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(_settingsFilePath, json);
         }
 
         private class TenantSettings

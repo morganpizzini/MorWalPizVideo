@@ -34,7 +34,9 @@ public sealed class ImageGenerationTests
             {
                 Directory.SetCurrentDirectory(directory);
                 var tenantContext = new TestTenantContext();
-                var database = new DatabaseService(tenantContext);
+                var database = new DatabaseService(
+                    tenantContext,
+                    Path.Combine(directory, "VideoImporter.db"));
                 string[] knownMigrations;
                 using (var context = database.CreateContext())
                 {
@@ -75,6 +77,7 @@ public sealed class ImageGenerationTests
                 var host = App.CreateHost(configuration, services =>
                 {
                     services.AddSingleton<ITenantContext>(_ => tenantContext);
+                    services.AddSingleton<DatabaseService>(_ => database);
                     services.AddSingleton<IYouTubeUploadService>(_ => upload);
                 });
                 window = await application.StartHostAsync(host, service =>
@@ -167,7 +170,9 @@ public sealed class ImageGenerationTests
         try
         {
             Directory.SetCurrentDirectory(directory);
-            var database = new DatabaseService(new TestTenantContext());
+            var database = new DatabaseService(
+                new TestTenantContext(),
+                Path.Combine(directory, "VideoImporter.db"));
             database.InitializeDatabase();
             using (var context = database.CreateContext())
             {
@@ -200,7 +205,9 @@ public sealed class ImageGenerationTests
             {
                 Directory.SetCurrentDirectory(directory);
                 var tenantContext = new TestTenantContext();
-                var database = new DatabaseService(tenantContext);
+                var database = new DatabaseService(
+                    tenantContext,
+                    Path.Combine(directory, "VideoImporter.db"));
                 database.InitializeDatabase();
                 using (var context = database.CreateContext())
                     context.Database.ExecuteSqlRaw("ALTER TABLE \"Tenants\" DROP COLUMN \"ChannelId\"");

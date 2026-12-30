@@ -59,7 +59,7 @@ namespace MorWalPiz.VideoImporter
             try
             {
                 var configuration = new ConfigurationBuilder()
-                    .SetBasePath(Directory.GetCurrentDirectory())
+                    .SetBasePath(AppContext.BaseDirectory)
                     .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
                     .AddUserSecrets<App>()
                     .AddEnvironmentVariables();
@@ -317,7 +317,7 @@ namespace MorWalPiz.VideoImporter
 
             try
             {
-                return Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "VideoImporter.db"));
+                return VideoImporterPaths.GetDatabasePath();
             }
             catch (Exception)
             {

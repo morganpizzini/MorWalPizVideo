@@ -44,11 +44,12 @@ public sealed class DatabaseMigrationTests
         try
         {
             Directory.SetCurrentDirectory(directory);
+            var databasePath = Path.Combine(directory, "VideoImporter.db");
 
-            using (var context = new AppDbContext(tenantContext))
+            using (var context = new AppDbContext(tenantContext, databasePath))
                 await context.Database.MigrateAsync("20260809223129_changes");
 
-            var database = new DatabaseService(tenantContext);
+            var database = new DatabaseService(tenantContext, databasePath);
             database.InitializeDatabase();
 
             var tenants = await new TenantService(database).GetActiveTenantsAsync();
@@ -116,7 +117,9 @@ public sealed class DatabaseMigrationTests
         try
         {
             Directory.SetCurrentDirectory(firstDirectory);
-            var database = new DatabaseService(new TestTenantContext());
+            var database = new DatabaseService(
+                new TestTenantContext(),
+                Path.Combine(firstDirectory, "VideoImporter.db"));
             Directory.SetCurrentDirectory(secondDirectory);
             database.InitializeDatabase();
 
@@ -147,7 +150,9 @@ public sealed class DatabaseMigrationTests
         try
         {
             Directory.SetCurrentDirectory(directory);
-            await action(new DatabaseService(new TestTenantContext()));
+            await action(new DatabaseService(
+                new TestTenantContext(),
+                Path.Combine(directory, "VideoImporter.db")));
         }
         finally
         {
