@@ -1,13 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { QuestionType } from '@morwalpizvideo/models';
+import { AnswerType, QuestionType } from '@morwalpizvideo/models';
 import { ToastProvider } from '@components/ToastNotification';
 import ReservationEventEditor from './Component';
 
 const mocks = vi.hoisted(() => ({
   loaderData: undefined as unknown,
   saveConfiguration: vi.fn(),
+  createManualReservation: vi.fn(),
 }));
 
 vi.mock('react-router', async () => ({
@@ -17,6 +18,7 @@ vi.mock('react-router', async () => ({
 
 vi.mock('@morwalpizvideo/services', () => ({
   getAdminReservationEvent: vi.fn(),
+  createManualReservationRequest: mocks.createManualReservation,
   getPublicAccountErrorMessage: () => 'The reservation request failed.',
   moderateReservationRequest: vi.fn(),
   saveReservationEventConfiguration: mocks.saveConfiguration,
@@ -33,6 +35,7 @@ const loaderData = {
     timeZone: 'Asia/Tokyo',
     published: false,
     revision: 1,
+    configurationRevision: 1,
     maxActiveRequestsPerAccount: 1,
     withdrawalLimitDays: 0,
     form: {
@@ -61,9 +64,10 @@ describe('reservation event editor', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2035-01-01T04:30:00Z'));
-    vi.stubGlobal('crypto', { randomUUID: () => 'new-option-id' });
+    vi.stubGlobal('crypto', { randomUUID: () => '01234567-89ab-cdef-0123-456789abcdef' });
     mocks.loaderData = loaderData;
     mocks.saveConfiguration.mockReset().mockResolvedValue(loaderData.reservationEvent);
+    mocks.createManualReservation.mockReset().mockResolvedValue(loaderData.reservationEvent);
   });
 
   afterEach(() => {
@@ -127,5 +131,76 @@ describe('reservation event editor', () => {
       'calendar-1',
       expect.objectContaining({ withdrawalLimitDays: 12 })
     );
+  });
+
+  it('saves the configured overbooking allowance', async () => {
+    render(
+      <ToastProvider>
+        <MemoryRouter>
+          <ReservationEventEditor />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add slot' }));
+    fireEvent.change(screen.getByLabelText('Overbooking'), { target: { value: '3' } });
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('button', { name: 'Save configuration' }).closest('form')!);
+      await Promise.resolve();
+    });
+
+    expect(mocks.saveConfiguration).toHaveBeenCalledWith(
+      'calendar-1',
+      expect.objectContaining({
+        configurationRevision: 1,
+        slots: [expect.objectContaining({ capacity: 1, overbooking: 3 })],
+      })
+    );
+  });
+
+  it('creates an accepted manual attendee using the configured question answers', async () => {
+    const reservationEvent = {
+      ...loaderData.reservationEvent,
+      slots: [{
+        id: 'slot-1',
+        startUtc: '2035-02-01T10:00:00Z',
+        endUtc: '2035-02-01T11:00:00Z',
+        capacity: 1,
+        overbooking: 0,
+        remaining: 1,
+        activeRequestCount: 0,
+        admissionRemaining: 1,
+        lifetimeRequestCount: 0,
+        attendees: [],
+      }],
+    };
+    mocks.loaderData = { ...loaderData, reservationEvent };
+    mocks.createManualReservation.mockResolvedValue(reservationEvent);
+    render(
+      <ToastProvider>
+        <MemoryRouter>
+          <ReservationEventEditor />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText('Slot'), { target: { value: 'slot-1' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'First' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add accepted attendee' }));
+      await Promise.resolve();
+    });
+
+    expect(mocks.createManualReservation).toHaveBeenCalledWith('calendar-1', {
+      slotId: 'slot-1',
+      formVersion: 1,
+      answers: [{
+        _t: 'SingleChoiceAnswer',
+        questionId: 'question-1',
+        answerType: AnswerType.SingleChoice,
+        selectedOptionId: 'option-1',
+      }],
+      idempotencyKey: '01234567-89ab-cdef-0123-456789abcdef',
+    });
   });
 });

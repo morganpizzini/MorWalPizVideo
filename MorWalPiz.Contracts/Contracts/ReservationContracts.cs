@@ -95,12 +95,18 @@ public sealed record ReservationSlotConfigurationRequest
 
     [Range(1, int.MaxValue)]
     public required int Capacity { get; init; }
+
+    [Range(0, 500)]
+    public int? Overbooking { get; init; }
 }
 
 public sealed record SaveReservationConfigurationRequest
 {
     [Range(0, long.MaxValue)]
     public required long Revision { get; init; }
+
+    [Range(0, long.MaxValue)]
+    public long? ConfigurationRevision { get; init; }
 
     [StringLength(120)]
     public string? Slug { get; init; }
@@ -133,6 +139,9 @@ public sealed record ReservationRevisionRequest
 {
     [Range(1, long.MaxValue)]
     public required long Revision { get; init; }
+
+    [Range(0, long.MaxValue)]
+    public long? ConfigurationRevision { get; init; }
 }
 
 public sealed record ModerateReservationRequest
@@ -150,6 +159,8 @@ public sealed record AdminReservationAttendeeContract
     public required string AccountId { get; init; }
     public required string DisplayName { get; init; }
     public required string Email { get; init; }
+    public required bool IsManual { get; init; }
+    public string? CreatedByAdminId { get; init; }
 }
 
 public sealed record AdminReservationSlotContract
@@ -158,7 +169,10 @@ public sealed record AdminReservationSlotContract
     public required DateTime StartUtc { get; init; }
     public required DateTime EndUtc { get; init; }
     public required int Capacity { get; init; }
+    public required int Overbooking { get; init; }
     public required int Remaining { get; init; }
+    public required int ActiveRequestCount { get; init; }
+    public required int AdmissionRemaining { get; init; }
     public required int LifetimeRequestCount { get; init; }
     public required AdminReservationAttendeeContract[] Attendees { get; init; }
 }
@@ -173,11 +187,27 @@ public sealed record AdminReservationEventContract
     public required string TimeZone { get; init; }
     public required bool Published { get; init; }
     public required long Revision { get; init; }
+    public required long ConfigurationRevision { get; init; }
     public required int MaxActiveRequestsPerAccount { get; init; }
     public required int WithdrawalLimitDays { get; init; }
     public required ReservationFormContract Form { get; init; }
     public required AdminReservationSlotContract[] Slots { get; init; }
     public required int LifetimeRequestCount { get; init; }
+}
+
+public sealed record CreateManualReservationRequest
+{
+    [Required]
+    public required string SlotId { get; init; }
+
+    [Range(1, int.MaxValue)]
+    public required int FormVersion { get; init; }
+
+    public required CustomFormAnswer[] Answers { get; init; }
+
+    [Required]
+    [StringLength(100, MinimumLength = 16)]
+    public required string IdempotencyKey { get; init; }
 }
 
 public sealed record AdminReservationEventSummaryContract

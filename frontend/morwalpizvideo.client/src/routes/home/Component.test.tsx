@@ -100,7 +100,7 @@ describe('editorial homepage', () => {
     });
 
     const events = await screen.findByRole('region', { name: 'Prossimi eventi aperti' });
-    expect(within(events).getByText(/6 posti disponibili/)).toBeTruthy();
+    expect(within(events).getByText(/6 richieste disponibili/)).toBeTruthy();
   });
 
   it('keeps latest content independent and shows the complete filtered feed in discovery', async () => {

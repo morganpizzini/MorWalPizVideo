@@ -57,6 +57,7 @@ const event: AdminReservationEvent = {
   sourceEventMissing: false,
   published: false,
   revision: 1,
+  configurationRevision: 1,
   timeZone: 'Europe/Rome',
   maxActiveRequestsPerAccount: 1,
   withdrawalLimitDays: 0,
@@ -80,10 +81,14 @@ const event: AdminReservationEvent = {
       startUtc: '2035-01-08T13:00:00Z',
       endUtc: '2035-01-08T14:00:00Z',
       capacity: 2,
+      overbooking: 0,
       remaining: 1,
+      activeRequestCount: 1,
+      admissionRemaining: 1,
       lifetimeRequestCount: 1,
       attendees: [
         {
+          isManual: false,
           accountId: 'account-1',
           displayName: 'Alex',
           email: 'alex@example.test',
@@ -215,6 +220,7 @@ describe('reservation routes through the deferred loading boundary', () => {
     api.save.mockResolvedValueOnce({
       ...event,
       revision: 2,
+      configurationRevision: 1,
       form: { ...event.form, title: 'Updated form' },
     });
     renderReservationRoute('/reservationevents/calendar-1');
@@ -233,19 +239,27 @@ describe('reservation routes through the deferred loading boundary', () => {
       'calendar-1',
       expect.objectContaining({
         revision: 1,
+        configurationRevision: 1,
         slug: 'community-day',
         sourceFormId: 'form-1',
         formTitle: 'Updated form',
+        withdrawalLimitDays: 0,
         timeZone: 'Europe/Rome',
         questions: event.form.questions,
         slots: [
-          {
+          expect.objectContaining({
             id: 'slot-1',
             startLocal: '2035-01-08T14:00',
             endLocal: '2035-01-08T15:00',
             capacity: 2,
-          },
-          { startLocal: expect.any(String), endLocal: expect.any(String), capacity: 1 },
+            overbooking: 0,
+          }),
+          expect.objectContaining({
+            startLocal: expect.any(String),
+            endLocal: expect.any(String),
+            capacity: 1,
+            overbooking: 0,
+          }),
         ],
       })
     );
@@ -301,12 +315,12 @@ describe('reservation routes through the deferred loading boundary', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Publish' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Attendance published.');
-    expect(api.publish).toHaveBeenNthCalledWith(1, 'calendar-1', 1, true);
+    expect(api.publish).toHaveBeenNthCalledWith(1, 'calendar-1', 1, true, 1);
     await user.click(screen.getByRole('button', { name: 'Unpublish' }));
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent('Attendance unpublished.')
     );
-    expect(api.publish).toHaveBeenNthCalledWith(2, 'calendar-1', 2, false);
+    expect(api.publish).toHaveBeenNthCalledWith(2, 'calendar-1', 2, false, 1)
   });
 
   it('accepts and revokes an attendee using the latest returned revision', async () => {
@@ -399,7 +413,7 @@ describe('reservation routes through the deferred loading boundary', () => {
     await user.click(await screen.findByRole('button', { name: button }));
     if (operation === 'save') {
       expect(screen.getByText('Attendance configuration not saved')).toBeInTheDocument();
-      expect(await screen.findAllByRole('alert')).toHaveLength(2);
+      expect(await screen.findAllByRole('alert')).toHaveLength(3);
       expect(screen.getByLabelText('Form title')).toHaveValue('Unsaved attendance');
       expect(screen.getByLabelText('Description')).toHaveValue('Draft description');
       expect(screen.getAllByLabelText('Question')[0]).toHaveValue('Draft question');
@@ -455,7 +469,10 @@ describe('reservation routes through the deferred loading boundary', () => {
         'This event changed since you loaded it. Your changes are still here; reload the page only if you are ready to discard them.'
       )
     ).toHaveLength(2);
-    expect(api.save).toHaveBeenCalledWith('calendar-1', expect.objectContaining({ revision: 1 }));
+    expect(api.save).toHaveBeenCalledWith(
+      'calendar-1',
+      expect.objectContaining({ revision: 2, configurationRevision: 1 })
+    );
     expect(screen.getByLabelText('Form title')).toHaveValue('Unsaved title');
   });
 

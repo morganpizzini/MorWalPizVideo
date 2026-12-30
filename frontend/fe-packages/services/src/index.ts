@@ -70,11 +70,13 @@ export {
   updateMyReservationAnswers,
   revokeMyReservation,
   getAdminReservationEvents,
+  getReservationCalendarEventIds,
   getAdminReservationFormSources,
   getAdminReservationEvent,
   saveReservationEventConfiguration,
   setReservationEventPublished,
   moderateReservationRequest,
+  createManualReservationRequest,
 } from "./reservationService";
 export { getTravelReportPage } from "./travelReportsService";
 export {

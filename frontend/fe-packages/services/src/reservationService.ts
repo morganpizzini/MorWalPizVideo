@@ -1,6 +1,7 @@
 import type {
   AdminReservationEvent,
   AdminReservationFormSource,
+  ManualReservationSubmission,
   PublicReservationEvent,
   ReservationAnswerUpdate,
   ReservationConfigurationRequest,
@@ -169,6 +170,23 @@ export const getAdminReservationEvents = (
     ),
   );
 
+export const getReservationCalendarEventIds = (
+  calendarEventIds: string[],
+): Promise<string[]> => {
+  const query = new URLSearchParams();
+  calendarEventIds.forEach((id) => query.append("ids", id));
+  const suffix = query.toString();
+  return request(
+    adminApiService.get(
+      `${frontendEndpoints.RESERVATION_EVENT_CALENDAR_IDS}${suffix ? `?${suffix}` : ""}`,
+      undefined,
+      "",
+      false,
+      "no-store",
+    ),
+  );
+};
+
 export const getAdminReservationFormSources = (): Promise<AdminReservationFormSource[]> =>
   request(
     adminApiService.get(
@@ -205,11 +223,12 @@ export const setReservationEventPublished = (
   eventId: string,
   revision: number,
   published: boolean,
+  configurationRevision?: number,
 ): Promise<AdminReservationEvent> =>
   request(
     adminApiService.post(
       `${eventPath(eventId)}/${published ? "publish" : "unpublish"}`,
-      { revision },
+      { revision, configurationRevision },
     ),
   );
 
@@ -221,6 +240,17 @@ export const moderateReservationRequest = (
   request(
     adminApiService.post(
       `${eventPath(eventId)}/requests/${encodeURIComponent(requestId)}/status`,
+      body,
+    ),
+  );
+
+export const createManualReservationRequest = (
+  eventId: string,
+  body: ManualReservationSubmission,
+): Promise<AdminReservationEvent> =>
+  request(
+    adminApiService.post(
+      `${eventPath(eventId)}/manual-requests`,
       body,
     ),
   );

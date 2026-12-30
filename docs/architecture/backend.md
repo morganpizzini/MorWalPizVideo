@@ -104,6 +104,32 @@ IDs and versions protect answer edits from source-form replacement; slots
 retain immutable start/end instants after creation. The mock repository
 mirrors query and CAS semantics.
 
+Each slot has additive `overbooking` capacity, defaulting to zero for legacy
+documents. Admission and configuration validation enforce regular capacity plus
+overbooking under the same aggregate CAS; old configuration clients that omit
+the field preserve the saved allowance. Public `remaining` reports regular
+places until those fill, then reports `1` while overbooking capacity remains,
+and `0` when the combined capacity is full. Discovery uses the same combined
+eligibility rule without exposing the allowance or exact overbooking count.
+Admin projections include actual active occupancy and total admission
+remaining.
+
+Administrators may add accepted manual attendees through the channel-scoped
+BackOffice mutation while the event is unpublished. The saved versioned form
+and slot validation, lifetime limit, retention, and CAS apply; manual origin
+and server-derived submitter are stored separately from account ownership.
+Manual entries are excluded from public account history and public DTOs.
+Creation is gated on the existing reservation and Hangfire prerequisites.
+
+The aggregate `revision` remains the concurrency/CAS token for every write.
+`ConfigurationRevision` is separately initialized at `1` and changes only for
+material attendance settings or publication changes; attendance activity and
+no-op configuration saves do not change it. New BackOffice clients use this
+token to avoid treating attendee activity as a conflicting settings edit while
+still committing through aggregate CAS. `formVersion` remains the stale-answer
+guard. See [ADR-035](adr/ADR-035-public-event-reservations.md) and the
+[overbooking and attendance delivery record](../feature-handoffs/reservation-overbooking-attendance-handoff.md).
+
 ServerAPI provides a no-store public slug lookup constrained to the configured
 channel and published events with a live same-channel calendar source. Public
 reservation links use slugs; calendar-event IDs remain the identity for

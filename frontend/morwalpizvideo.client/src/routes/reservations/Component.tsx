@@ -206,7 +206,10 @@ export default function ReservationEventPage() {
       <section className="reservation-page__content" aria-labelledby="reservation-form-heading">
         <div>
           <h2 id="reservation-form-heading">{event.form.title}</h2>
-          <p>Seleziona un turno e invia la richiesta. I posti in attesa di conferma restano riservati.</p>
+          <p>
+            Seleziona un turno e invia la richiesta. Le richieste restano in attesa di conferma;
+            il numero indica le richieste ancora accettate per quel turno.
+          </p>
           <div className="reservation-page__slots" role="radiogroup" aria-label="Scegli un turno">
             {event.slots.map((slot) => {
               const started = Date.parse(slot.startUtc) <= now;
@@ -226,7 +229,11 @@ export default function ReservationEventPage() {
                   <small>
                     {alreadyRequested ? 'Richiesta già inviata' :
                       started ? 'Turno iniziato' :
-                        slot.remaining > 0 ? `${slot.remaining} posti disponibili` : 'Completo'}
+                        slot.remaining > 0
+                        ? slot.remaining === 1
+                          ? '1 richiesta ancora disponibile'
+                          : `${slot.remaining} richieste ancora disponibili`
+                          : 'Completo'}
                   </small>
                 </label>
               );

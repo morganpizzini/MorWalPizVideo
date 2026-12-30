@@ -72,6 +72,8 @@ describe('Reservation event page', () => {
 
   beforeEach(() => {
     event.form.questions[0].questionType = QuestionType.TextInput;
+    event.form.description = 'Scegli un turno.';
+    event.slots[0].remaining = 2;
     mocks.authenticated = false;
     mocks.getMine.mockReset().mockResolvedValue([]);
     mocks.create.mockReset().mockResolvedValue({});
@@ -97,12 +99,24 @@ describe('Reservation event page', () => {
     expect(description.textContent).toBe('Scegli un turno.\nPorta un documento.');
   });
 
+  it('displays the server-reported single request during overbooking', async () => {
+    event.slots[0].remaining = 1;
+    renderPage();
+
+    expect(await screen.findByText('1 richiesta ancora disponibile')).toBeTruthy();
+
+    event.slots[0].remaining = 0;
+    cleanup();
+    renderPage();
+    expect(await screen.findByText('Completo')).toBeTruthy();
+  });
+
   it('validates required answers and sends an account-owned idempotent request', async () => {
     mocks.authenticated = true;
     renderPage();
     await waitFor(() => expect(mocks.getMine).toHaveBeenCalledWith(event.id));
 
-    fireEvent.click(screen.getByRole('radio', { name: /posti disponibili/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /richieste ancora disponibili/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Invia richiesta' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Completa tutte le domande obbligatorie.');
     expect(mocks.create).not.toHaveBeenCalled();
@@ -134,7 +148,7 @@ describe('Reservation event page', () => {
     mocks.authenticated = true;
     renderPage();
     await waitFor(() => expect(mocks.getMine).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('radio', { name: /posti disponibili/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /richieste ancora disponibili/i }));
     const input = screen.getByRole('spinbutton', { name: 'Amount' });
     fireEvent.change(input, { target: { value } });
     fireEvent.click(screen.getByRole('button', { name: 'Invia richiesta' }));

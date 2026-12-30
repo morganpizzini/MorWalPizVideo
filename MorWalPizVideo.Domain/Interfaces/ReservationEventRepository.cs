@@ -11,6 +11,19 @@ public sealed class ReservationEventRepository(IMongoDatabase database)
     : BaseRepository<ReservationEvent>(database, DbCollections.ReservationEvents),
       IReservationEventRepository
 {
+    public async Task<IReadOnlyList<string>> GetCalendarEventIdsWithReservationsAsync(
+        string channelId,
+        IReadOnlyList<string> calendarEventIds)
+    {
+        if (calendarEventIds.Count == 0)
+            return [];
+        return await _collection.Find(item =>
+                item.ChannelId == channelId &&
+                calendarEventIds.Contains(item.CalendarEventId))
+            .Project(item => item.CalendarEventId)
+            .ToListAsync();
+    }
+
     public Task<ReservationEvent?> GetByCalendarEventIdAsync(
         string channelId,
         string calendarEventId) =>
@@ -59,7 +72,14 @@ public sealed class ReservationEventRepository(IMongoDatabase database)
             "slot",
             And(
                 Compare("$gt", "$$slot.startUtc", now),
-                Compare("$lt", activeRequestsForSlot, "$$slot.capacity")));
+                Compare(
+                    "$lt",
+                    activeRequestsForSlot,
+                    new BsonDocument("$add", new BsonArray
+                    {
+                        "$$slot.capacity",
+                        new BsonDocument("$ifNull", new BsonArray { "$$slot.overbooking", 0 })
+                    }))));
         var pipeline = new[]
         {
             new BsonDocument("$match", new BsonDocument
@@ -159,7 +179,7 @@ public sealed class ReservationEventRepository(IMongoDatabase database)
                      Builders<ReservationEvent>.Filter.Eq(item => item.CalendarEventId, calendarEventId) &
                      Builders<ReservationEvent>.Filter.ElemMatch(
                          item => item.Requests,
-                         request => request.AccountId == accountId);
+            request => request.AccountId == accountId && !request.IsManual);
         return _collection.Find(filter).FirstOrDefaultAsync();
     }
 
@@ -176,12 +196,14 @@ public sealed class ReservationEventRepository(IMongoDatabase database)
                 new BsonDocument
                 {
                     { "accountId", accountId },
+                    { "isManual", new BsonDocument("$ne", true) },
                     { "retainedUntilUtc", new BsonDocument("$gt", new BsonDateTime(retainedAfterUtc)) }
                 }))),
             new("$unwind", "$requests"),
             new("$match", new BsonDocument
             {
                 { "requests.accountId", accountId },
+                { "requests.isManual", new BsonDocument("$ne", true) },
                 { "requests.retainedUntilUtc", new BsonDocument("$gt", new BsonDateTime(retainedAfterUtc)) }
             }),
             new("$unwind", "$slots"),
@@ -218,6 +240,7 @@ public sealed class ReservationEventRepository(IMongoDatabase database)
             { "timeZone", 1 },
             { "published", 1 },
             { "revision", 1 },
+            { "configurationRevision", 1 },
             { "maxActiveRequestsPerAccount", 1 },
             { "withdrawalLimitDays", 1 },
             { "formVersion", 1 },
@@ -244,7 +267,7 @@ public sealed class ReservationEventRepository(IMongoDatabase database)
     {
         var filter = Builders<ReservationEvent>.Filter.ElemMatch(
             item => item.Requests,
-            request => request.AccountId == accountId && request.Id == requestId);
+            request => request.AccountId == accountId && request.Id == requestId && !request.IsManual);
         return _collection.Find(filter).FirstOrDefaultAsync();
     }
 
@@ -299,6 +322,16 @@ public sealed class ReservationEventMockRepository(IMockScenario scenario)
     : BaseMockRepository<ReservationEvent>(scenario, DbCollections.ReservationEvents),
       IReservationEventRepository
 {
+    public Task<IReadOnlyList<string>> GetCalendarEventIdsWithReservationsAsync(
+        string channelId,
+        IReadOnlyList<string> calendarEventIds) =>
+        Task.FromResult<IReadOnlyList<string>>(scenario.Read<ReservationEvent>(_fileName)
+            .Where(item =>
+                item.ChannelId == channelId &&
+                calendarEventIds.Contains(item.CalendarEventId, StringComparer.Ordinal))
+            .Select(item => item.CalendarEventId)
+            .ToArray());
+
     public Task<ReservationEvent?> GetByCalendarEventIdAsync(
         string channelId,
         string calendarEventId) =>
@@ -337,7 +370,7 @@ public sealed class ReservationEventMockRepository(IMockScenario scenario)
                             request.SlotId == slot.Id &&
                             request.RetainedUntilUtc > nowUtc &&
                             request.Status is ReservationRequestStatus.Pending or ReservationRequestStatus.Accepted) <
-                        slot.Capacity))
+                        (long)slot.Capacity + slot.Overbooking))
                 .Select(item => (
                     Event: item,
                     Source: scenario.Read<CalendarEvent>(DbCollections.CalendarEvents)
@@ -355,7 +388,7 @@ public sealed class ReservationEventMockRepository(IMockScenario scenario)
                             request.SlotId == slot.Id &&
                             request.RetainedUntilUtc > nowUtc &&
                             request.Status is ReservationRequestStatus.Pending or ReservationRequestStatus.Accepted) <
-                        slot.Capacity)
+                        (long)slot.Capacity + slot.Overbooking)
                     .Min(slot => slot.StartUtc))
                 .ThenBy(item => item.Id, StringComparer.Ordinal)
                 .Take(limit)
@@ -386,7 +419,7 @@ public sealed class ReservationEventMockRepository(IMockScenario scenario)
         Task.FromResult(scenario.Read<ReservationEvent>(_fileName).FirstOrDefault(item =>
             item.ChannelId == channelId &&
             item.CalendarEventId == calendarEventId &&
-            item.Requests.Any(request => request.AccountId == accountId)));
+            item.Requests.Any(request => !request.IsManual && request.AccountId == accountId)));
 
     public Task<IList<ReservationHistoryCandidate>> GetHistoryPageAsync(
         string accountId,
@@ -397,10 +430,12 @@ public sealed class ReservationEventMockRepository(IMockScenario scenario)
     {
         var candidates = scenario.Read<ReservationEvent>(_fileName)
             .Where(item => item.Requests.Any(request =>
+                !request.IsManual &&
                 request.AccountId == accountId &&
                 request.RetainedUntilUtc > retainedAfterUtc))
             .SelectMany(item => item.Requests
                 .Where(request =>
+                    !request.IsManual &&
                     request.AccountId == accountId &&
                     request.RetainedUntilUtc > retainedAfterUtc)
                 .SelectMany(request => item.Slots
@@ -431,6 +466,7 @@ public sealed class ReservationEventMockRepository(IMockScenario scenario)
         string requestId) =>
         Task.FromResult(scenario.Read<ReservationEvent>(_fileName).FirstOrDefault(item =>
             item.Requests.Any(request =>
+                !request.IsManual &&
                 request.AccountId == accountId &&
                 request.Id == requestId)));
 

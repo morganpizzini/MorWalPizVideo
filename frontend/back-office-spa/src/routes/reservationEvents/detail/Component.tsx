@@ -11,7 +11,9 @@ import type {
   ReservationSlotConfiguration,
 } from '@morwalpizvideo/models';
 import { AnswerType, QuestionType } from '@morwalpizvideo/models';
+import { CustomFormQuestions, emptyFormAnswer } from '@morwalpiz/layout';
 import {
+  createManualReservationRequest,
   getPublicAccountErrorMessage,
   moderateReservationRequest,
   saveReservationEventConfiguration,
@@ -27,6 +29,8 @@ interface LoaderData {
 
 interface SlotDraft extends ReservationSlotConfiguration {
   remaining: number;
+  activeRequestCount: number;
+  admissionRemaining: number;
   lifetimeRequestCount: number;
 }
 
@@ -51,9 +55,35 @@ function draftsFrom(event: AdminReservationEvent): SlotDraft[] {
     startLocal: localInput(slot.startUtc, event.timeZone),
     endLocal: localInput(slot.endUtc, event.timeZone),
     capacity: slot.capacity,
+    overbooking: slot.overbooking,
     remaining: slot.remaining,
+    activeRequestCount: slot.activeRequestCount,
+    admissionRemaining: slot.admissionRemaining,
     lifetimeRequestCount: slot.lifetimeRequestCount,
   }));
+}
+
+function initialAnswers(questions: AnyQuestion[]): Record<string, AnyAnswer> {
+  return Object.fromEntries(questions.map(question => [
+    question.questionId,
+    emptyFormAnswer(question),
+  ]));
+}
+
+function isBlank(answer: AnyAnswer | undefined): boolean {
+  if (!answer) return true;
+  switch (answer.answerType) {
+    case AnswerType.Open:
+      return !answer.textResponse.trim();
+    case AnswerType.Email:
+      return !answer.email.trim();
+    case AnswerType.SingleChoice:
+      return !answer.selectedOptionId;
+    case AnswerType.MultipleChoice:
+      return answer.selectedOptionIds.length === 0;
+    case AnswerType.Boolean:
+      return false;
+  }
 }
 
 function newQuestion(): AnyQuestion {
@@ -119,19 +149,27 @@ export default function ReservationEventEditor() {
     data.reservationEvent.withdrawalLimitDays ?? 0
   );
   const [configurationRevision, setConfigurationRevision] = useState(
-    data.reservationEvent.revision
+    data.reservationEvent.configurationRevision
   );
+  const [manualSlotId, setManualSlotId] = useState('');
+  const [manualAnswers, setManualAnswers] = useState(() =>
+    initialAnswers(data.reservationEvent.form.questions)
+  );
+  const [manualSaving, setManualSaving] = useState(false);
+  const [configurationDirty, setConfigurationDirty] = useState(false);
   const [sourceFormId, setSourceFormId] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const draftDirty = useRef(false);
+  const manualKey = useRef<{ signature: string; key: string } | null>(null);
 
   const updateEvent = useCallback((updated: AdminReservationEvent, resetConfiguration = true) => {
     setEvent(updated);
     if (!resetConfiguration) return;
     draftDirty.current = false;
-    setConfigurationRevision(updated.revision);
+    setConfigurationDirty(false);
+    setConfigurationRevision(updated.configurationRevision);
     setSlots(draftsFrom(updated));
     setQuestions(updated.form.questions);
     setFormTitle(updated.form.title);
@@ -141,6 +179,9 @@ export default function ReservationEventEditor() {
     setTimeZone(updated.timeZone);
     setAccountLimit(updated.maxActiveRequestsPerAccount);
     setWithdrawalLimitDays(updated.withdrawalLimitDays ?? 0);
+    setManualSlotId('');
+    setManualAnswers(initialAnswers(updated.form.questions));
+    manualKey.current = null;
   }, []);
 
   useEffect(() => {
@@ -158,9 +199,11 @@ export default function ReservationEventEditor() {
     setError('');
     setMessage('');
     draftDirty.current = true;
+    setConfigurationDirty(true);
     setSaving(true);
     const request: ReservationConfigurationRequest = {
-      revision: configurationRevision,
+      revision: event.revision,
+      configurationRevision,
       slug,
       sourceFormId: sourceFormId || undefined,
       timeZone,
@@ -169,11 +212,12 @@ export default function ReservationEventEditor() {
       formTitle,
       formDescription,
       questions,
-      slots: slots.map(({ id, startLocal, endLocal, capacity }) => ({
+      slots: slots.map(({ id, startLocal, endLocal, capacity, overbooking }) => ({
         id,
         startLocal,
         endLocal,
         capacity,
+        overbooking,
       })),
     };
     try {
@@ -219,12 +263,65 @@ export default function ReservationEventEditor() {
     }
   };
 
+  const addManualAttendee = async (formEvent: FormEvent<HTMLFormElement>) => {
+    formEvent.preventDefault();
+    setError('');
+    setMessage('');
+    const slot = event.slots.find(candidate => candidate.id === manualSlotId);
+    if (!slot || Date.parse(slot.startUtc) <= Date.now()) {
+      setError('Choose a future slot before adding an attendee.');
+      return;
+    }
+    if (configurationDirty) {
+      setError('Save or discard attendance settings before adding an attendee.');
+      return;
+    }
+    if (event.form.questions.some(question =>
+      question.isRequired && isBlank(manualAnswers[question.questionId]))) {
+      setError('Complete every required attendee question.');
+      return;
+    }
+    const answers = event.form.questions
+      .map(question => manualAnswers[question.questionId] ?? emptyFormAnswer(question))
+      .filter(answer => !isBlank(answer));
+    const signature = JSON.stringify([slot.id, event.form.version, answers]);
+    if (manualKey.current?.signature !== signature) {
+      manualKey.current = { signature, key: crypto.randomUUID() };
+    }
+
+    setManualSaving(true);
+    try {
+      const updated = await createManualReservationRequest(event.calendarEventId, {
+        slotId: slot.id,
+        formVersion: event.form.version,
+        answers,
+        idempotencyKey: manualKey.current.key,
+      });
+      updateEvent(updated);
+      setMessage('Accepted attendee added.');
+    } catch (requestError) {
+      const failureMessage = getPublicAccountErrorMessage(requestError);
+      setError(failureMessage);
+      toast.show('Attendee not added', failureMessage, {
+        variant: 'danger',
+        autohide: false,
+      });
+    } finally {
+      setManualSaving(false);
+    }
+  };
+
   const togglePublished = async () => {
     setError('');
     setMessage('');
     try {
       updateEvent(
-        await setReservationEventPublished(event.calendarEventId, event.revision, !event.published),
+        await setReservationEventPublished(
+          event.calendarEventId,
+          event.revision,
+          !event.published,
+          event.configurationRevision
+        ),
         !draftDirty.current
       );
       setMessage(event.published ? 'Attendance unpublished.' : 'Attendance published.');
@@ -313,7 +410,8 @@ export default function ReservationEventEditor() {
               </Button>
             </div>
             <p className="mb-0">
-              Revision {event.revision} · {event.lifetimeRequestCount} lifetime requests
+              Configuration revision {event.configurationRevision} · {event.lifetimeRequestCount}{' '}
+              lifetime requests
             </p>
           </Card.Body>
         </Card>
@@ -324,11 +422,13 @@ export default function ReservationEventEditor() {
           onSubmit={saveConfiguration}
           onChange={() => {
             draftDirty.current = true;
+            setConfigurationDirty(true);
           }}
           onClick={formEvent => {
             const target = formEvent.target;
             if (target instanceof Element && target.closest('button[type="button"]')) {
               draftDirty.current = true;
+              setConfigurationDirty(true);
             }
           }}
         >
@@ -628,7 +728,10 @@ export default function ReservationEventEditor() {
                           startLocal: localInput(start.toISOString(), timeZone),
                           endLocal: localInput(end.toISOString(), timeZone),
                           capacity: 1,
+                          overbooking: 0,
                           remaining: 1,
+                          activeRequestCount: 0,
+                          admissionRemaining: 1,
                           lifetimeRequestCount: 0,
                         },
                       ]);
@@ -641,7 +744,7 @@ export default function ReservationEventEditor() {
                   <fieldset key={slot.id ?? `new-${index}`} className="border rounded p-3 mb-3">
                     <legend className="float-none w-auto px-2">Slot {index + 1}</legend>
                     <div className="row g-3">
-                      <div className="col-md-5">
+                      <div className="col-md-4">
                         <Form.Label htmlFor={`reservation-slot-${index}-start`}>
                           Start ({timeZone})
                         </Form.Label>
@@ -660,7 +763,7 @@ export default function ReservationEventEditor() {
                           }
                         />
                       </div>
-                      <div className="col-md-5">
+                      <div className="col-md-4">
                         <Form.Label htmlFor={`reservation-slot-${index}-end`}>
                           End ({timeZone})
                         </Form.Label>
@@ -686,7 +789,7 @@ export default function ReservationEventEditor() {
                         <Form.Control
                           id={`reservation-slot-${index}-capacity`}
                           type="number"
-                          min={Math.max(1, slot.capacity - slot.remaining)}
+                          min={Math.max(1, slot.activeRequestCount - (slot.overbooking ?? 0))}
                           max={500}
                           value={slot.capacity}
                           required
@@ -701,9 +804,32 @@ export default function ReservationEventEditor() {
                           }
                         />
                       </div>
+                      <div className="col-md-2">
+                        <Form.Label htmlFor={`reservation-slot-${index}-overbooking`}>
+                          Overbooking
+                        </Form.Label>
+                        <Form.Control
+                          id={`reservation-slot-${index}-overbooking`}
+                          type="number"
+                          min={0}
+                          max={500}
+                          value={slot.overbooking ?? 0}
+                          required
+                          onChange={input =>
+                            setSlots(current =>
+                              current.map((item, i) =>
+                                i === index
+                                  ? { ...item, overbooking: Number(input.target.value) }
+                                  : item
+                              )
+                            )
+                          }
+                        />
+                      </div>
                       <div className="col-12 d-flex justify-content-between align-items-center">
                         <small>
-                          {slot.capacity - slot.remaining} active · {slot.lifetimeRequestCount}{' '}
+                          {slot.activeRequestCount} active · {slot.remaining} regular places and{' '}
+                          {slot.admissionRemaining} total places remaining · {slot.lifetimeRequestCount}{' '}
                           lifetime requests
                         </small>
                         <Button
@@ -731,6 +857,67 @@ export default function ReservationEventEditor() {
             </div>
           </fieldset>
         </Form>
+      )}
+
+      {!event.sourceEventMissing && (
+        <section aria-labelledby="manual-attendee-heading" className="mb-5">
+          <Card>
+            <Card.Body>
+              <h2 id="manual-attendee-heading" className="h4">Add an attendee</h2>
+              <p>
+                This creates an accepted attendee entry. The answers identify the person;
+                no public account is required.
+              </p>
+              {configurationDirty && (
+                <Alert variant="warning">
+                  Save or discard attendance settings before adding an attendee.
+                </Alert>
+              )}
+              <Form onSubmit={addManualAttendee}>
+                <fieldset disabled={manualSaving || configurationDirty} className="border-0 p-0 m-0">
+                  <Form.Group className="mb-3">
+                    <Form.Label htmlFor="manual-attendee-slot">Slot</Form.Label>
+                    <Form.Select
+                      id="manual-attendee-slot"
+                      value={manualSlotId}
+                      required
+                      onChange={input => setManualSlotId(input.target.value)}
+                    >
+                      <option value="">Choose a future slot</option>
+                      {event.slots
+                        .filter(slot => Date.parse(slot.startUtc) > Date.now())
+                        .map(slot => (
+                          <option key={slot.id} value={slot.id}>
+                            {new Intl.DateTimeFormat(undefined, {
+                              dateStyle: 'medium',
+                              timeStyle: 'short',
+                              timeZone: event.timeZone,
+                            }).format(new Date(slot.startUtc))}
+                          </option>
+                        ))}
+                    </Form.Select>
+                  </Form.Group>
+                  {event.form.questions.length > 0 && (
+                    <CustomFormQuestions
+                      questions={event.form.questions}
+                      answers={manualAnswers}
+                      onAnswerChange={(question, answer) =>
+                        setManualAnswers(current => ({
+                          ...current,
+                          [question.questionId]: answer,
+                        }))
+                      }
+                      disabled={manualSaving}
+                    />
+                  )}
+                  <Button type="submit" disabled={manualSaving || !manualSlotId}>
+                    {manualSaving ? 'Adding attendee…' : 'Add accepted attendee'}
+                  </Button>
+                </fieldset>
+              </Form>
+            </Card.Body>
+          </Card>
+        </section>
       )}
 
       <section aria-labelledby="attendees-heading" className="mb-5">

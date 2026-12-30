@@ -1,12 +1,17 @@
 import { CalendarEvent } from '@morwalpizvideo/models';
-import { get, endpoints } from '@morwalpizvideo/services';
+import { get, endpoints, getReservationCalendarEventIds } from '@morwalpizvideo/services';
 
 export default async function loader() {
-  try {
-    const events: CalendarEvent[] = await get(endpoints.CALENDAREVENTS);
-    return events || [];
-  } catch (error) {
-    console.error('Failed to load calendar events:', error);
-    return [];
+  const events: CalendarEvent[] = await get(endpoints.CALENDAREVENTS);
+  const batches: string[][] = [];
+  for (let index = 0; index < events.length; index += 100) {
+    batches.push(events.slice(index, index + 100).map(event => event.id));
   }
+  const configuredIds = new Set(
+    (await Promise.all(batches.map(getReservationCalendarEventIds))).flat()
+  );
+  return events.map(event => ({
+    ...event,
+    hasAttendance: configuredIds.has(event.id),
+  }));
 }

@@ -47,6 +47,28 @@ contract, and isolated account transport.
   request revision inside the aggregate CAS operation. Revocation uses the
   existing terminal `Revoked` status, releases active capacity, and leaves
   answers, retention and lifetime counters unchanged.
+- Keep aggregate `revision` as the CAS token for every mutation and
+  `formVersion` as the stale-answer guard. Add a separate persisted
+  `ConfigurationRevision`, initialized to 1, for administrative attendance
+  configuration and publication changes only. No-op saves and attendee
+  activity do not increment it. New BackOffice clients may use this token for
+  settings conflicts, but all writes still commit through aggregate CAS; older
+  clients retain aggregate-revision behavior.
+- Add an optional nonnegative `overbooking` allowance to each slot, defaulting
+  to zero for legacy documents. Pending and accepted public or manual requests
+  consume `capacity + overbooking`, checked inside every CAS attempt. Existing
+  clients that omit the optional allowance preserve the saved value. Public
+  availability reports regular capacity until exhausted, then `1` while only
+  overbooking capacity remains, and `0` when the combined capacity is full.
+  Public discovery uses combined capacity but does not expose the allowance.
+- Allow an authorized BackOffice administrator to create an accepted manual
+  attendee using the saved event questions and a future slot, whether or not
+  the event is published. Store manual origin and the server-derived submitter
+  separately from public account ownership. The same form validation,
+  combined-capacity limit, lifetime bound, idempotency, aggregate CAS and
+  retention apply. Manual entries are omitted from public account history and
+  public DTOs. Creation requires the existing reservation and Hangfire
+  prerequisites so retention remains scheduled.
 - Retain request data through one calendar month after the end of its slot.
   BackOffice Hangfire cleanup removes expired request records with CAS and
   preserves event/slot lifetime counts. Backup expiry and restore-time cleanup
@@ -84,7 +106,10 @@ compatibility with the existing Mongo repository pattern, at the cost of bounded
 aggregate size and write contention. Personal history uses an account-filtered
 aggregation and stable cursor. Public discovery computes slot availability in
 Mongo and returns the earliest 20 eligible events, excluding missing or
-cross-channel calendar sources.
+cross-channel calendar sources. The public `remaining` value intentionally
+serves both as the request-eligibility signal and a conservative display value;
+in the overbooking-only state it is `1`, not a count of physical seats.
+BackOffice reports actual active and total admission counts separately.
 
 The source index manifest contains unique channel/event and channel/slug keys
 plus channel paging, public-list, history and retention query indexes. The
@@ -118,6 +143,14 @@ BackOffice writers before exposing positive limits. An older server binary that
 does not model the field may reset it when replacing an aggregate, so do not roll
 back to such a writer after limits have been saved.
 
+The additive slot `overbooking` field defaults to zero for legacy aggregates.
+New BackOffice clients send it; compatible servers preserve it when an older SPA
+omits it. `ConfigurationRevision` initializes existing documents without the
+field at 1; it is not a reconstruction of historical edit counts. Manual
+requests use the existing aggregate and retention job and require no separate
+collection or index. Do not run older replacement writers or admission logic
+after a nonzero allowance or manual request has been persisted.
+
 For rollback, disable discovery/admission first but keep compatible management,
 history and cleanup support for existing reservations. Preserve aggregates and
 indexes; do not restore expired personal data. A binary without reservation
@@ -126,8 +159,11 @@ deployment.
 
 ## Validation
 
-Focused source-level evidence includes reservation domain tests, public and
-BackOffice client builds, and safe-off configuration. Real Mongo contention,
-actual index audit/explain, cross-host behavior, deployed CSRF/browser flow,
-Hangfire operation, and backup/restore deletion require release-environment
-verification; see the [delivery record](../../feature-handoffs/public-event-reservations-handoff.md).
+Focused source-level evidence includes the reservation domain tests, shared
+frontend build, and targeted BackOffice/public frontend tests. Real Mongo
+contention, actual index audit/explain, cross-host behavior, deployed
+CSRF/browser flow, Hangfire operation, and backup/restore deletion require
+release-environment verification; see the
+[reservation delivery record](../../feature-handoffs/public-event-reservations-handoff.md)
+and the
+[overbooking/attendance implementation record](../../feature-handoffs/reservation-overbooking-attendance-handoff.md).

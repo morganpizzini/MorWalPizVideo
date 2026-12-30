@@ -56,6 +56,24 @@ beforeEach(() => {
 });
 
 describe('Calendar editor hardening', () => {
+  it('links only configured calendar events to their attendance details', () => {
+    vi.mocked(useResolvedLoaderData).mockReturnValue([
+      { ...event, hasAttendance: true },
+      { ...event, id: 'event-without-attendance', title: 'No attendance', hasAttendance: false },
+    ]);
+    render(
+      <MemoryRouter>
+        <Index />
+      </MemoryRouter>
+    );
+
+    expect(screen.getAllByRole('link', { name: 'Attendance' })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Attendance' })).toHaveAttribute(
+      'href',
+      '/reservationevents/event-id'
+    );
+  });
+
   it('submits persisted identity, revision and legacy category references without shifting dates', () => {
     render(
       <MemoryRouter>

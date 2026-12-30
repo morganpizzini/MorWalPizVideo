@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using System.Text;
 using MorWalPiz.Contracts.Contracts;
 using MorWalPizVideo.BackOffice.Authorization;
+using MorWalPizVideo.BackOffice.Authentication;
 using MorWalPizVideo.BackOffice.Configuration;
 using MorWalPizVideo.BackOffice.Services;
 using MorWalPizVideo.Domain.Accounts;
@@ -99,6 +100,28 @@ public sealed class ReservationEventsController(
         });
     }
 
+    [HttpGet("calendar-event-ids")]
+    [AllowUser(AuthorizationPermissionKeys.CalendarView, AuthorizationPermissionKeys.CalendarManage)]
+    public async Task<ActionResult<IReadOnlyList<string>>> GetCalendarEventIdsWithReservations(
+        [FromQuery] string[] ids)
+    {
+        if (ids.Length > 100)
+            return BadRequest(new { code = "too_many_calendar_events" });
+        if (ids.Any(string.IsNullOrWhiteSpace))
+            return BadRequest(new { code = "invalid_calendar_event_ids" });
+
+        try
+        {
+            return Ok(await reservationService.GetCalendarEventIdsWithReservationsAsync(
+                HttpContext.GetChannelContext().ChannelId,
+                ids));
+        }
+        catch (ReservationEventException exception)
+        {
+            return MapException(exception);
+        }
+    }
+
     [HttpPost("migration/backfill-slugs")]
     [AllowUser(AuthorizationPermissionKeys.CalendarUpdate, AuthorizationPermissionKeys.CalendarManage)]
     public async Task<ActionResult<object>> BackfillSlugs(
@@ -152,6 +175,7 @@ public sealed class ReservationEventsController(
                 TimeZone = "Europe/Rome",
                 Published = false,
                 Revision = 0,
+                ConfigurationRevision = 0,
                 MaxActiveRequestsPerAccount = 1,
                 WithdrawalLimitDays = 0,
                 Form = new ReservationFormContract
@@ -193,9 +217,11 @@ public sealed class ReservationEventsController(
                         slot.Id,
                         slot.StartLocal,
                         slot.EndLocal,
-                        slot.Capacity)).ToArray(),
+                        slot.Capacity,
+                        slot.Overbooking)).ToArray(),
                     request.Slug,
-                    request.WithdrawalLimitDays));
+                    request.WithdrawalLimitDays,
+                    request.ConfigurationRevision));
             return Ok(await ToAdminContractAsync(item, item.SourceTitleSnapshot, false));
         }
         catch (ReservationEventException exception)
@@ -209,14 +235,14 @@ public sealed class ReservationEventsController(
     public Task<ActionResult<AdminReservationEventContract>> Publish(
         string eventId,
         [FromBody] ReservationRevisionRequest request) =>
-        SetPublishedAsync(eventId, request.Revision, true);
+        SetPublishedAsync(eventId, request.Revision, request.ConfigurationRevision, true);
 
     [HttpPost("{eventId}/unpublish")]
     [AllowUser(AuthorizationPermissionKeys.CalendarUpdate, AuthorizationPermissionKeys.CalendarManage)]
     public Task<ActionResult<AdminReservationEventContract>> Unpublish(
         string eventId,
         [FromBody] ReservationRevisionRequest request) =>
-        SetPublishedAsync(eventId, request.Revision, false);
+        SetPublishedAsync(eventId, request.Revision, request.ConfigurationRevision, false);
 
     [HttpPost("{eventId}/requests/{requestId}/status")]
     [AllowUser(AuthorizationPermissionKeys.CalendarUpdate, AuthorizationPermissionKeys.CalendarManage)]
@@ -250,15 +276,47 @@ public sealed class ReservationEventsController(
         }
     }
 
+    [HttpPost("{eventId}/manual-requests")]
+    [AllowUser(AuthorizationPermissionKeys.CalendarUpdate, AuthorizationPermissionKeys.CalendarManage)]
+    public async Task<ActionResult<AdminReservationEventContract>> CreateManualRequest(
+        string eventId,
+        [FromBody] CreateManualReservationRequest request)
+    {
+        if (!AreReservationsEnabled())
+            return Conflict(new { code = "reservations_disabled" });
+
+        var administratorId = ImpersonationClaimsTransformation.GetEffectiveUserId(User);
+        var channelId = HttpContext.GetChannelContext().ChannelId;
+        try
+        {
+            var result = await reservationService.CreateManualRequestAsync(
+                channelId,
+                eventId,
+                administratorId,
+                new CreateReservationCommand(
+                    request.SlotId,
+                    request.FormVersion,
+                    request.Answers,
+                    request.IdempotencyKey));
+            var sourceEvent = await calendarService.GetAsync(eventId, channelId);
+            return Ok(await ToAdminContractAsync(
+                result.Event,
+                sourceEvent?.Title ?? result.Event.SourceTitleSnapshot,
+                sourceEvent is null));
+        }
+        catch (ReservationEventException exception)
+        {
+            return MapException(exception);
+        }
+    }
+
     private async Task<ActionResult<AdminReservationEventContract>> SetPublishedAsync(
         string eventId,
         long revision,
+        long? configurationRevision,
         bool published)
     {
-        if (published &&
-            (!configuration.GetValue<bool>($"FeatureManagement:{MyFeatureFlags.EnablePublicEventReservations}") ||
-             !configuration.GetValue<bool>($"FeatureManagement:{MyFeatureFlags.EnableHangFire}") ||
-             HangfireConfiguration.IsTestMode(configuration)))
+        if (published && !AreReservationsEnabled())
             return Conflict(new { code = "reservations_disabled" });
 
         var channelId = HttpContext.GetChannelContext().ChannelId;
@@ -268,7 +326,8 @@ public sealed class ReservationEventsController(
                 channelId,
                 eventId,
                 revision,
-                published);
+                published,
+                configurationRevision);
             var sourceEvent = await calendarService.GetAsync(eventId, channelId);
             return Ok(await ToAdminContractAsync(
                 item,
@@ -281,6 +340,11 @@ public sealed class ReservationEventsController(
         }
     }
 
+    private bool AreReservationsEnabled() =>
+        configuration.GetValue<bool>($"FeatureManagement:{MyFeatureFlags.EnablePublicEventReservations}") &&
+        configuration.GetValue<bool>($"FeatureManagement:{MyFeatureFlags.EnableHangFire}") &&
+        !HangfireConfiguration.IsTestMode(configuration);
+
     private async Task<AdminReservationEventContract> ToAdminContractAsync(
         ReservationEvent item,
         string title,
@@ -291,6 +355,7 @@ public sealed class ReservationEventsController(
             .Where(request => request.RetainedUntilUtc > now)
             .ToArray();
         var accountIds = liveRequests
+            .Where(request => !request.IsManual && !string.IsNullOrWhiteSpace(request.AccountId))
             .Select(request => request.AccountId)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
@@ -315,13 +380,26 @@ public sealed class ReservationEventsController(
                     .ThenBy(request => request.Id, StringComparer.Ordinal)
                     .Select(request =>
                     {
+                        if (request.IsManual)
+                        {
+                            return new AdminReservationAttendeeContract
+                            {
+                                Request = ReservationContractUtils.ToRequest(item, request, title),
+                                AccountId = string.Empty,
+                                DisplayName = "Manually added by administrator",
+                                Email = string.Empty,
+                                IsManual = true,
+                                CreatedByAdminId = request.CreatedByAdminId
+                            };
+                        }
                         accountMap.TryGetValue(request.AccountId, out var account);
                         return new AdminReservationAttendeeContract
                         {
                             Request = ReservationContractUtils.ToRequest(item, request, title),
                             AccountId = request.AccountId,
                             DisplayName = account?.DisplayName ?? "Account non disponibile",
-                            Email = account?.Email ?? string.Empty
+                            Email = account?.Email ?? string.Empty,
+                            IsManual = false
                         };
                     })
                     .ToArray();
@@ -331,7 +409,11 @@ public sealed class ReservationEventsController(
                     StartUtc = slotContract.StartUtc,
                     EndUtc = slotContract.EndUtc,
                     Capacity = slotContract.Capacity,
-                    Remaining = slotContract.Remaining,
+                    Overbooking = slot.Overbooking,
+                    Remaining = Math.Max(0, slot.Capacity -
+                        ReservationContractUtils.ActiveRequests(item, slot, now)),
+                    ActiveRequestCount = ReservationContractUtils.ActiveRequests(item, slot, now),
+                    AdmissionRemaining = ReservationContractUtils.AdmissionRemaining(item, slot, now),
                     LifetimeRequestCount = slot.LifetimeRequestCount,
                     Attendees = attendees
                 };
@@ -348,6 +430,7 @@ public sealed class ReservationEventsController(
             TimeZone = item.TimeZone,
             Published = item.Published,
             Revision = item.Revision,
+            ConfigurationRevision = item.ConfigurationRevision,
             MaxActiveRequestsPerAccount = item.MaxActiveRequestsPerAccount,
             WithdrawalLimitDays = item.WithdrawalLimitDays,
             Form = ReservationContractUtils.ToForm(item),

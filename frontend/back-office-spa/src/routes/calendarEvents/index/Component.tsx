@@ -18,7 +18,7 @@ const CalendarEvents: React.FC = () => {
   const toast = useToast();
   const location = useLocation();
 
-  const events = useResolvedLoaderData<AdminCalendarEvent[]>();
+  const events = useResolvedLoaderData<(AdminCalendarEvent & { hasAttendance: boolean })[]>();
 
   const fetcher = useFetcher<CalendarActionResult>();
   const busy = fetcher.state !== 'idle';
@@ -27,7 +27,7 @@ const CalendarEvents: React.FC = () => {
   const lastResult = useRef<CalendarActionResult | null>(null);
 
   // Define columns
-  const columns = useMemo<ColumnDef<AdminCalendarEvent>[]>(
+  const columns = useMemo<ColumnDef<AdminCalendarEvent & { hasAttendance: boolean }>[]>(
     () => [
       {
         accessorKey: 'title',
@@ -95,6 +95,14 @@ const CalendarEvents: React.FC = () => {
               >
                 Edit
               </Link>
+              {event.hasAttendance && (
+                <Link
+                  className="btn btn-link px-1"
+                  to={`/reservationevents/${encodeURIComponent(event.id)}`}
+                >
+                  Attendance
+                </Link>
+              )}
               <Button variant="link" className="px-1" onClick={() => handleDelete(event)}>
                 Delete
               </Button>

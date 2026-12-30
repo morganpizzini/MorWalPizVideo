@@ -69,10 +69,12 @@ export interface ReservationSlotConfiguration {
   startLocal: string;
   endLocal: string;
   capacity: number;
+  overbooking?: number;
 }
 
 export interface ReservationConfigurationRequest {
   revision: number;
+  configurationRevision: number;
   slug: string;
   sourceFormId?: string;
   timeZone: string;
@@ -89,9 +91,14 @@ export interface AdminReservationAttendee {
   accountId: string;
   displayName: string;
   email: string;
+  isManual: boolean;
+  createdByAdminId?: string | null;
 }
 
 export interface AdminReservationSlot extends ReservationSlotAvailability {
+  overbooking: number;
+  activeRequestCount: number;
+  admissionRemaining: number;
   lifetimeRequestCount: number;
   attendees: AdminReservationAttendee[];
 }
@@ -105,6 +112,7 @@ export interface AdminReservationEvent {
   timeZone: string;
   published: boolean;
   revision: number;
+  configurationRevision: number;
   maxActiveRequestsPerAccount: number;
   withdrawalLimitDays: number;
   form: ReservationForm;
@@ -134,4 +142,11 @@ export interface AdminReservationFormSource {
 export interface ReservationModerationRequest {
   revision: number;
   status: "Accepted" | "Revoked";
+}
+
+export interface ManualReservationSubmission {
+  slotId: string;
+  formVersion: number;
+  answers: AnyAnswer[];
+  idempotencyKey: string;
 }

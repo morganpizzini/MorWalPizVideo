@@ -238,7 +238,8 @@ export default function Index() {
                         <Link to={`/reservations/${encodeURIComponent(event.slug || event.id)}`}>
                           <span>{event.title}</span>
                           <span>
-                            {date} · {totalRemaining} posti disponibili
+                            {date} · {totalRemaining}{' '}
+                            {totalRemaining === 1 ? 'richiesta disponibile' : 'richieste disponibili'}
                           </span>
                           <span className="editorial-text-link">
                             Scopri l'evento <i className="fas fa-arrow-right" aria-hidden="true" />

@@ -28,7 +28,9 @@ vi.mock("./apiTransport", () => ({
 
 import {
   createReservationRequest,
+  createManualReservationRequest,
   getAdminReservationEvents,
+  getReservationCalendarEventIds,
   getMyReservationHistory,
   getPublicReservationEvent,
   getPublicReservationEventBySlug,
@@ -116,7 +118,14 @@ describe("reservation API transports", () => {
     };
 
     await getAdminReservationEvents();
+    await getReservationCalendarEventIds(["calendar-1", "calendar 2"]);
     await saveReservationEventConfiguration("event-1", config);
+    await createManualReservationRequest("event-1", {
+      slotId: "slot-1",
+      formVersion: 2,
+      answers: [],
+      idempotencyKey: "admin-request-key-001",
+    });
 
     expect(mocks.adminGet).toHaveBeenCalledWith(
       "api/v1/reservation-events",
@@ -125,9 +134,25 @@ describe("reservation API transports", () => {
       false,
       "no-store",
     );
+    expect(mocks.adminGet).toHaveBeenCalledWith(
+      "api/v1/reservation-events/calendar-event-ids?ids=calendar-1&ids=calendar+2",
+      undefined,
+      "",
+      false,
+      "no-store",
+    );
     expect(mocks.adminPut).toHaveBeenCalledWith(
       "api/v1/reservation-events/event-1/configuration",
       config,
+    );
+    expect(mocks.adminPost).toHaveBeenCalledWith(
+      "api/v1/reservation-events/event-1/manual-requests",
+      {
+        slotId: "slot-1",
+        formVersion: 2,
+        answers: [],
+        idempotencyKey: "admin-request-key-001",
+      },
     );
     expect(mocks.accountGet).not.toHaveBeenCalled();
   });

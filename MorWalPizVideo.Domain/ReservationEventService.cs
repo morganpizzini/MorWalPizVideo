@@ -11,6 +11,9 @@ namespace MorWalPizVideo.Server.Services;
 
 public interface IReservationEventService
 {
+    Task<IReadOnlyList<string>> GetCalendarEventIdsWithReservationsAsync(
+        string channelId,
+        IReadOnlyList<string> calendarEventIds);
     Task<IList<ReservationEvent>> GetAdminEventsAsync(
         string channelId,
         string? afterCalendarEventId,
@@ -30,6 +33,11 @@ public interface IReservationEventService
         string calendarEventId,
         string accountId,
         CreateReservationCommand command);
+    Task<ReservationRequestResult> CreateManualRequestAsync(
+        string channelId,
+        string calendarEventId,
+        string createdByAdminId,
+        CreateReservationCommand command);
     Task<ReservationRequestResult> UpdateAnswersAsync(
         string accountId,
         string requestId,
@@ -48,7 +56,8 @@ public interface IReservationEventService
         string channelId,
         string calendarEventId,
         long expectedRevision,
-        bool published);
+        bool published,
+        long? expectedConfigurationRevision = null);
     Task<ReservationEvent> ModerateAsync(
         string channelId,
         string calendarEventId,
@@ -73,7 +82,8 @@ public sealed record ReservationSlotCommand(
     string? Id,
     string StartLocal,
     string EndLocal,
-    int Capacity);
+    int Capacity,
+    int? Overbooking = null);
 
 public sealed record SaveReservationConfigurationCommand(
     long Revision,
@@ -85,7 +95,8 @@ public sealed record SaveReservationConfigurationCommand(
     CustomFormQuestion[] Questions,
     ReservationSlotCommand[] Slots,
     string? Slug = null,
-    int? WithdrawalLimitDays = null);
+    int? WithdrawalLimitDays = null,
+    long? ExpectedConfigurationRevision = null);
 
 public sealed record ReservationRequestResult(
     ReservationEvent Event,
@@ -141,6 +152,19 @@ public sealed class ReservationEventService(
         string channelId,
         string calendarEventId) =>
         repository.GetByCalendarEventIdAsync(channelId, calendarEventId);
+
+    public async Task<IReadOnlyList<string>> GetCalendarEventIdsWithReservationsAsync(
+        string channelId,
+        IReadOnlyList<string> calendarEventIds)
+    {
+        if (calendarEventIds.Count > 100)
+            throw Validation("too_many_calendar_events", "At most 100 calendar event IDs can be checked at once.");
+        if (calendarEventIds.Any(string.IsNullOrWhiteSpace))
+            throw Validation("invalid_calendar_event_ids", "Calendar event IDs cannot be empty.");
+        return await repository.GetCalendarEventIdsWithReservationsAsync(
+            channelId,
+            calendarEventIds.Distinct(StringComparer.Ordinal).ToArray());
+    }
 
     public async Task<IList<ReservationEvent>> GetPublishedEventsAsync(string channelId)
     {
@@ -211,7 +235,13 @@ public sealed class ReservationEventService(
                     slug = ReservationEventSlug.AppendNumericSuffix(baseSlug, suffix);
                 }
 
-                if (await repository.TryReplaceAsync(current with { Slug = slug }, current.Revision))
+                if (await repository.TryReplaceAsync(
+                        current with
+                        {
+                            Slug = slug,
+                            ConfigurationRevision = current.ConfigurationRevision + 1
+                        },
+                        current.Revision))
                 {
                     updatedCount++;
                     break;
@@ -257,6 +287,7 @@ public sealed class ReservationEventService(
         var now = UtcNow;
         var requests = item.Requests
             .Where(request =>
+                !request.IsManual &&
                 request.AccountId == accountId &&
                 request.RetainedUntilUtc > now)
             .OrderBy(request => request.Id, StringComparer.Ordinal)
@@ -308,6 +339,41 @@ public sealed class ReservationEventService(
         string calendarEventId,
         string accountId,
         CreateReservationCommand command)
+        => await CreateRequestCoreAsync(
+            channelId,
+            calendarEventId,
+            accountId,
+            createdByAdminId: null,
+            isManual: false,
+            requiresPublication: true,
+            command);
+
+    public async Task<ReservationRequestResult> CreateManualRequestAsync(
+        string channelId,
+        string calendarEventId,
+        string createdByAdminId,
+        CreateReservationCommand command)
+    {
+        if (string.IsNullOrWhiteSpace(createdByAdminId))
+            throw Validation("admin_identity_required", "A BackOffice administrator identity is required.");
+        return await CreateRequestCoreAsync(
+            channelId,
+            calendarEventId,
+            accountId: string.Empty,
+            createdByAdminId,
+            isManual: true,
+            requiresPublication: false,
+            command);
+    }
+
+    private async Task<ReservationRequestResult> CreateRequestCoreAsync(
+        string channelId,
+        string calendarEventId,
+        string accountId,
+        string? createdByAdminId,
+        bool isManual,
+        bool requiresPublication,
+        CreateReservationCommand command)
     {
         ValidateIdempotencyKey(command.IdempotencyKey);
         var answerBytes = SerializeAnswers(command.Answers);
@@ -322,7 +388,10 @@ public sealed class ReservationEventService(
             var now = UtcNow;
 
             var replay = current.Requests.FirstOrDefault(request =>
-                request.AccountId == accountId &&
+                request.IsManual == isManual &&
+                (isManual
+                    ? StringComparer.Ordinal.Equals(request.CreatedByAdminId, createdByAdminId)
+                    : StringComparer.Ordinal.Equals(request.AccountId, accountId)) &&
                 request.IdempotencyKey == command.IdempotencyKey);
             if (replay is not null && replay.RetainedUntilUtc > now)
             {
@@ -338,7 +407,7 @@ public sealed class ReservationEventService(
             var sourceEvent = await calendarService.GetAsync(calendarEventId, channelId);
             if (sourceEvent is null)
                 throw NotFound();
-            if (!current.Published)
+            if (requiresPublication && !current.Published)
                 throw Disabled("event_unpublished", "This event is not accepting reservations.");
             if (command.FormVersion != current.FormVersion)
                 throw Conflict("form_changed", "The reservation questions changed. Reload the event and review your answers.");
@@ -350,14 +419,19 @@ public sealed class ReservationEventService(
 
             var activeRequests = current.Requests.Where(request =>
                 request.RetainedUntilUtc > now &&
-                request.Status is ReservationRequestStatus.Pending or ReservationRequestStatus.Accepted);
-            if (activeRequests.Any(request =>
-                    request.AccountId == accountId && request.SlotId == slot.Id))
+                request.Status is ReservationRequestStatus.Pending or ReservationRequestStatus.Accepted)
+                .ToArray();
+            if (!isManual && activeRequests.Any(request =>
+                    !request.IsManual &&
+                    request.AccountId == accountId &&
+                    request.SlotId == slot.Id))
                 throw Conflict("already_reserved", "You already have an active request for this slot.");
-            if (activeRequests.Count(request => request.AccountId == accountId) >=
+            if (!isManual && activeRequests.Count(request =>
+                    !request.IsManual && request.AccountId == accountId) >=
                 current.MaxActiveRequestsPerAccount)
                 throw Conflict("account_limit", "You have reached the reservation limit for this event.");
-            if (activeRequests.Count(request => request.SlotId == slot.Id) >= slot.Capacity)
+            if (activeRequests.Count(request => request.SlotId == slot.Id) >=
+                (long)slot.Capacity + slot.Overbooking)
                 throw Conflict("slot_full", "This slot is full.");
             if (current.LifetimeRequestCount >= ReservationEventLimits.MaximumLifetimeRequests)
                 throw Conflict("event_request_limit", "This event has reached its request limit.");
@@ -369,10 +443,12 @@ public sealed class ReservationEventService(
             {
                 Id = ObjectId.GenerateNewId().ToString(),
                 AccountId = accountId,
+                IsManual = isManual,
+                CreatedByAdminId = createdByAdminId,
                 SlotId = slot.Id,
                 SlotStartUtc = slot.StartUtc,
                 SlotEndUtc = slot.EndUtc,
-                Status = ReservationRequestStatus.Pending,
+                Status = isManual ? ReservationRequestStatus.Accepted : ReservationRequestStatus.Pending,
                 Revision = 1,
                 Answers = command.Answers,
                 CreatedAtUtc = now,
@@ -417,7 +493,7 @@ public sealed class ReservationEventService(
             var current = await repository.GetByRequestAsync(accountId, requestId)
                 ?? throw NotFound();
             var request = current.Requests.FirstOrDefault(item =>
-                item.Id == requestId && item.AccountId == accountId)
+                item.Id == requestId && !item.IsManual && item.AccountId == accountId)
                 ?? throw NotFound();
             var now = UtcNow;
             if (request.RetainedUntilUtc <= now)
@@ -460,7 +536,7 @@ public sealed class ReservationEventService(
             var current = await repository.GetByRequestAsync(accountId, requestId)
                 ?? throw NotFound();
             var request = current.Requests.FirstOrDefault(item =>
-                item.Id == requestId && item.AccountId == accountId)
+                item.Id == requestId && !item.IsManual && item.AccountId == accountId)
                 ?? throw NotFound();
             var now = UtcNow;
             if (request.RetainedUntilUtc <= now)
@@ -504,10 +580,17 @@ public sealed class ReservationEventService(
         for (var attempt = 0; attempt < ReservationEventLimits.MaximumCompareAndSwapAttempts; attempt++)
         {
             var current = await repository.GetByCalendarEventIdAsync(channelId, calendarEventId);
-            if (current is null && command.Revision != 0)
-                throw Conflict("event_changed", "Reload the event before changing its attendance settings.");
-            if (current is not null && current.Revision != command.Revision)
-                throw Conflict("event_changed", "Reload the event before changing its attendance settings.");
+            if (current is null)
+            {
+                if ((command.ExpectedConfigurationRevision ?? command.Revision) != 0)
+                    throw Conflict("event_changed", "Reload the event before changing its attendance settings.");
+            }
+            else if (command.ExpectedConfigurationRevision is long expectedConfigurationRevision
+                ? current.ConfigurationRevision != expectedConfigurationRevision
+                : current.Revision != command.Revision)
+            {
+                throw Conflict("event_changed", "Attendance settings changed. Reload before saving.");
+            }
 
             var timeZone = ResolveTimeZone(command.TimeZone);
             if (command.MaxActiveRequestsPerAccount is < 1 or > 100)
@@ -548,13 +631,29 @@ public sealed class ReservationEventService(
                 throw Validation("past_slot", "New event slots must start in the future.");
 
             var changedForm = current is null ||
-                !StringComparer.Ordinal.Equals(current.FormTitle, command.FormTitle) ||
-                !StringComparer.Ordinal.Equals(current.FormDescription, command.FormDescription) ||
+                !StringComparer.Ordinal.Equals(current.FormTitle, command.FormTitle.Trim()) ||
+                !StringComparer.Ordinal.Equals(current.FormDescription, command.FormDescription.Trim()) ||
                 !QuestionsEqual(current.Questions, questionSet.Questions);
             var slug = ReservationEventSlug.Normalize(
                 command.Slug ?? current?.Slug ?? ReservationEventSlug.FromTitle(sourceEvent.Title));
             if (!ReservationEventSlug.IsValid(slug))
                 throw Validation("invalid_slug", "Enter a URL slug with 1 to 120 letters, numbers, or internal hyphens.");
+            var normalizedTitle = command.FormTitle.Trim();
+            var normalizedDescription = command.FormDescription.Trim();
+            var configurationChanged = current is null ||
+                !ConfigurationEquals(
+                    current,
+                    slug,
+                    command.TimeZone,
+                    command.MaxActiveRequestsPerAccount,
+                    withdrawalLimitDays,
+                    normalizedTitle,
+                    normalizedDescription,
+                    questionSet.Questions,
+                    slots);
+            if (current is not null && !configurationChanged)
+                return current;
+
             await ThrowIfSlugIsTakenAsync(channelId, slug, calendarEventId);
             var updated = new ReservationEvent
             {
@@ -567,13 +666,16 @@ public sealed class ReservationEventService(
                 TimeZone = command.TimeZone,
                 Published = current?.Published ?? false,
                 Revision = current?.Revision ?? 1,
+                ConfigurationRevision = current is null
+                    ? 1
+                    : current.ConfigurationRevision + 1,
                 MaxActiveRequestsPerAccount = command.MaxActiveRequestsPerAccount,
                 WithdrawalLimitDays = withdrawalLimitDays,
                 FormVersion = current is null
                     ? 1
                     : current.FormVersion + (changedForm ? 1 : 0),
-                FormTitle = command.FormTitle.Trim(),
-                FormDescription = command.FormDescription.Trim(),
+                FormTitle = normalizedTitle,
+                FormDescription = normalizedDescription,
                 Questions = questionSet.Questions,
                 UsedQuestionIds = questionSet.UsedQuestionIds,
                 UsedOptionIds = questionSet.UsedOptionIds,
@@ -615,13 +717,17 @@ public sealed class ReservationEventService(
         string channelId,
         string calendarEventId,
         long expectedRevision,
-        bool published)
+        bool published,
+        long? expectedConfigurationRevision = null)
     {
         for (var attempt = 0; attempt < ReservationEventLimits.MaximumCompareAndSwapAttempts; attempt++)
         {
             var current = await repository.GetByCalendarEventIdAsync(channelId, calendarEventId)
                 ?? throw NotFound();
-            if (current.Revision != expectedRevision)
+            if (expectedConfigurationRevision is long expectedConfiguration &&
+                current.ConfigurationRevision != expectedConfiguration ||
+                expectedConfigurationRevision is null &&
+                current.Revision != expectedRevision)
                 throw Conflict("event_changed", "Reload the event before changing publication.");
             if (current.Published == published)
                 return current;
@@ -634,7 +740,11 @@ public sealed class ReservationEventService(
                     throw Validation("no_future_slots", "Add at least one future slot before publishing.");
             }
 
-            var updated = current with { Published = published };
+            var updated = current with
+            {
+                Published = published,
+                ConfigurationRevision = current.ConfigurationRevision + 1
+            };
             EnsureAggregateWithinLimit(updated);
             if (await repository.TryReplaceAsync(updated, current.Revision))
                 return updated with { Revision = current.Revision + 1 };
@@ -668,8 +778,9 @@ public sealed class ReservationEventService(
             if (request.Status == ReservationRequestStatus.Revoked)
                 throw Conflict("invalid_transition", "A revoked request cannot be changed.");
             if (status == ReservationRequestStatus.Accepted &&
-                ActiveRequests(current, request.SlotId, UtcNow) > current.Slots
-                    .First(slot => slot.Id == request.SlotId).Capacity)
+                ActiveRequests(current, request.SlotId, UtcNow) >
+                (long)current.Slots.First(slot => slot.Id == request.SlotId).Capacity +
+                current.Slots.First(slot => slot.Id == request.SlotId).Overbooking)
                 throw Conflict("slot_full", "The slot no longer has capacity.");
 
             var updatedRequest = request with
@@ -822,6 +933,15 @@ public sealed class ReservationEventService(
         {
             if (command.Capacity < 1)
                 throw Validation("invalid_capacity", "Slot capacity must be positive.");
+            if (command.Overbooking is < 0 or > ReservationEventLimits.MaximumLifetimeRequests)
+                throw Validation("invalid_overbooking", "Slot overbooking must be between 0 and 500.");
+            var previous = !string.IsNullOrWhiteSpace(command.Id) &&
+                previousSlots.TryGetValue(command.Id, out var savedSlot)
+                    ? savedSlot
+                    : null;
+            var overbooking = command.Overbooking ?? previous?.Overbooking ?? 0;
+            if ((long)command.Capacity + overbooking > ReservationEventLimits.MaximumLifetimeRequests)
+                throw Validation("invalid_overbooking", "Slot capacity and overbooking cannot exceed 500.");
             if (!TryConvertLocal(command.StartLocal, timeZone, out var startUtc) ||
                 !TryConvertLocal(command.EndLocal, timeZone, out var endUtc))
                 throw Validation("invalid_local_time", "A slot contains an invalid or ambiguous local time.");
@@ -831,11 +951,15 @@ public sealed class ReservationEventService(
             ReservationEventSlot slot;
             if (!string.IsNullOrWhiteSpace(command.Id))
             {
-                if (!previousSlots.TryGetValue(command.Id, out var previous))
+                if (previous is null)
                     throw Conflict("slot_changed", "A slot identifier is no longer available.");
                 if (previous.StartUtc != startUtc || previous.EndUtc != endUtc)
                     throw Conflict("slot_time_immutable", "A slot's date and time cannot be changed.");
-                slot = previous with { Capacity = command.Capacity };
+                slot = previous with
+                {
+                    Capacity = command.Capacity,
+                    Overbooking = overbooking
+                };
             }
             else
             {
@@ -844,7 +968,8 @@ public sealed class ReservationEventService(
                     Id = NewId(),
                     StartUtc = startUtc,
                     EndUtc = endUtc,
-                    Capacity = command.Capacity
+                    Capacity = command.Capacity,
+                    Overbooking = overbooking
                 };
             }
 
@@ -883,18 +1008,45 @@ public sealed class ReservationEventService(
 
         foreach (var slot in slots)
         {
-            if (ActiveRequests(current, slot.Id, nowUtc) > slot.Capacity)
-                throw Conflict("capacity_below_occupancy", "Capacity cannot be lower than active reservations.");
+            if (ActiveRequests(current, slot.Id, nowUtc) >
+                (long)slot.Capacity + slot.Overbooking)
+                throw Conflict("capacity_below_occupancy", "Capacity and overbooking cannot be lower than active reservations.");
         }
 
         var activeCounts = current.Requests
             .Where(request =>
                 request.RetainedUntilUtc > nowUtc &&
+                !request.IsManual &&
                 request.Status is ReservationRequestStatus.Pending or ReservationRequestStatus.Accepted)
             .GroupBy(request => request.AccountId, StringComparer.Ordinal);
         if (activeCounts.Any(group => group.Count() > accountLimit))
             throw Conflict("limit_below_occupancy", "The per-account limit cannot be lower than existing active requests.");
     }
+
+    private static bool ConfigurationEquals(
+        ReservationEvent current,
+        string slug,
+        string timeZone,
+        int accountLimit,
+        int withdrawalLimitDays,
+        string formTitle,
+        string formDescription,
+        CustomFormQuestion[] questions,
+        ReservationEventSlot[] slots) =>
+        StringComparer.Ordinal.Equals(current.Slug ?? string.Empty, slug) &&
+        StringComparer.Ordinal.Equals(current.TimeZone, timeZone) &&
+        current.MaxActiveRequestsPerAccount == accountLimit &&
+        current.WithdrawalLimitDays == withdrawalLimitDays &&
+        StringComparer.Ordinal.Equals(current.FormTitle, formTitle) &&
+        StringComparer.Ordinal.Equals(current.FormDescription, formDescription) &&
+        QuestionsEqual(current.Questions, questions) &&
+        current.Slots.Length == slots.Length &&
+        current.Slots.Zip(slots).All(pair =>
+            StringComparer.Ordinal.Equals(pair.First.Id, pair.Second.Id) &&
+            pair.First.StartUtc == pair.Second.StartUtc &&
+            pair.First.EndUtc == pair.Second.EndUtc &&
+            pair.First.Capacity == pair.Second.Capacity &&
+            pair.First.Overbooking == pair.Second.Overbooking);
 
     private static bool TryConvertLocal(
         string value,

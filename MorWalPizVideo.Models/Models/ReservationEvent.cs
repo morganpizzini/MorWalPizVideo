@@ -33,6 +33,9 @@ public sealed record ReservationEvent : BaseEntity
     [BsonElement("revision")]
     public long Revision { get; init; }
 
+    [BsonElement("configurationRevision")]
+    public long ConfigurationRevision { get; init; } = 1;
+
     [BsonElement("maxActiveRequestsPerAccount")]
     public int MaxActiveRequestsPerAccount { get; init; } = 1;
 
@@ -81,6 +84,9 @@ public sealed record ReservationEventSlot
     [BsonElement("capacity")]
     public int Capacity { get; init; }
 
+    [BsonElement("overbooking")]
+    public int Overbooking { get; init; }
+
     [BsonElement("lifetimeRequestCount")]
     public int LifetimeRequestCount { get; init; }
 }
@@ -92,6 +98,13 @@ public sealed record ReservationEventRequest
 
     [BsonElement("accountId")]
     public string AccountId { get; init; } = string.Empty;
+
+    [BsonElement("isManual")]
+    public bool IsManual { get; init; }
+
+    [BsonElement("createdByAdminId")]
+    [BsonIgnoreIfNull]
+    public string? CreatedByAdminId { get; init; }
 
     [BsonElement("slotId")]
     public string SlotId { get; init; } = string.Empty;

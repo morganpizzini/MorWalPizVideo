@@ -58,17 +58,38 @@ public static class ReservationContractUtils
     public static ReservationSlotContract ToSlot(
         ReservationEvent item,
         ReservationEventSlot slot,
-        DateTime nowUtc) => new()
+        DateTime nowUtc)
     {
-        Id = slot.Id,
-        StartUtc = slot.StartUtc,
-        EndUtc = slot.EndUtc,
-        Capacity = slot.Capacity,
-        Remaining = Math.Max(0, slot.Capacity - item.Requests.Count(request =>
+        var active = ActiveRequests(item, slot, nowUtc);
+        var remaining = active < slot.Capacity
+            ? slot.Capacity - active
+            : active < (long)slot.Capacity + slot.Overbooking
+                ? 1
+                : 0;
+        return new ReservationSlotContract
+        {
+            Id = slot.Id,
+            StartUtc = slot.StartUtc,
+            EndUtc = slot.EndUtc,
+            Capacity = slot.Capacity,
+            Remaining = remaining
+        };
+    }
+
+    public static int ActiveRequests(
+        ReservationEvent item,
+        ReservationEventSlot slot,
+        DateTime nowUtc) =>
+        item.Requests.Count(request =>
             request.SlotId == slot.Id &&
             request.RetainedUntilUtc > nowUtc &&
-            request.Status is ReservationRequestStatus.Pending or ReservationRequestStatus.Accepted))
-    };
+            request.Status is ReservationRequestStatus.Pending or ReservationRequestStatus.Accepted);
+
+    public static int AdmissionRemaining(
+        ReservationEvent item,
+        ReservationEventSlot slot,
+        DateTime nowUtc) =>
+        (int)Math.Max(0, (long)slot.Capacity + slot.Overbooking - ActiveRequests(item, slot, nowUtc));
 
     private static CustomFormAnswer[] VisibleAnswers(
         CustomFormQuestion[] questions,

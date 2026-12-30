@@ -104,6 +104,7 @@ export type {
   AdminReservationFormSource,
   ReservationEventSummary,
   ReservationModerationRequest,
+  ManualReservationSubmission,
 } from "./reservations";
 export type {
   WorkshopProjectionState,

@@ -368,22 +368,242 @@ public sealed class ReservationEventTests
     }
 
     [Fact]
-    public async Task Configuration_preserves_withdrawal_limit_when_older_client_omits_it()
+    public async Task Configuration_preserves_existing_limits_when_older_client_omits_them()
     {
         var (service, eventId, _) = CreateService();
         var configured = await service.SaveConfigurationAsync(
             "channel-1",
             eventId,
             new SaveReservationConfigurationCommand(
-                0, null, "Europe/Rome", 1, "Reservations", "", [], [], WithdrawalLimitDays: 14));
+                0,
+                null,
+                "Europe/Rome",
+                1,
+                "Reservations",
+                "",
+                [],
+                [new ReservationSlotCommand(
+                    null,
+                    "2035-05-01T10:00",
+                    "2035-05-01T11:00",
+                    1,
+                    2)],
+                WithdrawalLimitDays: 14));
 
         var updated = await service.SaveConfigurationAsync(
             "channel-1",
             eventId,
             new SaveReservationConfigurationCommand(
-                configured.Revision, null, "Europe/Rome", 1, "Reservations", "", [], []));
+                configured.Revision,
+                null,
+                "Europe/Rome",
+                1,
+                "Reservations",
+                "",
+                [],
+                [new ReservationSlotCommand(
+                    configured.Slots[0].Id,
+                    "2035-05-01T10:00",
+                    "2035-05-01T11:00",
+                    1)]));
 
         Assert.Equal(14, updated.WithdrawalLimitDays);
+        Assert.Equal(2, updated.Slots[0].Overbooking);
+    }
+
+    [Fact]
+    public async Task Overbooking_admits_additional_requests_and_projects_one_until_the_allowance_is_full()
+    {
+        var (service, eventId, _) = CreateService();
+        var configured = await service.SaveConfigurationAsync(
+            "channel-1",
+            eventId,
+            new SaveReservationConfigurationCommand(
+                0,
+                null,
+                "Europe/Rome",
+                1,
+                "Reservations",
+                "",
+                [],
+                [new ReservationSlotCommand(
+                    null,
+                    "2035-05-01T10:00",
+                    "2035-05-01T11:00",
+                    2,
+                    2)]));
+        var published = await service.SetPublishedAsync(
+            "channel-1",
+            eventId,
+            configured.Revision,
+            true);
+        var initialRemaining = ReservationContractUtils.ToSlot(
+            published, published.Slots[0], DateTime.UtcNow).Remaining;
+
+        var first = await service.CreateRequestAsync(
+            "channel-1", eventId, "account-1", CreateCommand(published.Slots[0].Id, "request-key-000001"));
+        var firstRemaining = ReservationContractUtils.ToSlot(
+            first.Event, first.Event.Slots[0], DateTime.UtcNow).Remaining;
+        var second = await service.CreateRequestAsync(
+            "channel-1", eventId, "account-2", CreateCommand(published.Slots[0].Id, "request-key-000002"));
+        var secondRemaining = ReservationContractUtils.ToSlot(
+            second.Event, second.Event.Slots[0], DateTime.UtcNow).Remaining;
+        var third = await service.CreateRequestAsync(
+            "channel-1", eventId, "account-3", CreateCommand(published.Slots[0].Id, "request-key-000003"));
+        var thirdRemaining = ReservationContractUtils.ToSlot(
+            third.Event, third.Event.Slots[0], DateTime.UtcNow).Remaining;
+
+        Assert.Equal(2, initialRemaining);
+        Assert.Equal(1, firstRemaining);
+        Assert.Equal(1, secondRemaining);
+        Assert.Equal(1, thirdRemaining);
+        Assert.Contains(await service.GetPublishedEventsAsync("channel-1"), item => item.Id == published.Id);
+
+        var fourth = await service.CreateRequestAsync(
+            "channel-1", eventId, "account-4", CreateCommand(published.Slots[0].Id, "request-key-000004"));
+        Assert.Equal(0, ReservationContractUtils.ToSlot(
+            fourth.Event, fourth.Event.Slots[0], DateTime.UtcNow).Remaining);
+        Assert.DoesNotContain(await service.GetPublishedEventsAsync("channel-1"), item => item.Id == published.Id);
+
+        var full = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.CreateRequestAsync(
+                "channel-1", eventId, "account-5", CreateCommand(published.Slots[0].Id, "request-key-000005")));
+        Assert.Equal("slot_full", full.Code);
+    }
+
+    [Fact]
+    public async Task Manual_attendees_are_accepted_idempotent_and_excluded_from_account_history()
+    {
+        var (service, eventId, _) = CreateService();
+        var configured = await service.SaveConfigurationAsync(
+            "channel-1",
+            eventId,
+            new SaveReservationConfigurationCommand(
+                0,
+                null,
+                "Europe/Rome",
+                1,
+                "Reservations",
+                "",
+                [new OpenQuestion("attendee-name", "Attendee name", true, 0)],
+                [new ReservationSlotCommand(
+                    null,
+                    "2035-05-01T10:00",
+                    "2035-05-01T11:00",
+                    1,
+                    1)]));
+        var command = new CreateReservationCommand(
+            configured.Slots[0].Id,
+            configured.FormVersion,
+            [new OpenAnswer(configured.Questions[0].QuestionId, "Morgan")],
+            "manual-request-key-001");
+
+        var created = await service.CreateManualRequestAsync(
+            "channel-1", eventId, "admin-1", command);
+        var replay = await service.CreateManualRequestAsync(
+            "channel-1", eventId, "admin-1", command);
+        var second = await service.CreateManualRequestAsync(
+            "channel-1",
+            eventId,
+            "admin-1",
+            command with { IdempotencyKey = "manual-request-key-002" });
+        var lifetimeCountAfterSecond = second.Event.LifetimeRequestCount;
+
+        Assert.Equal(ReservationRequestStatus.Accepted, created.Request.Status);
+        Assert.True(created.Request.IsManual);
+        Assert.Equal("admin-1", created.Request.CreatedByAdminId);
+        Assert.Equal("Morgan", Assert.IsType<OpenAnswer>(Assert.Single(created.Request.Answers)).TextResponse);
+        Assert.True(replay.WasReplay);
+        Assert.Equal(created.Request.Id, replay.Request.Id);
+        Assert.Equal(2, lifetimeCountAfterSecond);
+        Assert.Equal(created.Event.ConfigurationRevision, second.Event.ConfigurationRevision);
+        Assert.Empty((await service.GetHistoryAsync("admin-1", null, 20)).Items);
+        Assert.Null(await service.GetMineAsync("channel-1", eventId, "admin-1"));
+
+        var full = await Assert.ThrowsAsync<ReservationEventException>(() =>
+            service.CreateManualRequestAsync(
+                "channel-1",
+                eventId,
+                "admin-1",
+                command with { IdempotencyKey = "manual-request-key-003" }));
+        Assert.Equal("slot_full", full.Code);
+    }
+
+    [Fact]
+    public async Task Configuration_revision_ignores_attendance_changes_and_no_op_saves()
+    {
+        var (service, eventId, _) = CreateService();
+        var configured = await service.SaveConfigurationAsync(
+            "channel-1",
+            eventId,
+            new SaveReservationConfigurationCommand(
+                0,
+                null,
+                "Europe/Rome",
+                1,
+                "Reservations",
+                "",
+                [],
+                [new ReservationSlotCommand(null, "2035-05-01T10:00", "2035-05-01T11:00", 1)]));
+        var published = await service.SetPublishedAsync(
+            "channel-1",
+            eventId,
+            configured.Revision,
+            true,
+            configured.ConfigurationRevision);
+        var request = await service.CreateRequestAsync(
+            "channel-1",
+            eventId,
+            "account-1",
+            CreateCommand(published.Slots[0].Id, "request-key-000001"));
+        var accepted = await service.ModerateAsync(
+            "channel-1",
+            eventId,
+            request.Request.Id,
+            request.Event.Revision,
+            ReservationRequestStatus.Accepted);
+        var unchanged = await service.SaveConfigurationAsync(
+            "channel-1",
+            eventId,
+            new SaveReservationConfigurationCommand(
+                request.Event.Revision,
+                null,
+                "Europe/Rome",
+                1,
+                "Reservations",
+                "",
+                [],
+                [new ReservationSlotCommand(
+                    configured.Slots[0].Id,
+                    "2035-05-01T10:00",
+                    "2035-05-01T11:00",
+                    1)],
+                ExpectedConfigurationRevision: published.ConfigurationRevision));
+
+        Assert.Equal(published.ConfigurationRevision, accepted.ConfigurationRevision);
+        Assert.Equal(accepted.Revision, unchanged.Revision);
+        Assert.Equal(published.ConfigurationRevision, unchanged.ConfigurationRevision);
+
+        var changed = await service.SaveConfigurationAsync(
+            "channel-1",
+            eventId,
+            new SaveReservationConfigurationCommand(
+                unchanged.Revision,
+                null,
+                "Europe/Rome",
+                1,
+                "Reservations",
+                "Changed",
+                [],
+                [new ReservationSlotCommand(
+                    configured.Slots[0].Id,
+                    "2035-05-01T10:00",
+                    "2035-05-01T11:00",
+                    1)],
+                ExpectedConfigurationRevision: unchanged.ConfigurationRevision));
+
+        Assert.Equal(unchanged.ConfigurationRevision + 1, changed.ConfigurationRevision);
+        Assert.Equal(unchanged.FormVersion + 1, changed.FormVersion);
     }
 
     [Fact]

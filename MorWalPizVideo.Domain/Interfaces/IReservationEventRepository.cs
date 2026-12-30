@@ -4,6 +4,10 @@ namespace MorWalPizVideo.Server.Services.Interfaces;
 
 public interface IReservationEventRepository
 {
+    Task<IReadOnlyList<string>> GetCalendarEventIdsWithReservationsAsync(
+        string channelId,
+        IReadOnlyList<string> calendarEventIds);
+
     Task<ReservationEvent?> GetByCalendarEventIdAsync(
         string channelId,
         string calendarEventId);
