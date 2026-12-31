@@ -170,7 +170,7 @@ function InventoryContent({
   const mutationBlocked = Object.values(mutationStates).some((state) => state !== "idle");
   const productById = new Map(inventory.products.map((product) => [product.id, product]));
   const selectedProduct = productById.get(selectedProductId);
-  const selectedProductUsesPackages = selectedProduct?.type === "Primer" || selectedProduct?.type === "Bullet";
+  const selectedProductUsesPackages = selectedProduct?.type === "Primer" || selectedProduct?.type === "Bullet" || selectedProduct?.type === "CommercialAmmunition";
   const componentById = new Map(components.map((component) => [component.id, component]));
   const definitionById = new Map(definitions.map((definition) => [definition.id, definition]));
   const componentByPurchaseId = new Map(inventory.componentPurchases.map((purchase) => [purchase.componentId, purchase]));
@@ -468,10 +468,10 @@ function InventoryContent({
                     <td>
                       {lot.packageCount != null && lot.unitsPerPackage != null
                         ? t("{packages} packages × {units} units ({total} total units)", {
-                            packages: formatNumber(lot.packageCount, culture),
-                            units: formatNumber(lot.unitsPerPackage, culture),
-                            total: formatNumber(lot.purchasedQuantity, culture),
-                          })
+                          packages: formatNumber(lot.packageCount, culture),
+                          units: formatNumber(lot.unitsPerPackage, culture),
+                          total: formatNumber(lot.purchasedQuantity, culture),
+                        })
                         : `${formatNumber(lot.purchasedQuantity, culture)}${countedUnits ? ` ${t("units")}` : ""}`}
                     </td>
                     <td>
@@ -529,9 +529,9 @@ function InventoryContent({
                     <h3>{componentLabel(component)}</h3>
                     <p>{purchase
                       ? t("Recorded price: {amount} on {date}", {
-                          amount: currencyAmount(purchase.totalPrice, purchase.currency, culture),
-                          date: formatDate(purchase.purchaseDate, culture),
-                        })
+                        amount: currencyAmount(purchase.totalPrice, purchase.currency, culture),
+                        date: formatDate(purchase.purchaseDate, culture),
+                      })
                       : missingComponentIds.has(component.id)
                         ? t("Historical purchase price is unknown; no amount is included.")
                         : t("No purchase price recorded.")}</p>

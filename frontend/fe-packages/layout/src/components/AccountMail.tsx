@@ -24,7 +24,7 @@ export const accountMailItalian: Record<string, string> = {
   "Password updated. Sign in with your new password.": "Password aggiornata. Accedi con la nuova password.",
   "Email confirmed. You can now sign in.": "Email confermata. Ora puoi accedere.",
   "This link is missing or invalid. Request a new email.": "Il link manca o non è valido. Richiedi una nuova email.",
-  "Confirmation requested. Open the email link and confirm before signing in.": "Conferma richiesta. Apri il link ricevuto e conferma l'email prima di accedere.",
+  "Confirmation requested. Open the email link and confirm before signing in. Check spam too": "Conferma richiesta. Apri il link ricevuto e conferma l'email prima di accedere. Controlla in posta indesiderata",
   "If the account is eligible, you will receive an email. Check your inbox and spam folder.": "Se l'account è idoneo, riceverai un'email. Controlla la posta in arrivo e la cartella spam.",
   "Confirm your email before signing in. Request a confirmation email below.": "Conferma l'email prima di accedere. Richiedi un'email di conferma qui sotto.",
   "Confirm that this email address belongs to you. Opening the link alone does not confirm it.": "Conferma che questo indirizzo email ti appartiene. Aprire il link non basta a confermarlo.",
@@ -110,7 +110,7 @@ export function AccountMailPage({ mode, t, onRequest, onConsume, errorMessage, l
     ? `${t("Request again in")} ${remaining}s` : t(requestMode ? requested ? "Request a new email" : "Send email" : mode === "reset" ? "Save password" : "Confirm email")}
     pendingLabel={t("Submitting…")} submitClassName={submitClassName} header={header}
     pending={pending} submitDisabled={requestMode && remaining > 0} error={error}
-    message={requested ? t(mode === "check-email" ? "Confirmation requested. Open the email link and confirm before signing in."
+    message={requested ? t(mode === "check-email" ? "Confirmation requested. Open the email link and confirm before signing in.  Check spam too"
       : "If the account is eligible, you will receive an email. Check your inbox and spam folder.") : undefined}
     onSubmit={(event) => { event.preventDefault(); void submit(); }}
     footer={<p className="mt-3"><a href={loginPath}>{t("Back to sign in")}</a></p>}>
