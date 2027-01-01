@@ -72,6 +72,42 @@ multi-document partial-write limitations remain unchanged. Deploy the
 capability-reporting API before the client; rollback must retain a server that
 can deserialize and correctly handle the new persisted modes.
 
+## Custom inventory product type addendum (2026-12-31)
+
+Workshop custom product types are inventory-only, immutable, account-owned
+definitions. Existing built-in supply enum values remain numerically unchanged;
+`Custom` is appended, and its product document carries an account-scoped
+definition ID. Definitions store a server-normalized unique name, a fixed stock
+behavior, a deterministic idempotency-derived ID and a payload digest. The
+account/name unique Mongo index is part of the Workshop feature manifest and
+therefore the central index operations manifest. Same-key/same-payload retries
+return the same definition; changed payloads and duplicate names conflict.
+Concurrent name collisions are translated from the unique index into the same
+explicit conflict.
+
+Built-ins preserve their established behavior. Custom definitions select one
+of counted units, packaged counted units, individual packages, or counted stock
+with status. The selection never contains a package size: package count and
+units per package are entered for each purchase and snapshotted on that
+purchase and its lot. This permits different brands and later purchases of one
+product to use different sizes without changing past quantities or costs.
+Custom purchases contribute to purchase spending only; no automatic custom
+consumption is inferred for partial-cost totals. Custom products cannot be
+selected as recipe or production inputs and do not affect built-in dashboard
+counters.
+
+The new inventory DTO is opt-in through `representation=2`. Legacy reads retain
+the existing shape until the account owns a custom product; thereafter they
+return an update-required conflict instead of returning an unknown type to an
+old enum normalizer. Mutations targeting custom products/lots also require the
+new representation. The updated Workshop client requests version 2 and exposes
+custom type creation only when the server advertises it. The
+`FeatureManagement:EnableWorkshopCustomSupplyTypes` switch is false by default,
+and writes require compatible API instances plus successful index deployment.
+Once custom data has been written, rollback to an older ServerAPI binary is not
+safe; disable new writes while retaining a version that reads and protects
+existing custom records.
+
 ## Context
 
 Shooter Workshop records one user operation that can affect several independently

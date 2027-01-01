@@ -9,6 +9,8 @@ import type {
   PublicAccountTokenRequest,
   PublicAccountPasswordResetRequest,
   PublicAccountContacts,
+  PublicAccountDeletionRequest,
+  PublicAccountDeletionResponse,
 } from "@morwalpizvideo/models";
 import frontendEndpoints from "./endpoints-frontend";
 import {
@@ -155,10 +157,29 @@ export const requestPublicEmailConfirmation = (request: PublicAccountMailRequest
   submitAccountMail(frontendEndpoints.PUBLIC_ACCOUNT_CONFIRM_REQUEST, request);
 export const confirmPublicEmail = (request: PublicAccountTokenRequest): Promise<void> =>
   submitAccountMail(frontendEndpoints.PUBLIC_ACCOUNT_CONFIRM, request);
+export const restorePublicAccountDeletion = (request: PublicAccountTokenRequest): Promise<void> =>
+  submitAccountMail(frontendEndpoints.PUBLIC_ACCOUNT_DELETION_RESTORE, request);
+
+export const requestPublicAccountDeletion = async (
+  request: PublicAccountDeletionRequest,
+): Promise<PublicAccountDeletionResponse> => {
+  const csrfToken = await getCsrfToken();
+  const response = await accountApiService.post(
+    frontendEndpoints.PUBLIC_ACCOUNT_DELETION_REQUEST,
+    request,
+    "",
+    { "X-CSRF-TOKEN": csrfToken },
+  );
+  requireSuccessfulResponse(response);
+  if (!response || typeof response !== "object" || response.recoveryEmailStatus !== "pending")
+    throw new Error("The account deletion request was not accepted");
+  return response as PublicAccountDeletionResponse;
+};
 
 export function getPublicAccountMailErrorMessage(error: unknown): string {
   if (error instanceof ApiResponseError) {
     if (error.status === 400) return "The request or link is invalid or expired. Check the details or request a new email.";
+    if (error.status === 409) return "This recovery link has expired, was already used, or the account can no longer be restored.";
     if (error.status === 403) return "The security request expired. Reload the page and try again.";
     if (error.status === 429) return "Too many requests. Wait a few minutes and try again.";
   }

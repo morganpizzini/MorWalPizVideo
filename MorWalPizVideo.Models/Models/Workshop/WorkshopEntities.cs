@@ -13,7 +13,8 @@ public enum WorkshopMaintenanceEventType { Inspection, Cleaning, ComponentMainte
 public enum WorkshopOperationType { FirearmCreated, FirearmUpdated, FirearmArchived, ComponentDefinitionCreated, ComponentDefinitionUpdated, ComponentDefinitionArchived, ComponentDefinitionDeleted, ComponentCreated, ComponentUpdated, ComponentArchived, ComponentDeleted, ComponentInstalled, ComponentRemoved, MaintenanceRecorded, CounterAdjusted, RecipeCreated, RecipeUpdated, RecipeArchived, ProductionRecorded, AllocationRecorded, AllocationReleased, AllocationReallocated, ShootingRecorded, ShootingCorrected, StockAdjusted, ComponentSwapped, SupplyProductCreated, SupplyPurchaseRecorded, SupplyStockAdjusted, SupplyLotStatusChanged, ComponentPurchaseRecorded, ComponentPurchaseCorrected, ProductionEdited, SupplyProductUpdated, SupplyProductArchived, SupplyProductDeleted, ShootingDeleted }
 public enum WorkshopAggregateKind { Firearm, Component, Batch, Allocation, SupplyLot }
 public enum WorkshopProjectionState { Current, Pending, Inconsistent }
-public enum WorkshopSupplyType { Primer, Bullet, Powder, Case, CommercialAmmunition }
+public enum WorkshopSupplyType { Primer, Bullet, Powder, Case, CommercialAmmunition, Custom }
+public enum WorkshopCustomSupplyBehavior { CountedUnits, PackagedCountedUnits, IndividualPackages, CountedStockWithStatus }
 public enum WorkshopSupplyLotStatus { Available, Empty }
 
 public sealed record Firearm : BaseEntity
@@ -63,10 +64,21 @@ public sealed record ComponentInstance : BaseEntity
     [BsonElement("revision")] public long Revision { get; init; }
 }
 
+public sealed record WorkshopCustomSupplyType : BaseEntity
+{
+    [BsonElement("accountId")] public string AccountId { get; init; } = string.Empty;
+    [BsonElement("name")] public string Name { get; init; } = string.Empty;
+    [BsonElement("normalizedName")] public string NormalizedName { get; init; } = string.Empty;
+    [BsonElement("behavior")] public WorkshopCustomSupplyBehavior Behavior { get; init; }
+    [BsonElement("payloadHash")] public string PayloadHash { get; init; } = string.Empty;
+    [BsonElement("creationDateTime")] public DateTime CreationDateTime { get; init; }
+}
+
 public sealed record WorkshopSupplyProduct : BaseEntity
 {
     [BsonElement("accountId")] public string AccountId { get; init; } = string.Empty;
     [BsonElement("type")] public WorkshopSupplyType Type { get; init; }
+    [BsonElement("customTypeId")] public string? CustomTypeId { get; init; }
     [BsonElement("brand")] public string? Brand { get; init; }
     [BsonElement("name")] public string Name { get; init; } = string.Empty;
     [BsonElement("bulletWeight")] public decimal? BulletWeight { get; init; }

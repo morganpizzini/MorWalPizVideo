@@ -15,5 +15,6 @@
         public const string EnableAiOrchestration = nameof(EnableAiOrchestration);
         public const string EnablePublicAccountRateLimit = nameof(EnablePublicAccountRateLimit);
         public const string EnablePublicEventReservations = nameof(EnablePublicEventReservations);
+        public const string EnableWorkshopCustomSupplyTypes = nameof(EnableWorkshopCustomSupplyTypes);
     }
 }

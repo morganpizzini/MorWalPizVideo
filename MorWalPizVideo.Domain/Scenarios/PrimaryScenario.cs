@@ -117,6 +117,7 @@ public class PrimaryScenario : BaseScenario
         Set(DbCollections.WorkshopProductionSessions, Array.Empty<ProductionSession>());
         Set(DbCollections.WorkshopAmmoBatches, Array.Empty<AmmoBatch>());
         Set(DbCollections.WorkshopSupplyProducts, Array.Empty<WorkshopSupplyProduct>());
+        Set(DbCollections.WorkshopCustomSupplyTypes, Array.Empty<WorkshopCustomSupplyType>());
         Set(DbCollections.WorkshopSupplyPurchases, Array.Empty<WorkshopSupplyPurchase>());
         Set(DbCollections.WorkshopSupplyLots, Array.Empty<WorkshopSupplyLot>());
         Set(DbCollections.WorkshopComponentPurchases, Array.Empty<WorkshopComponentPurchase>());

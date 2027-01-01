@@ -9,6 +9,8 @@ import {
   requestPublicEmailConfirmation,
   confirmPublicEmail,
   registerPublicAccount,
+  requestPublicAccountDeletion,
+  restorePublicAccountDeletion,
 } from "./publicAccountService";
 import { ApiResponseError, accountApiService } from "./apiTransport";
 
@@ -31,6 +33,7 @@ describe("public account transport", () => {
   it("posts both mail purposes through isolated cookie and CSRF transport without a token in the URL", async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => Promise.resolve(
       String(input).endsWith("/csrf") ? Response.json({ token: "account-csrf" })
+        : String(input).endsWith("/deletion-requests") ? Response.json({ recoveryEmailStatus: "pending", deletionScheduledAtUtc: null }, { status: 202 })
         : String(input).endsWith("-requests") ? Response.json({ accepted: true }, { status: 202 })
           : new Response(null, { status: 204 })));
     vi.stubGlobal("fetch", fetchMock);
@@ -40,8 +43,10 @@ describe("public account transport", () => {
     await requestPublicEmailConfirmation(request);
     await resetPublicPassword({ ...token, password: "new-long-password" });
     await confirmPublicEmail(token);
+    await requestPublicAccountDeletion({ site: "workshop" });
+    await restorePublicAccountDeletion(token);
     const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
-    expect(posts).toHaveLength(4);
+    expect(posts).toHaveLength(6);
     for (const [url, init] of posts) {
       expect(String(url)).not.toContain(token.token);
       expect(init?.credentials).toBe("include");
@@ -50,7 +55,23 @@ describe("public account transport", () => {
     }
     expect(posts.map(([url]) => String(url).split("/").pop())).toEqual([
       "password-recovery-requests", "email-confirmation-requests", "password-resets", "email-confirmations",
+      "deletion-requests", "deletion-restore",
     ]);
+    expect(JSON.parse(String(posts[4][1]?.body))).toEqual({ site: "workshop" });
+    expect(JSON.parse(String(posts[5][1]?.body))).toEqual(token);
+  });
+
+  it("accepts only the pending recovery-mail response for deletion requests", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => Promise.resolve(
+      String(input).endsWith("/csrf")
+        ? Response.json({ token: "csrf" })
+        : Response.json({ recoveryEmailStatus: "pending", deletionScheduledAtUtc: null }, { status: 202 }),
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(requestPublicAccountDeletion({ site: "public-site" })).resolves.toMatchObject({
+      recoveryEmailStatus: "pending",
+      deletionScheduledAtUtc: null,
+    });
   });
   it("rejects an error envelope returned by the session endpoint", async () => {
     vi.stubGlobal(

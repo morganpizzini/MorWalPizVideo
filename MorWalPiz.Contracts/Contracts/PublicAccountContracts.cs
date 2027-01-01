@@ -120,6 +120,18 @@ public record PublicAccountTokenRequest
     public string Token { get; init; } = string.Empty;
 }
 
+public sealed record PublicAccountDeletionRequest
+{
+    [Required, RegularExpression("^(workshop|public-site)$")]
+    public string Site { get; init; } = string.Empty;
+}
+
+public sealed record PublicAccountDeletionResponse
+{
+    public DateTime? DeletionScheduledAtUtc { get; init; }
+    public string RecoveryEmailStatus { get; init; } = "pending";
+}
+
 public sealed record PublicAccountPasswordResetRequest : PublicAccountTokenRequest
 {
     [Required, StringLength(128, MinimumLength = 8)]

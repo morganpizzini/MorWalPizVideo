@@ -127,6 +127,42 @@ public sealed class PublicAccountMailEndpointTests : IClassFixture<ServerApiWebA
         Assert.Equal(HttpStatusCode.TooManyRequests, (await Send(client, "/api/v1/account/password-recovery-requests", request, csrf.Token)).StatusCode);
     }
 
+    [Fact]
+    public async Task Self_deletion_disables_the_account_and_recovery_restores_it()
+    {
+        await using var deletionFactory = ServerApiWebApplicationFactory.CreateWithPublicAccountDeletion();
+        using var client = deletionFactory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+        var csrf = (await client.GetFromJsonAsync<PublicAccountCsrfContract>("/api/v1/account/csrf"))!;
+        var registration = NewRegistration("public-site");
+        Assert.Equal(HttpStatusCode.OK,
+            (await Send(client, "/api/v1/accounts", registration, csrf.Token)).StatusCode);
+        var login = await PublicAccountTestFlow.ConfirmAndLoginAsync(deletionFactory, client, registration, csrf);
+        var session = (await login.Content.ReadFromJsonAsync<PublicAccountSessionContract>())!;
+        var accountId = session.Account!.Id;
+
+        var requested = await Send(client, "/api/v1/account/deletion-requests",
+            new PublicAccountDeletionRequest { Site = "public-site" }, csrf.Token);
+        Assert.Equal(HttpStatusCode.Accepted, requested.StatusCode);
+        Assert.Equal("pending",
+            (await requested.Content.ReadFromJsonAsync<PublicAccountDeletionResponse>())!.RecoveryEmailStatus);
+        Assert.False((await client.GetFromJsonAsync<PublicAccountSessionContract>("/api/v1/account/session"))!.Authenticated);
+
+        var accountService = deletionFactory.Services.GetRequiredService<IPublicAccountService>();
+        var pending = (await accountService.GetAccountAsync(accountId))!;
+        Assert.False(pending.IsActive);
+        var notice = Assert.Single(await accountService.ClaimDeletionNoticesAsync(
+            DateTime.UtcNow, DateTime.UtcNow.AddMinutes(5), 20));
+        Assert.True(await accountService.MarkDeletionNoticeSentAsync(
+            notice.Id, notice.DeletionNoticeLeaseUntilUtc!.Value, DateTime.UtcNow));
+        var token = deletionFactory.Services.GetRequiredService<PublicAccountDeletionTokenService>()
+            .CreateToken(accountId, pending.DeletionRequestedAtUtc!.Value);
+        var restored = await Send(client, "/api/v1/account/deletion-restore",
+            new PublicAccountTokenRequest { AccountId = accountId, Token = token }, csrf.Token);
+
+        Assert.Equal(HttpStatusCode.NoContent, restored.StatusCode);
+        Assert.True((await accountService.GetAccountAsync(accountId))!.IsActive);
+    }
+
     private static PublicAccountRegistrationRequest NewRegistration(string site) => new()
     {
         Site = site, Username = $"mail{Guid.NewGuid():N}"[..16], Email = $"{Guid.NewGuid():N}@example.test",
@@ -207,7 +243,7 @@ public sealed class PublicAccountMailStateTests
         clock.Now = clock.Now.AddHours(24);
         Assert.False(await service.ConsumeAsync(account.Id, confirmation.Token, PublicAccountMailPurpose.EmailConfirmation));
         var replacement = (await service.IssueAsync(account.Email, PublicAccountMailPurpose.EmailConfirmation, true))!;
-        await repository.UpdateAccountAsync((await repository.GetAccountAsync(account.Id))! with { IsActive = false });
+        await repository.DisableAccountAsync(account.Id);
         Assert.False(await service.ConsumeAsync(account.Id, replacement.Token, PublicAccountMailPurpose.EmailConfirmation));
         Assert.Null(await service.IssueAsync(account.Email, PublicAccountMailPurpose.PasswordReset));
     }

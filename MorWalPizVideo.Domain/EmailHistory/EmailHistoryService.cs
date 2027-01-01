@@ -90,7 +90,7 @@ public sealed class EmailHistoryService(Func<IEmailHistoryRepository> repository
     public const int DocumentByteLimit = 1024 * 1024;
     public const string RedactedLink = "[credential link removed]";
     public static readonly string[] Statuses = ["AcceptedByProvider", "Failed", "Unknown"];
-    public static readonly string[] Purposes = ["AccountPasswordReset", "AccountConfirmation", "NewsletterConfirmation", "NewsletterCampaign", "FormResponse"];
+    public static readonly string[] Purposes = ["AccountPasswordReset", "AccountConfirmation", "AccountDeletionRecovery", "NewsletterConfirmation", "NewsletterCampaign", "FormResponse"];
 
     public async Task<T> SendAsync<T>(EmailHistoryMessage message, Func<Task<T>> send, Func<T, string?> providerMessageId)
     {

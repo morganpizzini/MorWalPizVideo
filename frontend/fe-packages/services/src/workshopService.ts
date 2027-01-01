@@ -17,6 +17,9 @@ import type {
   CreateWorkshopProductionRequest,
   UpdateWorkshopProductionRequest,
   CreateWorkshopInventoryProductRequest,
+  CreateWorkshopCustomSupplyTypeRequest,
+  WorkshopCustomSupplyBehavior,
+  WorkshopCustomSupplyType,
   UpdateWorkshopInventoryProductRequest,
   SetWorkshopInventoryProductArchivedRequest,
   DeleteWorkshopInventoryProductRequest,
@@ -70,17 +73,43 @@ const inventoryProductTypes: Record<string, WorkshopInventoryProductType> = {
   powder: "Powder",
   case: "Case",
   commercialammunition: "CommercialAmmunition",
+  custom: "Custom",
 };
+
+const customSupplyBehaviors: WorkshopCustomSupplyBehavior[] = [
+  "countedUnits",
+  "packagedCountedUnits",
+  "individualPackages",
+  "countedStockWithStatus",
+];
+
+function isCustomSupplyBehavior(value: unknown): value is WorkshopCustomSupplyBehavior {
+  return customSupplyBehaviors.some((behavior) => behavior === value);
+}
 
 function normalizeInventoryProduct(product: WorkshopInventoryProduct): WorkshopInventoryProduct {
   const type = inventoryProductTypes[product.type.toLowerCase()];
   if (!type) throw new Error(`Unsupported Workshop supply product type: ${product.type}`);
+  if (type === "Custom" &&
+      (!product.customTypeId || !product.customTypeName ||
+       !isCustomSupplyBehavior(product.customTypeBehavior))) {
+    throw new Error("Custom Workshop supply product is missing its type definition.");
+  }
   return {
     ...product,
     type,
     revision: Number.isSafeInteger(product.revision) && product.revision >= 0 ? product.revision : 0,
   };
 }
+
+function normalizeCustomSupplyType(type: WorkshopCustomSupplyType): WorkshopCustomSupplyType {
+  if (!type.id || !type.name || !isCustomSupplyBehavior(type.behavior)) {
+    throw new Error("Unsupported Workshop custom supply type definition.");
+  }
+  return type;
+}
+
+const inventoryV2 = (path: string) => `${path}?representation=2`;
 
 function normalizeWorkshopRecipe(recipe: WorkshopRecipe): WorkshopRecipe {
   const status: unknown = recipe.status;
@@ -281,15 +310,19 @@ export const getWorkshopBatches = (): Promise<WorkshopAmmunitionBatch[]> =>
 
 export const getWorkshopInventory = async (): Promise<WorkshopInventory> => {
   const inventory = await request<WorkshopInventory>(
-    accountApiService.get(frontendEndpoints.WORKSHOP_INVENTORY),
+    accountApiService.get(inventoryV2(frontendEndpoints.WORKSHOP_INVENTORY)),
   );
+  const customSupplyTypes = (inventory.customSupplyTypes ?? []).map(normalizeCustomSupplyType);
   return {
     ...inventory,
     products: inventory.products.map(normalizeInventoryProduct),
+    customSupplyTypes,
     supportsPackageQuantities: inventory.supportsPackageQuantities === true,
     supportsProductManagement: inventory.supportsProductManagement === true,
     supportsUntrackedProductionSupplies: inventory.supportsUntrackedProductionSupplies === true,
     supportsProductWeight: inventory.supportsProductWeight === true,
+    supportsCustomSupplyTypes: inventory.supportsCustomSupplyTypes === true,
+    canCreateCustomSupplyTypes: inventory.canCreateCustomSupplyTypes === true,
   };
 };
 
@@ -297,7 +330,15 @@ export const createWorkshopInventoryProduct = async (
   body: CreateWorkshopInventoryProductRequest,
 ): Promise<WorkshopInventoryProduct> =>
   normalizeInventoryProduct(await request(accountApiService.post(
-    frontendEndpoints.WORKSHOP_INVENTORY_PRODUCTS,
+    inventoryV2(frontendEndpoints.WORKSHOP_INVENTORY_PRODUCTS),
+    body,
+  )));
+
+export const createWorkshopCustomSupplyType = async (
+  body: CreateWorkshopCustomSupplyTypeRequest,
+): Promise<WorkshopCustomSupplyType> =>
+  normalizeCustomSupplyType(await request(accountApiService.post(
+    inventoryV2(frontendEndpoints.WORKSHOP_INVENTORY_PRODUCT_TYPES),
     body,
   )));
 
@@ -306,10 +347,10 @@ export const updateWorkshopInventoryProduct = async (
   body: UpdateWorkshopInventoryProductRequest,
 ): Promise<WorkshopInventoryProduct> =>
   normalizeInventoryProduct(await request(accountApiService.put(
-    frontendEndpoints.WORKSHOP_INVENTORY_PRODUCT_DETAIL.replace(
+    inventoryV2(frontendEndpoints.WORKSHOP_INVENTORY_PRODUCT_DETAIL.replace(
       "{productId}",
       encodeURIComponent(productId),
-    ),
+    )),
     body,
   )));
 
@@ -318,10 +359,10 @@ export const setWorkshopInventoryProductArchived = async (
   body: SetWorkshopInventoryProductArchivedRequest,
 ): Promise<WorkshopInventoryProduct> =>
   normalizeInventoryProduct(await request(accountApiService.post(
-    frontendEndpoints.WORKSHOP_INVENTORY_PRODUCT_ARCHIVE.replace(
+    inventoryV2(frontendEndpoints.WORKSHOP_INVENTORY_PRODUCT_ARCHIVE.replace(
       "{productId}",
       encodeURIComponent(productId),
-    ),
+    )),
     body,
   )));
 
@@ -330,29 +371,29 @@ export const deleteWorkshopInventoryProduct = (
   body: DeleteWorkshopInventoryProductRequest,
 ): Promise<void> =>
   request(accountApiService.post(
-    frontendEndpoints.WORKSHOP_INVENTORY_PRODUCT_DELETE.replace(
+    inventoryV2(frontendEndpoints.WORKSHOP_INVENTORY_PRODUCT_DELETE.replace(
       "{productId}",
       encodeURIComponent(productId),
-    ),
+    )),
     body,
   ));
 
 export const recordWorkshopInventoryPurchase = (
   body: CreateWorkshopInventoryPurchaseRequest,
 ): Promise<WorkshopInventoryPurchase> =>
-  request(accountApiService.post(frontendEndpoints.WORKSHOP_INVENTORY_PURCHASES, body));
+  request(accountApiService.post(inventoryV2(frontendEndpoints.WORKSHOP_INVENTORY_PURCHASES), body));
 
 export const adjustWorkshopInventoryLot = (
   body: AdjustWorkshopInventoryLotRequest,
 ): Promise<WorkshopInventoryLot> =>
-  request(accountApiService.post(frontendEndpoints.WORKSHOP_INVENTORY_ADJUSTMENTS, body));
+  request(accountApiService.post(inventoryV2(frontendEndpoints.WORKSHOP_INVENTORY_ADJUSTMENTS), body));
 
 export const setWorkshopInventoryLotStatus = (
   lotId: string,
   body: SetWorkshopInventoryLotStatusRequest,
 ): Promise<WorkshopInventoryLot> =>
   request(accountApiService.post(
-    frontendEndpoints.WORKSHOP_INVENTORY_LOT_STATUS.replace("{lotId}", encodeURIComponent(lotId)),
+    inventoryV2(frontendEndpoints.WORKSHOP_INVENTORY_LOT_STATUS.replace("{lotId}", encodeURIComponent(lotId))),
     body,
   ));
 

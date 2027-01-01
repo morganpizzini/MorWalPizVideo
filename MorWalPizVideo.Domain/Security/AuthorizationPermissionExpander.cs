@@ -10,7 +10,9 @@ public static class AuthorizationPermissionExpander
         [AuthorizationPermissionKeys.BackofficeManageAll] =
         [
           AuthorizationPermissionKeys.BackofficeAccess,
-          AuthorizationPermissionKeys.BackofficeImpersonate
+          AuthorizationPermissionKeys.BackofficeImpersonate,
+          AuthorizationPermissionKeys.PublicAccountsDisable,
+          AuthorizationPermissionKeys.PublicAccountsDelete
         ],
         [AuthorizationPermissionKeys.FeedbackManage] =
         [

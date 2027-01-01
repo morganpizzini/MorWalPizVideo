@@ -10,6 +10,7 @@ using MorWalPizVideo.Domain.Accounts;
 using MorWalPizVideo.Domain.Workshop;
 using MorWalPizVideo.Models.Models.Workshop;
 using MorWalPizVideo.MvcHelpers.Authentication;
+using MorWalPizVideo.Server.Utils;
 
 namespace MorWalPizVideo.ServerAPI.Controllers.Workshop;
 
@@ -17,9 +18,14 @@ namespace MorWalPizVideo.ServerAPI.Controllers.Workshop;
 [EnableCors("public-account")]
 [Authorize(AuthenticationSchemes = PublicAccountSecurity.Scheme)]
 [Route("api/v1/workshop")]
-public sealed class WorkshopController(WorkshopService service, IPublicAccountService accountService) : ControllerBase
+public sealed class WorkshopController(
+    WorkshopService service,
+    IPublicAccountService accountService,
+    IConfiguration configuration) : ControllerBase
 {
     private const int CurrentCapabilityGuideVersion = 1;
+    private const int CustomInventoryRepresentation = 2;
+    private const string CustomSupplyTypesFeature = MyFeatureFlags.EnableWorkshopCustomSupplyTypes;
 
     [HttpPost("capability-guide/seen")]
     public async Task<ActionResult<WorkshopCapabilityGuideSeenResponse>> MarkCapabilityGuideSeen(
@@ -154,11 +160,18 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
         Ok(await service.GetComponentsAsync(AccountId(), ct));
 
     [HttpGet("inventory")]
-    public async Task<IActionResult> Inventory(CancellationToken ct)
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Inventory([FromQuery] int? representation = null, CancellationToken ct = default)
     {
+        if (representation is not null and not CustomInventoryRepresentation)
+            return BadRequest(new ProblemDetails { Title = "Unsupported inventory representation." });
         var inventory = await service.GetInventoryAsync(AccountId(), ct);
+        var usesCustomRepresentation = representation == CustomInventoryRepresentation;
+        if (!usesCustomRepresentation && inventory.Products.Any(x => x.Type == WorkshopSupplyType.Custom))
+            return CustomInventoryRepresentationRequired();
+        var customTypes = inventory.CustomSupplyTypes.ToDictionary(x => x.Id, StringComparer.Ordinal);
         return Ok(new WorkshopInventoryContract(
-            inventory.Products.Select(ToInventoryProductContract).ToArray(),
+            inventory.Products.Select(product => ToInventoryProductContract(product, customTypes)).ToArray(),
             inventory.Lots.Select(ToInventoryLotContract).ToArray(),
             inventory.ComponentPurchases.Select(ToComponentPurchaseContract).ToArray(),
             inventory.Spending.Select(x => new WorkshopCurrencyTotalContract(x.Currency, x.Total)).ToArray(),
@@ -167,18 +180,48 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
             SupportsPackageQuantities: true,
             SupportsProductManagement: true,
             SupportsUntrackedProductionSupplies: true,
-            SupportsProductWeight: true));
+            SupportsProductWeight: true,
+            CustomSupplyTypes: usesCustomRepresentation
+                ? inventory.CustomSupplyTypes.Select(ToCustomSupplyTypeContract).ToArray()
+                : null,
+            SupportsCustomSupplyTypes: true,
+            CanCreateCustomSupplyTypes: IsCustomSupplyTypesEnabled()));
+    }
+
+    [HttpPost("inventory/product-types")]
+    public async Task<IActionResult> CreateCustomSupplyType(
+        CreateWorkshopCustomSupplyTypeRequest request, [FromQuery] int? representation, CancellationToken ct)
+    {
+        if (!HasCsrf()) return CsrfFailure();
+        if (!IsCustomRepresentation(representation)) return CustomInventoryRepresentationRequired();
+        if (!IsCustomSupplyTypesEnabled()) return NotFound();
+        if (!Enum.TryParse<WorkshopCustomSupplyBehavior>(request.Behavior, true, out var behavior) ||
+            !Enum.IsDefined(behavior) ||
+            !string.Equals(Enum.GetName(behavior), request.Behavior, StringComparison.OrdinalIgnoreCase))
+            return ValidationProblem("Product type behavior is not supported.");
+        try
+        {
+            var customType = await service.CreateCustomSupplyTypeAsync(
+                AccountId(), request.Name, behavior, request.IdempotencyKey, ct);
+            return Ok(ToCustomSupplyTypeContract(customType));
+        }
+        catch (WorkshopValidationException ex) { return ValidationProblem(ex.Message); }
+        catch (WorkshopConflictException ex) { return Conflict(new ProblemDetails { Title = ex.Message }); }
     }
 
     [HttpPost("inventory/products")]
-    public async Task<IActionResult> CreateSupplyProduct(CreateWorkshopSupplyProductRequest request, CancellationToken ct)
+    public async Task<IActionResult> CreateSupplyProduct(
+        CreateWorkshopSupplyProductRequest request, [FromQuery] int? representation, CancellationToken ct)
     {
         if (!HasCsrf()) return CsrfFailure();
+        if (request.Type.Equals("custom", StringComparison.OrdinalIgnoreCase) &&
+            (!IsCustomRepresentation(representation) || !IsCustomSupplyTypesEnabled()))
+            return CustomInventoryRepresentationRequired();
         try
         {
             var product = await service.CreateSupplyProductAsync(AccountId(), request.Type, request.Brand,
-                request.Name, request.IdempotencyKey, ct, request.BulletWeight);
-            return Ok(ToInventoryProductContract(product));
+                request.Name, request.IdempotencyKey, ct, request.BulletWeight, request.CustomTypeId);
+            return Ok(await ToInventoryProductContractAsync(product, ct));
         }
         catch (WorkshopValidationException ex) { return ValidationProblem(ex.Message); }
         catch (WorkshopConflictException ex) { return Conflict(new ProblemDetails { Title = ex.Message }); }
@@ -186,15 +229,18 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
 
     [HttpPut("inventory/products/{productId}")]
     public async Task<IActionResult> UpdateSupplyProduct(
-        string productId, UpdateWorkshopSupplyProductRequest request, CancellationToken ct)
+        string productId, UpdateWorkshopSupplyProductRequest request,
+        [FromQuery] int? representation, CancellationToken ct)
     {
         if (!HasCsrf()) return CsrfFailure();
+        if (await IsLegacyCustomProductAsync(productId, representation, ct))
+            return CustomInventoryRepresentationRequired();
         try
         {
             var product = await service.UpdateSupplyProductAsync(AccountId(), productId,
                 request.Brand, request.Name, request.ExpectedRevision, request.IdempotencyKey, ct,
                 request.BulletWeight, request.BulletWeightSpecified);
-            return Ok(ToInventoryProductContract(product));
+            return Ok(await ToInventoryProductContractAsync(product, ct));
         }
         catch (WorkshopValidationException ex) { return ValidationProblem(ex.Message); }
         catch (WorkshopConflictException ex) { return Conflict(new ProblemDetails { Title = ex.Message }); }
@@ -202,14 +248,17 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
 
     [HttpPost("inventory/products/{productId}/archive")]
     public async Task<IActionResult> SetSupplyProductArchived(
-        string productId, SetWorkshopSupplyProductArchivedRequest request, CancellationToken ct)
+        string productId, SetWorkshopSupplyProductArchivedRequest request,
+        [FromQuery] int? representation, CancellationToken ct)
     {
         if (!HasCsrf()) return CsrfFailure();
+        if (await IsLegacyCustomProductAsync(productId, representation, ct))
+            return CustomInventoryRepresentationRequired();
         try
         {
             var product = await service.SetSupplyProductArchivedAsync(AccountId(), productId,
                 request.Archived, request.ExpectedRevision, request.IdempotencyKey, ct);
-            return Ok(ToInventoryProductContract(product));
+            return Ok(await ToInventoryProductContractAsync(product, ct));
         }
         catch (WorkshopValidationException ex) { return ValidationProblem(ex.Message); }
         catch (WorkshopConflictException ex) { return Conflict(new ProblemDetails { Title = ex.Message }); }
@@ -217,9 +266,12 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
 
     [HttpPost("inventory/products/{productId}/delete")]
     public async Task<IActionResult> DeleteSupplyProduct(
-        string productId, DeleteWorkshopSupplyProductRequest request, CancellationToken ct)
+        string productId, DeleteWorkshopSupplyProductRequest request,
+        [FromQuery] int? representation, CancellationToken ct)
     {
         if (!HasCsrf()) return CsrfFailure();
+        if (await IsLegacyCustomProductAsync(productId, representation, ct))
+            return CustomInventoryRepresentationRequired();
         try
         {
             await service.DeleteSupplyProductAsync(AccountId(), productId,
@@ -231,9 +283,12 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
     }
 
     [HttpPost("inventory/purchases")]
-    public async Task<IActionResult> PurchaseSupply(RecordWorkshopSupplyPurchaseRequest request, CancellationToken ct)
+    public async Task<IActionResult> PurchaseSupply(
+        RecordWorkshopSupplyPurchaseRequest request, [FromQuery] int? representation, CancellationToken ct)
     {
         if (!HasCsrf()) return CsrfFailure();
+        if (await IsLegacyCustomProductAsync(request.ProductId, representation, ct))
+            return CustomInventoryRepresentationRequired();
         try
         {
             var result = await service.RecordSupplyPurchaseAsync(AccountId(), request.ProductId, request.PurchaseDate,
@@ -257,9 +312,12 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
     }
 
     [HttpPost("inventory/adjustments")]
-    public async Task<IActionResult> AdjustSupplyStock(AdjustWorkshopSupplyStockRequest request, CancellationToken ct)
+    public async Task<IActionResult> AdjustSupplyStock(
+        AdjustWorkshopSupplyStockRequest request, [FromQuery] int? representation, CancellationToken ct)
     {
         if (!HasCsrf()) return CsrfFailure();
+        if (await IsLegacyCustomLotMutationAsync(request.LotId, representation, ct))
+            return CustomInventoryRepresentationRequired();
         try
         {
             var lot = await service.AdjustSupplyStockAsync(AccountId(), request.LotId, request.PhysicalCount,
@@ -272,9 +330,12 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
 
     [HttpPost("inventory/lots/{lotId}/status")]
     public async Task<IActionResult> SetSupplyLotStatus(
-        string lotId, SetWorkshopSupplyLotStatusRequest request, CancellationToken ct)
+        string lotId, SetWorkshopSupplyLotStatusRequest request,
+        [FromQuery] int? representation, CancellationToken ct)
     {
         if (!HasCsrf()) return CsrfFailure();
+        if (await IsLegacyCustomLotMutationAsync(lotId, representation, ct))
+            return CustomInventoryRepresentationRequired();
         try
         {
             var lot = await service.SetSupplyLotStatusAsync(AccountId(), lotId, request.IsEmpty,
@@ -657,6 +718,32 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
 
     private string AccountId() => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new InvalidOperationException("Authenticated account claim is missing.");
     private bool HasCsrf() => PublicAccountSecurity.HasValidCsrf(Request);
+    private bool IsCustomSupplyTypesEnabled() =>
+        configuration.GetValue<bool>($"FeatureManagement:{CustomSupplyTypesFeature}");
+    private static bool IsCustomRepresentation(int? representation) =>
+        representation == CustomInventoryRepresentation;
+    private IActionResult CustomInventoryRepresentationRequired() => Conflict(new ProblemDetails
+    {
+        Title = "Update the Workshop app to view and manage custom product types.",
+        Detail = "Reload Workshop to continue with the current inventory representation."
+    });
+
+    private async Task<bool> IsLegacyCustomProductAsync(
+        string productId, int? representation, CancellationToken ct)
+    {
+        if (IsCustomRepresentation(representation)) return false;
+        var product = await service.GetSupplyProductAsync(AccountId(), productId, ct);
+        return product?.Type == WorkshopSupplyType.Custom;
+    }
+
+    private async Task<bool> IsLegacyCustomLotMutationAsync(
+        string lotId, int? representation, CancellationToken ct)
+    {
+        if (IsCustomRepresentation(representation)) return false;
+        var product = await service.GetSupplyProductForLotAsync(AccountId(), lotId, ct);
+        return product?.Type == WorkshopSupplyType.Custom;
+    }
+
     private IActionResult CsrfFailure() => Problem(
         statusCode: StatusCodes.Status403Forbidden,
         title: "The CSRF token is invalid.",
@@ -684,9 +771,45 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
             PrimerUntracked = request.PrimerUntracked,
             BulletUntracked = request.BulletUntracked
         };
-    private static WorkshopInventoryProductContract ToInventoryProductContract(WorkshopSupplyProduct product) =>
-        new(product.Id, SupplyTypeName(product.Type), product.Brand, product.Name, product.Archived,
-            product.Revision, product.BulletWeight);
+    private async Task<WorkshopInventoryProductContract> ToInventoryProductContractAsync(
+        WorkshopSupplyProduct product, CancellationToken ct)
+    {
+        var customType = product.Type == WorkshopSupplyType.Custom
+            ? await service.GetCustomSupplyTypeAsync(AccountId(), product.CustomTypeId ?? string.Empty, ct)
+            : null;
+        if (product.Type == WorkshopSupplyType.Custom && customType is null)
+            throw new InvalidOperationException("Custom supply product references a missing account-owned type.");
+        return ToInventoryProductContract(product, customType is null
+            ? new Dictionary<string, WorkshopCustomSupplyType>(StringComparer.Ordinal)
+            : new Dictionary<string, WorkshopCustomSupplyType>(StringComparer.Ordinal)
+                { [customType.Id] = customType });
+    }
+
+    private static WorkshopInventoryProductContract ToInventoryProductContract(
+        WorkshopSupplyProduct product, IReadOnlyDictionary<string, WorkshopCustomSupplyType> customTypes)
+    {
+        if (product.Type != WorkshopSupplyType.Custom)
+            return new(product.Id, SupplyTypeName(product.Type), product.Brand, product.Name,
+                product.Archived, product.Revision, product.BulletWeight);
+        if (product.CustomTypeId is null || !customTypes.TryGetValue(product.CustomTypeId, out var customType))
+            throw new InvalidOperationException("Custom supply product references a missing account-owned type.");
+        return new(product.Id, SupplyTypeName(product.Type), product.Brand, product.Name,
+            product.Archived, product.Revision, null, customType.Id, customType.Name,
+            CustomSupplyBehaviorName(customType.Behavior));
+    }
+
+    private static WorkshopCustomSupplyTypeContract ToCustomSupplyTypeContract(
+        WorkshopCustomSupplyType customType) =>
+        new(customType.Id, customType.Name, CustomSupplyBehaviorName(customType.Behavior));
+
+    private static string CustomSupplyBehaviorName(WorkshopCustomSupplyBehavior behavior) => behavior switch
+    {
+        WorkshopCustomSupplyBehavior.CountedUnits => "countedUnits",
+        WorkshopCustomSupplyBehavior.PackagedCountedUnits => "packagedCountedUnits",
+        WorkshopCustomSupplyBehavior.IndividualPackages => "individualPackages",
+        WorkshopCustomSupplyBehavior.CountedStockWithStatus => "countedStockWithStatus",
+        _ => throw new ArgumentOutOfRangeException(nameof(behavior))
+    };
     private static WorkshopInventoryLotContract ToInventoryLotContract(WorkshopSupplyLot lot) =>
         new(lot.Id, lot.ProductId, lot.PurchasedAt, lot.PurchasedQuantity, lot.AvailableQuantity,
             lot.TotalPrice, lot.Currency, lot.Status == WorkshopSupplyLotStatus.Empty, lot.ItemCount, lot.Revision,
@@ -701,6 +824,7 @@ public sealed class WorkshopController(WorkshopService service, IPublicAccountSe
         WorkshopSupplyType.Powder => "powder",
         WorkshopSupplyType.Case => "case",
         WorkshopSupplyType.CommercialAmmunition => "commercialAmmunition",
+        WorkshopSupplyType.Custom => "custom",
         _ => throw new ArgumentOutOfRangeException(nameof(type))
     };
 

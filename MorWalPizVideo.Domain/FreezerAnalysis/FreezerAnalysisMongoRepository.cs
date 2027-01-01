@@ -1,4 +1,5 @@
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 using System.Security.Cryptography;
 using System.Text;
@@ -6,6 +7,24 @@ using MorWalPizVideo.Models.Constraints;
 using MorWalPizVideo.Models.FreezerAnalysis;
 
 namespace MorWalPizVideo.Domain.FreezerAnalysis;
+
+internal sealed class FreezerAccountDeletionJournal
+{
+    [BsonId]
+    public string Id { get; set; } = string.Empty;
+
+    [BsonElement("candidateObjectKeys")]
+    public List<string> CandidateObjectKeys { get; set; } = [];
+
+    [BsonElement("unpublishedMatchIds")]
+    public List<string> UnpublishedMatchIds { get; set; } = [];
+
+    [BsonElement("candidateRevisionIds")]
+    public List<string> CandidateRevisionIds { get; set; } = [];
+
+    [BsonElement("candidateResultIds")]
+    public List<string> CandidateResultIds { get; set; } = [];
+}
 
 public sealed class FreezerAnalysisMongoRepository(FreezerAnalysisDatabase applicationDatabase)
     : IFreezerAnalysisRepository
@@ -38,6 +57,247 @@ public sealed class FreezerAnalysisMongoRepository(FreezerAnalysisDatabase appli
         applicationDatabase.Database.GetCollection<FreezerParameterAdoption>(DbCollections.FreezerParameterAdoptions);
     private readonly IMongoCollection<FreezerArtifactManifest> artifacts =
         applicationDatabase.Database.GetCollection<FreezerArtifactManifest>(DbCollections.FreezerArtifacts);
+    private readonly IMongoCollection<FreezerAccountDeletionJournal> deletionJournals =
+        applicationDatabase.Database.GetCollection<FreezerAccountDeletionJournal>("freezerAccountDeletionJournals");
+
+    public async Task<IReadOnlyList<PrivateObjectReference>> DeleteAccountDataAsync(
+        string accountId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        var journalId = GetDeletionJournalId(accountId);
+
+        var accountImports = await imports.Find(x => x.AccountId == accountId).ToListAsync(cancellationToken);
+        var accountSnapshots = await snapshots.Find(x => x.AccountId == accountId).ToListAsync(cancellationToken);
+        var accountArtifacts = await artifacts.Find(x => x.AccountId == accountId).ToListAsync(cancellationToken);
+        var objectKeys = accountImports
+            .Where(x => !string.IsNullOrWhiteSpace(x.SourceObjectKey))
+            .Select(x => CreateReference(x.SourceObjectKey!, x.SourceHash, 0, "application/octet-stream"))
+            .Concat(accountSnapshots
+                .Where(x => !string.IsNullOrWhiteSpace(x.InputPackageObjectKey))
+                .Select(x => CreateReference(x.InputPackageObjectKey, x.InputPackageHash, x.InputPackageLength, "application/zip")))
+            .Concat(accountArtifacts
+                .Where(x => !string.IsNullOrWhiteSpace(x.ObjectKey))
+                .Select(x => CreateReference(x.ObjectKey, x.Sha256, x.Length, x.ContentType)))
+            .Select(x => x.Key)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        await deletionJournals.UpdateOneAsync(
+            x => x.Id == journalId,
+            Builders<FreezerAccountDeletionJournal>.Update
+                .SetOnInsert(x => x.CandidateObjectKeys, [])
+                .SetOnInsert(x => x.UnpublishedMatchIds, [])
+                .SetOnInsert(x => x.CandidateRevisionIds, [])
+                .SetOnInsert(x => x.CandidateResultIds, []),
+            new UpdateOptions { IsUpsert = true },
+            cancellationToken);
+        if (objectKeys.Length > 0)
+        {
+            await deletionJournals.UpdateOneAsync(
+                x => x.Id == journalId,
+                Builders<FreezerAccountDeletionJournal>.Update.AddToSetEach(x => x.CandidateObjectKeys, objectKeys),
+                cancellationToken: cancellationToken);
+        }
+
+        var journal = await deletionJournals.Find(x => x.Id == journalId).FirstAsync(cancellationToken);
+        var candidateKeys = journal.CandidateObjectKeys.Distinct(StringComparer.Ordinal).ToArray();
+
+        var accountMatches = await matches.Find(x => x.OwnerAccountId == accountId).ToListAsync(cancellationToken);
+        var unpublishedMatchIds = accountMatches
+            .Where(x => x.ActiveRevisionId is null)
+            .Select(x => x.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var importedMatchIds = accountImports
+            .Select(x => x.MatchId)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (importedMatchIds.Length > 0)
+        {
+            var existingImportedMatchIds = await matches.Find(x => importedMatchIds.Contains(x.Id))
+                .Project(x => x.Id)
+                .ToListAsync(cancellationToken);
+            unpublishedMatchIds.UnionWith(importedMatchIds.Except(existingImportedMatchIds, StringComparer.Ordinal));
+        }
+
+        unpublishedMatchIds.UnionWith(journal.UnpublishedMatchIds);
+        IReadOnlyList<FreezerMatch> candidateMatches = unpublishedMatchIds.Count == 0
+            ? []
+            : await matches.Find(x => unpublishedMatchIds.Contains(x.Id)).ToListAsync(cancellationToken);
+        var preservedMatchIds = candidateMatches
+            .Where(x => x.OwnerAccountId != accountId || x.ActiveRevisionId is not null)
+            .Select(x => x.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var revisionCleanupMatchIds = unpublishedMatchIds
+            .Where(x => !preservedMatchIds.Contains(x))
+            .ToHashSet(StringComparer.Ordinal);
+        var matchesToDelete = candidateMatches
+            .Where(x => x.OwnerAccountId == accountId && x.ActiveRevisionId is null)
+            .Select(x => x.Id)
+            .ToArray();
+
+        var retainedActiveRevisionIds = await matches.Find(x => x.ActiveRevisionId != null)
+            .Project(x => x.ActiveRevisionId!)
+            .ToListAsync(cancellationToken);
+        IReadOnlyList<FreezerMatchRevision> newOrphanedRevisions = [];
+        if (revisionCleanupMatchIds.Count > 0)
+        {
+            var revisionFilter = Builders<FreezerMatchRevision>.Filter.In(x => x.MatchId, revisionCleanupMatchIds);
+            if (retainedActiveRevisionIds.Count > 0)
+            {
+                revisionFilter &= Builders<FreezerMatchRevision>.Filter.Nin(x => x.Id, retainedActiveRevisionIds);
+            }
+            newOrphanedRevisions = await revisions.Find(revisionFilter).ToListAsync(cancellationToken);
+        }
+
+        var newRevisionIds = newOrphanedRevisions
+            .Where(x => !preservedMatchIds.Contains(x.MatchId))
+            .Select(x => x.Id)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var newResultIds = newOrphanedRevisions
+            .SelectMany(x => x.ResultIds)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var journalUpdates = new List<UpdateDefinition<FreezerAccountDeletionJournal>>();
+        if (unpublishedMatchIds.Count > 0)
+            journalUpdates.Add(Builders<FreezerAccountDeletionJournal>.Update
+                .AddToSetEach(x => x.UnpublishedMatchIds, unpublishedMatchIds));
+        if (newRevisionIds.Length > 0)
+            journalUpdates.Add(Builders<FreezerAccountDeletionJournal>.Update
+                .AddToSetEach(x => x.CandidateRevisionIds, newRevisionIds));
+        if (newResultIds.Length > 0)
+            journalUpdates.Add(Builders<FreezerAccountDeletionJournal>.Update
+                .AddToSetEach(x => x.CandidateResultIds, newResultIds));
+        if (journalUpdates.Count > 0)
+        {
+            await deletionJournals.UpdateOneAsync(
+                x => x.Id == journalId,
+                Builders<FreezerAccountDeletionJournal>.Update.Combine(journalUpdates),
+                cancellationToken: cancellationToken);
+        }
+
+        journal = await deletionJournals.Find(x => x.Id == journalId).FirstAsync(cancellationToken);
+        var candidateRevisionIds = journal.CandidateRevisionIds
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        IReadOnlyList<FreezerMatchRevision> candidateRevisions = [];
+        if (candidateRevisionIds.Length > 0)
+        {
+            candidateRevisions = await revisions.Find(x => candidateRevisionIds.Contains(x.Id))
+                .ToListAsync(cancellationToken);
+        }
+        var removableRevisionIds = candidateRevisions
+            .Where(x => !retainedActiveRevisionIds.Contains(x.Id) && !preservedMatchIds.Contains(x.MatchId))
+            .Select(x => x.Id)
+            .ToArray();
+        if (removableRevisionIds.Length > 0)
+            await revisions.DeleteManyAsync(x => removableRevisionIds.Contains(x.Id), cancellationToken);
+
+        await matches.UpdateManyAsync(
+            x => x.OwnerAccountId == accountId && x.ActiveRevisionId != null,
+            Builders<FreezerMatch>.Update.Set(x => x.OwnerAccountId, "anonymous"),
+            cancellationToken: cancellationToken);
+        if (matchesToDelete.Length > 0)
+        {
+            await matches.DeleteManyAsync(
+                x => x.OwnerAccountId == accountId &&
+                     x.ActiveRevisionId == null &&
+                     matchesToDelete.Contains(x.Id),
+                cancellationToken);
+        }
+
+        var candidateResultIds = journal.CandidateResultIds
+            .Concat(newResultIds)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (candidateResultIds.Length > 0)
+        {
+            var stillReferencedResultIds = await revisions
+                .Find(Builders<FreezerMatchRevision>.Filter.AnyIn(x => x.ResultIds, candidateResultIds))
+                .Project(x => x.ResultIds)
+                .ToListAsync(cancellationToken);
+            var referencedResultIds = stillReferencedResultIds
+                .SelectMany(x => x)
+                .ToHashSet(StringComparer.Ordinal);
+            var orphanedResultIds = candidateResultIds
+                .Where(x => !referencedResultIds.Contains(x))
+                .ToArray();
+            if (orphanedResultIds.Length > 0)
+                await results.DeleteManyAsync(x => orphanedResultIds.Contains(x.Id), cancellationToken);
+        }
+
+        await profiles.DeleteManyAsync(x => x.AccountId == accountId, cancellationToken);
+        await imports.DeleteManyAsync(x => x.AccountId == accountId, cancellationToken);
+        await drafts.DeleteManyAsync(x => x.AccountId == accountId, cancellationToken);
+        await snapshots.DeleteManyAsync(x => x.AccountId == accountId, cancellationToken);
+        await events.DeleteManyAsync(x => x.AccountId == accountId, cancellationToken);
+        await verifications.DeleteManyAsync(x => x.AccountId == accountId, cancellationToken);
+        await identities.DeleteManyAsync(x => x.CreatedByAccountId == accountId, cancellationToken);
+        await identityResolutions.DeleteManyAsync(x => x.AccountId == accountId, cancellationToken);
+        await parameterBacktests.DeleteManyAsync(x => x.AccountId == accountId, cancellationToken);
+        await parameterAdoptions.DeleteManyAsync(x => x.AccountId == accountId, cancellationToken);
+        await artifacts.DeleteManyAsync(x => x.AccountId == accountId, cancellationToken);
+
+        var unreferencedKeys = await FindUnreferencedObjectKeysAsync(candidateKeys, cancellationToken);
+        return unreferencedKeys.Select(key => CreateReference(key, GetHashFromKey(key), 0, "application/octet-stream")).ToArray();
+    }
+
+    public Task CompleteAccountDeletionAsync(string accountId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        return deletionJournals.DeleteOneAsync(x => x.Id == GetDeletionJournalId(accountId), cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<string>> FindUnreferencedObjectKeysAsync(
+        IReadOnlyCollection<string> candidateKeys,
+        CancellationToken cancellationToken)
+    {
+        if (candidateKeys.Count == 0)
+            return [];
+
+        var referencedKeys = new HashSet<string>(StringComparer.Ordinal);
+        var sourceKeys = await imports.Find(Builders<FreezerImportManifest>.Filter.In("sourceObjectKey", candidateKeys))
+            .Project(x => x.SourceObjectKey)
+            .ToListAsync(cancellationToken);
+        var inputKeys = await snapshots.Find(Builders<FreezerFrozenSnapshot>.Filter.In("inputPackageObjectKey", candidateKeys))
+            .Project(x => x.InputPackageObjectKey)
+            .ToListAsync(cancellationToken);
+        var artifactKeys = await artifacts.Find(Builders<FreezerArtifactManifest>.Filter.In("objectKey", candidateKeys))
+            .Project(x => x.ObjectKey)
+            .ToListAsync(cancellationToken);
+        referencedKeys.UnionWith(sourceKeys.Where(x => x is not null).Select(x => x!));
+        referencedKeys.UnionWith(inputKeys.Where(x => x is not null).Select(x => x!));
+        referencedKeys.UnionWith(artifactKeys);
+        return candidateKeys.Where(x => !referencedKeys.Contains(x)).ToArray();
+    }
+
+    private static PrivateObjectReference CreateReference(
+        string key,
+        string sha256,
+        long length,
+        string contentType)
+    {
+        if (!string.Equals(GetHashFromKey(key), sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("A Freezer private object manifest contains an invalid content-addressed key.");
+        return new PrivateObjectReference(key, sha256.ToLowerInvariant(), length, contentType);
+    }
+
+    private static string GetHashFromKey(string key)
+    {
+        if (key.Split('/') is not [var category, var prefix, var hash] ||
+            category is not ("source" or "input" or "artifact") ||
+            hash.Length != 64 ||
+            !hash.All(Uri.IsHexDigit) ||
+            !string.Equals(prefix, hash[..2], StringComparison.Ordinal) ||
+            !string.Equals(hash, hash.ToLowerInvariant(), StringComparison.Ordinal))
+            throw new InvalidDataException("A Freezer private object manifest contains an invalid content-addressed key.");
+        return hash;
+    }
+
+    private static string GetDeletionJournalId(string accountId) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(accountId))).ToLowerInvariant();
 
     public async Task EnsureIndexesAsync(CancellationToken cancellationToken = default)
     {

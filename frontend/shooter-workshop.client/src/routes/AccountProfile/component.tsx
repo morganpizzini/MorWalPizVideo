@@ -1,9 +1,9 @@
 import { EmptyState, PageTitle } from "@morwalpiz/layout";
 import type { WorkshopFeedbackPage, WorkshopFeedbackStatusItem } from "@morwalpizvideo/models";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useAsyncError, useFetcher, useLoaderData, useRevalidator } from "react-router";
 import { ApiResponseError } from "@morwalpizvideo/services";
-import type { action } from "./action";
+import type { AccountDeletionActionResult, action } from "./action";
 import { useWorkshopAuth } from "../../auth/AuthProvider";
 import { ErrorState } from "../../components/States";
 import { formatDateTime } from "../../i18n-formatters";
@@ -11,10 +11,69 @@ import { useI18n } from "../../i18n";
 import { DeferredRoute, DeferredRouteError, type DeferredRouteData } from "../shared";
 import type { FeedbackSeenRevision } from "@morwalpizvideo/models";
 
+function isAccountDeletionActionResult(value: unknown): value is AccountDeletionActionResult {
+  return typeof value === "object" &&
+    value !== null &&
+    "intent" in value &&
+    value.intent === "request-account-deletion";
+}
+
 export default function AccountProfile() {
-  const { session } = useWorkshopAuth();
-  const { t } = useI18n();
+  const { session, offline } = useWorkshopAuth();
+  const { culture, t } = useI18n();
   const { data } = useLoaderData() as DeferredRouteData<WorkshopFeedbackPage>;
+  const deletionFetcher = useFetcher<typeof action>();
+  const [browserOnline, setBrowserOnline] = useState(
+    () => typeof navigator === "undefined" || navigator.onLine,
+  );
+  const [deletionConfirmed, setDeletionConfirmed] = useState(false);
+  const deletionResult = isAccountDeletionActionResult(deletionFetcher.data)
+    ? deletionFetcher.data
+    : undefined;
+  const acceptedDeletion = deletionResult?.ok ? deletionResult : undefined;
+  const deletionAccepted = acceptedDeletion !== undefined;
+  const deletionError = deletionResult && !deletionResult.ok ? deletionResult.error : "";
+  const effectivelyOffline = offline || !browserOnline;
+
+  useEffect(() => {
+    const handleOnline = () => setBrowserOnline(true);
+    const handleOffline = () => setBrowserOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  const submitDeletionRequest = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (
+      !deletionConfirmed ||
+      effectivelyOffline ||
+      deletionFetcher.state !== "idle" ||
+      deletionAccepted
+    ) {
+      return;
+    }
+    deletionFetcher.submit(
+      { intent: "request-account-deletion" },
+      { method: "post" },
+    );
+  };
+
+  const scheduledDate = acceptedDeletion?.deletionScheduledAtUtc
+    ? new Date(acceptedDeletion.deletionScheduledAtUtc)
+    : null;
+  const deletionStatus = acceptedDeletion
+    ? scheduledDate && Number.isFinite(scheduledDate.getTime())
+      ? t(
+          "Your account is disabled and scheduled for deletion on {date}. Use the recovery link in your email before then to restore your account.",
+          { date: formatDateTime(scheduledDate.toISOString(), culture) },
+        )
+      : t("Your account is disabled. Check your email for a recovery link and use it before the retention deadline to restore your account.")
+    : "";
+
   return (
     <div>
       <PageTitle title={t("Account")} subtitle={t("Shared MorWalPiz account identity")} />
@@ -27,6 +86,52 @@ export default function AccountProfile() {
           <dt>{t("Display name")}</dt>
           <dd>{session.account?.displayName}</dd>
         </dl>
+      </section>
+      <section className="panel account-deletion" aria-labelledby="account-deletion-title">
+        <h2 id="account-deletion-title">{t("Account deletion")}</h2>
+        {deletionAccepted ? (
+          <p role="status">{deletionStatus}</p>
+        ) : (
+          <>
+            <p>
+              {t("Requesting deletion disables Workshop access immediately. We will email you a recovery link. Restore your account with that link before the retention deadline or your account and private data will be deleted. Shared contributions remain anonymous.")}
+            </p>
+            {deletionError && <p className="form-error" role="alert">{t(deletionError)}</p>}
+            {effectivelyOffline && (
+              <p role="status">
+                {t("Account deletion requests are only available while online.")}
+              </p>
+            )}
+            <form onSubmit={submitDeletionRequest}>
+              <div className="form-check">
+                <input
+                  id="confirm-account-deletion"
+                  className="form-check-input"
+                  type="checkbox"
+                  checked={deletionConfirmed}
+                  onChange={(event) => setDeletionConfirmed(event.target.checked)}
+                  disabled={deletionFetcher.state !== "idle"}
+                />
+                <label className="form-check-label" htmlFor="confirm-account-deletion">
+                  {t("I understand that my Workshop access will be disabled immediately.")}
+                </label>
+              </div>
+              <button
+                type="submit"
+                className="button button-primary"
+                disabled={
+                  !deletionConfirmed ||
+                  effectivelyOffline ||
+                  deletionFetcher.state !== "idle"
+                }
+              >
+                {deletionFetcher.state !== "idle"
+                  ? t("Submitting account deletion request…")
+                  : t("Request account deletion")}
+              </button>
+            </form>
+          </>
+        )}
       </section>
       <DeferredRoute
         data={data}
@@ -136,7 +241,7 @@ function FeedbackSection({ page }: { page: WorkshopFeedbackPage }) {
 
   useEffect(() => {
     const result = fetcher.data;
-    if (fetcher.state !== "idle" || !result || !result.ok) return;
+    if (fetcher.state !== "idle" || !result || !result.ok || !("key" in result)) return;
     const acknowledged = submittedItems.current.get(result.key);
     if (!acknowledged) return;
     const tokens = acknowledged.map((item) => `${item.id}:${item.displayedRevision}`);
@@ -147,7 +252,7 @@ function FeedbackSection({ page }: { page: WorkshopFeedbackPage }) {
 
   const result = fetcher.data;
   const acknowledgementFailed = fetcher.state === "idle" &&
-    !!result && !result.ok && submittedItems.current.has(result.key);
+    !!result && !result.ok && "key" in result && submittedItems.current.has(result.key);
   const retryAcknowledgement = () => {
     lastAttemptedKey.current = "";
     acknowledgeDisplayedItems();

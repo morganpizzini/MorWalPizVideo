@@ -21,12 +21,14 @@ import {
 import {
   ErrorMessage,
   errorMessage,
-  safeReturnTo
+  safeReturnTo,
+  rootData
 } from "./shared";
 
 export function LoginPage() {
   const navigate = useNavigate();
   const revalidator = useRevalidator();
+  const { accountUnavailable } = rootData();
   const [searchParams] = useSearchParams();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [error, setError] = useState("");
@@ -92,6 +94,13 @@ export function LoginPage() {
           Registrati
         </button>
       </div>
+      {accountUnavailable && (
+        <ErrorMessage>
+          La sessione dell’account salvato su questo dispositivo non è più valida.
+          La sincronizzazione dei dati offline è bloccata finché l’account non viene verificato;
+          i dati già salvati restano su questo dispositivo.
+        </ErrorMessage>
+      )}
       <form className="form-stack" onSubmit={(event) => void submit(event)}>
         {mode === "register" && (
           <>

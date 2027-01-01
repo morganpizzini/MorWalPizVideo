@@ -18,4 +18,8 @@ public interface IFreezerPrivateObjectStorage
     Task<byte[]> GetAsync(
         PrivateObjectReference reference,
         CancellationToken cancellationToken);
+
+    Task DeleteAsync(
+        PrivateObjectReference reference,
+        CancellationToken cancellationToken);
 }

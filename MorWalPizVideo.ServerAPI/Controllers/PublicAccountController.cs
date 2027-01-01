@@ -19,7 +19,11 @@ namespace MorWalPizVideo.ServerAPI.Controllers;
 public sealed class PublicAccountController(
     IPublicAccountService accountService,
     AccountMailQueue mailQueue,
-    IWebHostEnvironment environment) : ControllerBase
+    IWebHostEnvironment environment,
+    Microsoft.Extensions.Options.IOptions<PublicAccountDeletionOptions> deletionOptions,
+    Microsoft.Extensions.Options.IOptions<AccountMailOptions> accountMailOptions,
+    IAccountMailSender mailSender,
+    PublicAccountDeletionTokenService deletionTokenService) : ControllerBase
 {
     [HttpGet("account/csrf")]
     [AllowAnonymous]
@@ -135,6 +139,66 @@ public sealed class PublicAccountController(
             await accountService.RevokeSessionAsync(token, cancellationToken);
         Response.Cookies.Delete(PublicAccountSecurity.SessionCookie, PublicAccountSecurity.CreateCookieOptions(IsSecureCookie()));
         return NoContent();
+    }
+
+    [HttpPost("account/deletion-requests")]
+    [Authorize(AuthenticationSchemes = PublicAccountSecurity.Scheme)]
+    public async Task<ActionResult<PublicAccountDeletionResponse>> RequestDeletion(
+        PublicAccountDeletionRequest request,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (!PublicAccountSecurity.HasValidCsrf(Request))
+            return CsrfFailure();
+        if (!deletionOptions.Value.Enabled || !deletionTokenService.IsConfigured)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ProblemDetails { Title = "Account deletion is not currently available." });
+        if (!mailSender.IsConfigured || !accountMailOptions.Value.HasValidOrigins)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ProblemDetails { Title = "Account recovery email is not available. Please try again later." });
+
+        var accountId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (accountId is null)
+            return Unauthorized();
+
+        var currentTime = DateTime.UtcNow;
+        var now = new DateTime(
+            currentTime.Ticks - currentTime.Ticks % TimeSpan.TicksPerMillisecond,
+            DateTimeKind.Utc);
+        var token = deletionTokenService.CreateToken(accountId, now);
+        var tokenHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(token)));
+        var account = await accountService.RequestDeletionAsync(
+            accountId, tokenHash, request.Site, deletionOptions.Value.EffectiveRetentionDays, now, cancellationToken);
+        if (account is null)
+            return Conflict(new ProblemDetails { Title = "The account already has a pending deletion request or is unavailable." });
+
+        Response.Cookies.Delete(
+            PublicAccountSecurity.SessionCookie,
+            PublicAccountSecurity.CreateCookieOptions(IsSecureCookie()));
+        return Accepted(new PublicAccountDeletionResponse
+        {
+            RecoveryEmailStatus = "pending"
+        });
+    }
+
+    [HttpPost("account/deletion-restore")]
+    [AllowAnonymous]
+    [EnableRateLimiting("account-mail-redeem")]
+    public async Task<IActionResult> RestoreDeletion(
+        PublicAccountTokenRequest request,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (!PublicAccountSecurity.HasValidCsrf(Request))
+            return CsrfFailure();
+        var tokenHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(request.Token)));
+        var restored = await accountService.RestoreDeletionRequestAsync(
+            request.AccountId, tokenHash, DateTime.UtcNow, cancellationToken);
+        return restored
+            ? NoContent()
+            : Conflict(new ProblemDetails { Title = "This account can no longer be restored." });
     }
 
     private void SetSessionCookie(string token, DateTime expiresAtUtc, bool persistent)

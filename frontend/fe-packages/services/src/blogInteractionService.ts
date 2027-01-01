@@ -15,7 +15,7 @@ import type {
 } from "@morwalpizvideo/models";
 import endpoints from "./endpoints";
 import frontendEndpoints from "./endpoints-frontend";
-import { accountApiService, adminApiService } from "./apiTransport";
+import { accountApiService, adminApiService, requireSuccessfulResponse } from "./apiTransport";
 
 const publicInteractionPath = (slug: string) =>
   frontendEndpoints.PUBLIC_BLOG_INTERACTIONS.replace(
@@ -95,6 +95,27 @@ export const updatePublicAccountPortalAccess = (
     ),
     request,
   );
+
+export const disablePublicAccount = (accountId: string): Promise<void> =>
+  adminApiService
+    .post(
+      endpoints.PUBLIC_ACCOUNT_DISABLE.replace(
+        "{accountId}",
+        encodeURIComponent(accountId),
+      ),
+      {},
+    )
+    .then(requireSuccessfulResponse) as Promise<void>;
+
+export const deletePublicAccount = (accountId: string): Promise<void> =>
+  adminApiService
+    .Delete(
+      endpoints.PUBLIC_ACCOUNT_DETAIL.replace(
+        "{accountId}",
+        encodeURIComponent(accountId),
+      ),
+    )
+    .then(requireSuccessfulResponse) as Promise<void>;
 
 export const getBlogAdminComments = (
   status?: number,

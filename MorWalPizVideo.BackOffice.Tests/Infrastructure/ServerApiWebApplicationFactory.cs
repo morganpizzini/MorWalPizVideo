@@ -15,19 +15,33 @@ namespace MorWalPizVideo.BackOffice.Tests.Infrastructure;
 public sealed class ServerApiWebApplicationFactory : WebApplicationFactory<MorWalPizVideo.ServerAPI.Program>
 {
     private readonly bool enableSwagger;
+    private readonly bool enableWorkshopCustomSupplyTypes;
+    private readonly bool enablePublicAccountDeletion;
 
     public ServerApiWebApplicationFactory()
     {
     }
 
-    private ServerApiWebApplicationFactory(bool enableSwagger)
-        => this.enableSwagger = enableSwagger;
+    internal ServerApiWebApplicationFactory(bool enableWorkshopCustomSupplyTypes)
+        => this.enableWorkshopCustomSupplyTypes = enableWorkshopCustomSupplyTypes;
+
+    private ServerApiWebApplicationFactory(
+        bool enableSwagger,
+        bool enableWorkshopCustomSupplyTypes,
+        bool enablePublicAccountDeletion)
+    {
+        this.enableSwagger = enableSwagger;
+        this.enableWorkshopCustomSupplyTypes = enableWorkshopCustomSupplyTypes;
+        this.enablePublicAccountDeletion = enablePublicAccountDeletion;
+    }
 
     public static ServerApiWebApplicationFactory CreateWithSwagger()
     {
         Environment.SetEnvironmentVariable("FeatureManagement__EnableSwagger", "true");
-        return new(true);
+        return new(true, false, false);
     }
+
+    public static ServerApiWebApplicationFactory CreateWithPublicAccountDeletion() => new(false, false, true);
 
     public YTChannelMockRepository? YTChannelRepository => Services.GetRequiredService<IYTChannelRepository>() as YTChannelMockRepository;
     public MatchMockRepository? MatchRepository => Services.GetRequiredService<IYouTubeContentRepository>() as MatchMockRepository;
@@ -66,8 +80,14 @@ public sealed class ServerApiWebApplicationFactory : WebApplicationFactory<MorWa
                 ["FeatureManagement:EnableCache"] = "false",
                 ["FeatureManagement:EnableOutputCache"] = "false",
                 ["FeatureManagement:EnableCors"] = "false",
+                ["FeatureManagement:EnableWorkshopCustomSupplyTypes"] = enableWorkshopCustomSupplyTypes.ToString(),
                 ["PublicAccount:RegistrationRateLimit:PermitLimit"] = "1000",
                 ["PublicAccount:LoginRateLimit:PermitLimit"] = "1000",
+                ["PublicAccount:Deletion:Enabled"] = enablePublicAccountDeletion.ToString(),
+                ["PublicAccount:Deletion:TokenKey"] = enablePublicAccountDeletion
+                    ? "test-account-deletion-token-key-is-long-enough-123"
+                    : string.Empty,
+                ["PublicAccount:Deletion:RetentionDays"] = "7",
                 ["YouTubeChannelId"] = PrimaryScenario.ChannelId,
                 ["PublicAccount:Mail:WorkshopOrigin"] = "https://workshop.morwalpiz.com",
                 ["PublicAccount:Mail:PublicSiteOrigin"] = "https://morwalpiz.com"

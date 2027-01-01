@@ -147,6 +147,88 @@ public sealed class WorkshopServiceTests
     }
 
     [Fact]
+    public async Task Custom_supply_types_are_account_owned_idempotent_and_case_insensitively_unique()
+    {
+        var (service, _, _) = CreateService();
+        var created = await service.CreateCustomSupplyTypeAsync("account-1", " Targets ",
+            WorkshopCustomSupplyBehavior.CountedUnits, "custom-type-key");
+        var retry = await service.CreateCustomSupplyTypeAsync("account-1", "Targets",
+            WorkshopCustomSupplyBehavior.CountedUnits, "custom-type-key");
+
+        Assert.Equal(created.Id, retry.Id);
+        Assert.Equal("Targets", created.Name);
+        Assert.Empty(await service.GetCustomSupplyTypesAsync("account-2"));
+        await Assert.ThrowsAsync<WorkshopConflictException>(() =>
+            service.CreateCustomSupplyTypeAsync("account-1", "Targets",
+                WorkshopCustomSupplyBehavior.IndividualPackages, "custom-type-key"));
+        await Assert.ThrowsAsync<WorkshopConflictException>(() =>
+            service.CreateCustomSupplyTypeAsync("account-1", "targets",
+                WorkshopCustomSupplyBehavior.CountedUnits, "different-key"));
+        await Assert.ThrowsAsync<WorkshopValidationException>(() =>
+            service.CreateCustomSupplyTypeAsync("account-1", "CommercialAmmunition",
+                WorkshopCustomSupplyBehavior.CountedUnits, "reserved-key"));
+    }
+
+    [Fact]
+    public async Task Custom_supply_profiles_use_per_purchase_package_sizes_and_only_record_purchase_costs()
+    {
+        var (service, _, _) = CreateService();
+        var countedType = await service.CreateCustomSupplyTypeAsync("account-1", "Targets",
+            WorkshopCustomSupplyBehavior.CountedUnits, "type-counted");
+        var packagedType = await service.CreateCustomSupplyTypeAsync("account-1", "Primers",
+            WorkshopCustomSupplyBehavior.PackagedCountedUnits, "type-packaged");
+        var packageType = await service.CreateCustomSupplyTypeAsync("account-1", "Boxes",
+            WorkshopCustomSupplyBehavior.IndividualPackages, "type-packages");
+        var countedStatusType = await service.CreateCustomSupplyTypeAsync("account-1", "Sheets",
+            WorkshopCustomSupplyBehavior.CountedStockWithStatus, "type-status");
+        var countedProduct = await service.CreateSupplyProductAsync("account-1", "Custom", "Brand",
+            "Target sheet", "product-counted", customTypeId: countedType.Id);
+        var packagedProduct = await service.CreateSupplyProductAsync("account-1", "Custom", "Brand A",
+            "Primer box", "product-packaged", customTypeId: packagedType.Id);
+        var packagesProduct = await service.CreateSupplyProductAsync("account-1", "Custom", null,
+            "Box", "product-packages", customTypeId: packageType.Id);
+        var statusProduct = await service.CreateSupplyProductAsync("account-1", "Custom", null,
+            "Paper", "product-status", customTypeId: countedStatusType.Id);
+
+        var countedPurchase = await service.RecordSupplyPurchaseAsync("account-1", countedProduct.Id,
+            DateTime.UtcNow, 8, 4m, "EUR", "purchase-counted");
+        var firstPackagedPurchase = await service.RecordSupplyPurchaseAsync("account-1", packagedProduct.Id,
+            DateTime.UtcNow, null, 4, 100, 5m, "EUR", "purchase-packaged-first");
+        var secondPackagedPurchase = await service.RecordSupplyPurchaseAsync("account-1", packagedProduct.Id,
+            DateTime.UtcNow, null, 2, 250, 6m, "EUR", "purchase-packaged-second");
+        var packagePurchase = await service.RecordSupplyPurchaseAsync("account-1", packagesProduct.Id,
+            DateTime.UtcNow, 3, 3m, "EUR", "purchase-packages");
+        var statusPurchase = await service.RecordSupplyPurchaseAsync("account-1", statusProduct.Id,
+            DateTime.UtcNow, 10, 2m, "EUR", "purchase-status");
+
+        Assert.Single(countedPurchase.Lots);
+        Assert.Equal(8, countedPurchase.Lots[0].PurchasedQuantity);
+        Assert.Equal((4L, 100L), (firstPackagedPurchase.Lots[0].PackageCount!.Value,
+            firstPackagedPurchase.Lots[0].UnitsPerPackage!.Value));
+        Assert.Equal(400, firstPackagedPurchase.Lots[0].PurchasedQuantity);
+        Assert.Equal((2L, 250L), (secondPackagedPurchase.Lots[0].PackageCount!.Value,
+            secondPackagedPurchase.Lots[0].UnitsPerPackage!.Value));
+        Assert.Equal(500, secondPackagedPurchase.Lots[0].PurchasedQuantity);
+        Assert.Equal(3, packagePurchase.Lots.Count);
+        Assert.All(packagePurchase.Lots, lot => Assert.Equal(1, lot.PurchasedQuantity));
+        Assert.Single(statusPurchase.Lots);
+        Assert.Equal(10, statusPurchase.Lots[0].ItemCount);
+
+        var corrected = await service.AdjustSupplyStockAsync("account-1", statusPurchase.Lots[0].Id,
+            7, statusPurchase.Lots[0].Revision, "Physical count", "adjust-status");
+        var emptied = await service.SetSupplyLotStatusAsync("account-1", corrected.Id, true,
+            corrected.Revision, "empty-status");
+        var reopened = await service.SetSupplyLotStatusAsync("account-1", emptied.Id, false,
+            emptied.Revision, "reopen-status");
+
+        Assert.Equal(0, emptied.AvailableQuantity);
+        Assert.Equal(7, reopened.AvailableQuantity);
+        var inventory = await service.GetInventoryAsync("account-1");
+        Assert.Equal(20m, Assert.Single(inventory.Spending).Total);
+        Assert.Empty(inventory.PartialConsumptionCosts);
+    }
+
+    [Fact]
     public async Task Component_definition_archive_retry_returns_archived_item()
     {
         var (service, scenario, _) = CreateService();

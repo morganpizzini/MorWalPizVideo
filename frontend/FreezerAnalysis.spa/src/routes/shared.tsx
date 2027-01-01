@@ -1,7 +1,11 @@
 import { useRouteLoaderData } from "react-router-dom";
 import type { DivisionOption, FieldEventInput } from "../freezerApi";
 
-export interface RootData { session: import("../freezerApi").AccountSession; offline: boolean; }
+export interface RootData {
+  session: import("../freezerApi").AccountSession;
+  offline: boolean;
+  accountUnavailable?: boolean;
+}
 export function rootData(): RootData { return useRouteLoaderData("root") as RootData; }
 export function optionalPositiveInteger(value: FormDataEntryValue | null): number | undefined { const text=String(value ?? "").trim(); if(!text)return undefined; const number=Number(text); if(!Number.isInteger(number)||number<1) throw new Error("I dati del turno devono essere numeri interi positivi."); return number; }
 export function localDateTime(value: Date): string { const pad=(part:number)=>String(part).padStart(2,"0"); return `${value.getFullYear()}-${pad(value.getMonth()+1)}-${pad(value.getDate())}T${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`; }

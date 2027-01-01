@@ -139,6 +139,7 @@
         public const string WorkshopProductionSessions = "workshopProductionSessions";
         public const string WorkshopAmmoBatches = "workshopAmmoBatches";
         public const string WorkshopSupplyProducts = "workshopSupplyProducts";
+        public const string WorkshopCustomSupplyTypes = "workshopCustomSupplyTypes";
         public const string WorkshopSupplyPurchases = "workshopSupplyPurchases";
         public const string WorkshopSupplyLots = "workshopSupplyLots";
         public const string WorkshopComponentPurchases = "workshopComponentPurchases";

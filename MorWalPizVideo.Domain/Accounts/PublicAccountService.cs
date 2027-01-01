@@ -42,6 +42,24 @@ public interface IPublicAccountService
     Task<PublicAccount?> UpdateContactsAsync(string accountId, IReadOnlyList<PublicAccountContactHandle> handles,
         bool shareContacts, CancellationToken cancellationToken = default);
     Task<PublicAccount?> GetAccountAsync(string accountId, CancellationToken cancellationToken = default);
+    Task<bool> DisableAsync(string accountId, CancellationToken cancellationToken = default);
+    Task<PublicAccount?> RequestDeletionAsync(string accountId, string recoveryTokenHash, string site,
+        int retentionDays, DateTime requestedAtUtc, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PublicAccount>> ClaimDeletionNoticesAsync(DateTime nowUtc, DateTime leaseUntilUtc,
+        int limit, CancellationToken cancellationToken = default);
+    Task<bool> MarkDeletionNoticeSentAsync(string accountId, DateTime leaseUntilUtc, DateTime sentAtUtc,
+        CancellationToken cancellationToken = default);
+    Task ReleaseDeletionNoticeClaimAsync(string accountId, DateTime leaseUntilUtc, DateTime retryAtUtc,
+        CancellationToken cancellationToken = default);
+    Task<bool> CancelDeletionRequestAsync(string accountId, string recoveryTokenHash, CancellationToken cancellationToken = default);
+    Task<bool> RestoreDeletionRequestAsync(string accountId, string recoveryTokenHash, DateTime nowUtc,
+        CancellationToken cancellationToken = default);
+    Task<PublicAccount?> StartAdministrativeDeletionAsync(string accountId, DateTime nowUtc,
+        CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PublicAccount>> ClaimDueDeletionRequestsAsync(DateTime nowUtc, DateTime leaseUntilUtc,
+        int limit, CancellationToken cancellationToken = default);
+    Task ReleaseDeletionClaimAsync(string accountId, DateTime leaseUntilUtc, CancellationToken cancellationToken = default);
+    Task<bool> CompleteAccountDeletionAsync(string accountId, CancellationToken cancellationToken = default);
 }
 
 public sealed class PublicAccountService(IPublicAccountRepository repository) : IPublicAccountService
@@ -242,6 +260,49 @@ public sealed class PublicAccountService(IPublicAccountRepository repository) : 
 
     public async Task<PublicAccount?> GetAccountAsync(string accountId, CancellationToken cancellationToken = default)
         => await repository.GetAccountAsync(accountId, cancellationToken);
+
+    public Task<bool> DisableAsync(string accountId, CancellationToken cancellationToken = default) =>
+        repository.DisableAccountAsync(accountId, cancellationToken);
+
+    public Task<PublicAccount?> RequestDeletionAsync(
+        string accountId, string recoveryTokenHash, string site, int retentionDays, DateTime requestedAtUtc,
+        CancellationToken cancellationToken = default) =>
+        repository.RequestDeletionAsync(accountId, recoveryTokenHash, site, retentionDays, requestedAtUtc, cancellationToken);
+
+    public Task<IReadOnlyList<PublicAccount>> ClaimDeletionNoticesAsync(
+        DateTime nowUtc, DateTime leaseUntilUtc, int limit, CancellationToken cancellationToken = default) =>
+        repository.ClaimDeletionNoticesAsync(nowUtc, leaseUntilUtc, limit, cancellationToken);
+
+    public Task<bool> MarkDeletionNoticeSentAsync(
+        string accountId, DateTime leaseUntilUtc, DateTime sentAtUtc, CancellationToken cancellationToken = default) =>
+        repository.MarkDeletionNoticeSentAsync(accountId, leaseUntilUtc, sentAtUtc, cancellationToken);
+
+    public Task ReleaseDeletionNoticeClaimAsync(
+        string accountId, DateTime leaseUntilUtc, DateTime retryAtUtc, CancellationToken cancellationToken = default) =>
+        repository.ReleaseDeletionNoticeClaimAsync(accountId, leaseUntilUtc, retryAtUtc, cancellationToken);
+
+    public Task<bool> CancelDeletionRequestAsync(
+        string accountId, string recoveryTokenHash, CancellationToken cancellationToken = default) =>
+        repository.CancelDeletionRequestAsync(accountId, recoveryTokenHash, cancellationToken);
+
+    public Task<bool> RestoreDeletionRequestAsync(
+        string accountId, string recoveryTokenHash, DateTime nowUtc, CancellationToken cancellationToken = default) =>
+        repository.RestoreDeletionRequestAsync(accountId, recoveryTokenHash, nowUtc, cancellationToken);
+
+    public Task<PublicAccount?> StartAdministrativeDeletionAsync(
+        string accountId, DateTime nowUtc, CancellationToken cancellationToken = default) =>
+        repository.StartAdministrativeDeletionAsync(accountId, nowUtc, cancellationToken);
+
+    public Task<IReadOnlyList<PublicAccount>> ClaimDueDeletionRequestsAsync(
+        DateTime nowUtc, DateTime leaseUntilUtc, int limit, CancellationToken cancellationToken = default) =>
+        repository.ClaimDueDeletionRequestsAsync(nowUtc, leaseUntilUtc, limit, cancellationToken);
+
+    public Task ReleaseDeletionClaimAsync(
+        string accountId, DateTime leaseUntilUtc, CancellationToken cancellationToken = default) =>
+        repository.ReleaseDeletionClaimAsync(accountId, leaseUntilUtc, cancellationToken);
+
+    public Task<bool> CompleteAccountDeletionAsync(string accountId, CancellationToken cancellationToken = default) =>
+        repository.CompleteAccountDeletionAsync(accountId, cancellationToken);
 
     private async Task<PublicAccountAuthenticationResult> CreateSessionAsync(
         PublicAccount account,

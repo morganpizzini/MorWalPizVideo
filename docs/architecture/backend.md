@@ -59,6 +59,22 @@ The BackOffice global account directory includes email only for callers with
 callers with `blog.interactions.view` or `portalaccess.manage`. Neither
 response includes credentials.
 
+BackOffice separately authorizes public-account disable and permanent delete.
+Disable is idempotent and invalidates subsequent session validation. Immediate
+administrator deletion disables the account, calls FreezerAnalysis's protected
+erasure endpoint, removes private account-owned data, anonymizes retained shared
+contributions, then removes the account record last. Self-service deletion
+disables access and queues durable recovery-email work; SMTP acceptance starts
+the configured retention period (seven days by default). A BackOffice Hangfire
+job claims due requests and retries incomplete cleanup. Recovery is allowed
+only before the deadline and before a deletion claim. Feature activation
+requires protected token-key and Freezer service configuration; recurring
+processing additionally requires production Hangfire configuration. Cleanup is
+not atomic across stores, and already-running writers may race with erasure.
+Profile updates use targeted fields rather than whole-account replacement.
+No production deployment or data deletion is claimed.
+See the [lifecycle handoff](../feature-handoffs/public-account-bulk-lifecycle-handoff.md).
+
 ServerAPI registration now creates a pending account without a session; new
 accounts require email confirmation before login or session validation. Legacy
 accounts retain access and receive confirmation prompts. Domain owns separate
@@ -73,6 +89,13 @@ fixed trusted origins; no caller-supplied redirect URL is accepted. Freezer's
 separate registration/session path is preserved. See
 [ADR-031](adr/ADR-031-public-account-mail-confirmation.md) and the
 [account delivery record](../features/accounts-and-channels.md#password-recovery-and-email-confirmation).
+
+The deletion-recovery notification is separate from the lossy account-mail queue:
+Mongo stores retry/lease state and only a hash of the deterministic, request-bound
+recovery token. The token key must be stable and protected while requests are
+pending. Email history redacts recovery links. SMTP acceptance, not inbox
+delivery, establishes the retention start. See
+[ADR-036](adr/ADR-036-recoverable-public-account-erasure.md).
 
 ## Public Event Reservations
 

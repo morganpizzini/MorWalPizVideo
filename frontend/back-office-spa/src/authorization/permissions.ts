@@ -8,7 +8,11 @@ export const permissions = {
     delete: 'users.delete',
     permissionsManage: 'users.permissions.manage',
   },
-  publicAccounts: { view: 'publicaccounts.view' },
+  publicAccounts: {
+    view: 'publicaccounts.view',
+    disable: 'publicaccounts.disable',
+    delete: 'publicaccounts.delete',
+  },
   feedback: { view: 'feedback.view', manage: 'feedback.manage' },
   travelReports: { view: 'travelreports.view', manage: 'travelreports.manage' },
   emailHistory: { view: 'emails.history.view' },

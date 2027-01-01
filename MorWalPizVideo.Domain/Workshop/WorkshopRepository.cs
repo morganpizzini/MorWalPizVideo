@@ -20,6 +20,7 @@ public interface IWorkshopRepository
         where T : BaseEntity;
     Task AddAsync<T>(string collection, T item, CancellationToken cancellationToken = default)
         where T : BaseEntity;
+    Task AddCustomSupplyTypeAsync(WorkshopCustomSupplyType item, CancellationToken cancellationToken = default);
     Task AddRecipeJournalEntryAsync(
         WorkshopRecipeJournalEntry entry, CancellationToken cancellationToken = default);
     Task<bool> ReplaceAsync<T>(string collection, T item, string accountId, long? expectedRevision = null,
@@ -70,6 +71,20 @@ public sealed class WorkshopRepository(IMongoDatabase database) : IWorkshopRepos
     public Task AddAsync<T>(string collection, T item, CancellationToken cancellationToken = default)
         where T : BaseEntity =>
         database.GetCollection<T>(collection).InsertOneAsync(item, cancellationToken: cancellationToken);
+
+    public async Task AddCustomSupplyTypeAsync(
+        WorkshopCustomSupplyType item, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await database.GetCollection<WorkshopCustomSupplyType>(DbCollections.WorkshopCustomSupplyTypes)
+                .InsertOneAsync(item, cancellationToken: cancellationToken);
+        }
+        catch (MongoWriteException exception) when (exception.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            throw new WorkshopDuplicateSupplyTypeException();
+        }
+    }
 
     public async Task AddRecipeJournalEntryAsync(
         WorkshopRecipeJournalEntry entry, CancellationToken cancellationToken = default)
@@ -196,6 +211,20 @@ public sealed class WorkshopMockRepository(IMockScenario scenario) : IWorkshopRe
         return Task.CompletedTask;
     }
 
+    public Task AddCustomSupplyTypeAsync(
+        WorkshopCustomSupplyType item, CancellationToken cancellationToken = default)
+    {
+        lock (gate)
+        {
+            if (scenario.Read<WorkshopCustomSupplyType>(DbCollections.WorkshopCustomSupplyTypes)
+                .Any(existing => existing.AccountId == item.AccountId &&
+                    (existing.Id == item.Id || existing.NormalizedName == item.NormalizedName)))
+                throw new WorkshopDuplicateSupplyTypeException();
+            scenario.Add(DbCollections.WorkshopCustomSupplyTypes, item);
+        }
+        return Task.CompletedTask;
+    }
+
     public Task AddRecipeJournalEntryAsync(
         WorkshopRecipeJournalEntry entry, CancellationToken cancellationToken = default)
     {
@@ -292,6 +321,7 @@ public sealed class WorkshopMockRepository(IMockScenario scenario) : IWorkshopRe
             ProductionSession x => x.AccountId,
             AmmoBatch x => x.AccountId,
             WorkshopSupplyProduct x => x.AccountId,
+            WorkshopCustomSupplyType x => x.AccountId,
             WorkshopSupplyPurchase x => x.AccountId,
             WorkshopSupplyLot x => x.AccountId,
             WorkshopComponentPurchase x => x.AccountId,
@@ -334,6 +364,7 @@ public sealed class WorkshopMockRepository(IMockScenario scenario) : IWorkshopRe
 
 public sealed class WorkshopDuplicateOperationException : Exception;
 public sealed class WorkshopDuplicateRecipeJournalException : Exception;
+public sealed class WorkshopDuplicateSupplyTypeException : Exception;
 
 public sealed record WorkshopMongoIndexDefinition(
     string Key, string Collection, string Name, BsonDocument Keys, bool Unique = false,
@@ -363,6 +394,9 @@ public static class WorkshopMongoIndexes
             new BsonDocument { { "entryDate", -1 }, { "_id", -1 } }),
         new("supplyproducts.account_type", DbCollections.WorkshopSupplyProducts, "ix_workshop_supplyproducts_account_type",
             new BsonDocument { { "accountId", 1 }, { "type", 1 }, { "archived", 1 } }),
+        new("customsupplytypes.account_name.unique", DbCollections.WorkshopCustomSupplyTypes,
+            "ux_workshop_customsupplytypes_account_name",
+            new BsonDocument { { "accountId", 1 }, { "normalizedName", 1 } }, true),
         new("supplypurchases.account_product_date", DbCollections.WorkshopSupplyPurchases, "ix_workshop_supplypurchases_account_product_date",
             new BsonDocument { { "accountId", 1 }, { "productId", 1 }, { "purchasedAt", -1 } }),
         new("supplylots.account_product_date", DbCollections.WorkshopSupplyLots, "ix_workshop_supplylots_account_product_date",

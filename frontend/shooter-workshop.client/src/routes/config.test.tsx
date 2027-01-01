@@ -5,6 +5,7 @@ describe("Workshop route configuration", () => {
   it("keeps account registration and legal pages outside the protected shell", () => {
     expect(routes.find((route) => route.path === "/account/login")?.lazy).toBeTypeOf("function");
     expect(routes.find((route) => route.path === "/account/register")?.lazy).toBeTypeOf("function");
+    expect(routes.find((route) => route.path === "/account/restore-deletion")?.lazy).toBeTypeOf("function");
     expect(routes.find((route) => route.path === "/privacy")?.element).toBeTruthy();
     expect(routes.find((route) => route.path === "/terms")?.element).toBeTruthy();
     expect(routes.find((route) => route.path === "/cookie-policy")?.element).toBeTruthy();

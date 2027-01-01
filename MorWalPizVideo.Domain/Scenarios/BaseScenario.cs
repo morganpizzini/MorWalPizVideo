@@ -35,6 +35,7 @@ public abstract class BaseScenario : IMockScenario
         Set("auditEvents", Array.Empty<AuditEvent>());
         Set("feedback", Array.Empty<FeedbackModel>());
         Set("emailHistory", Array.Empty<MorWalPizVideo.Models.Models.EmailHistory>());
+        Set(DbCollections.ReservationEvents, Array.Empty<ReservationEvent>());
         Set("newsletters", Array.Empty<Newsletter>());
         Set("newsletterTemplates", Array.Empty<NewsletterTemplate>());
         Set("newsletterUsers", Array.Empty<NewsletterUser>());

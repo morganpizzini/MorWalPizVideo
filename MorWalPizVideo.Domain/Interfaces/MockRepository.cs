@@ -3,6 +3,8 @@ using MorWalPizVideo.Domain.Interfaces;
 using MorWalPizVideo.Domain.Feedback;
 using MorWalPizVideo.Models.Constraints;
 using MorWalPizVideo.Models.Models;
+using MorWalPizVideo.Models.Models.Travel;
+using MorWalPizVideo.Models.Models.Workshop;
 using MorWalPizVideo.Server.Models;
 using System.Security.Cryptography;
 
@@ -745,7 +747,270 @@ namespace MorWalPizVideo.Server.Services.Interfaces
             AddItemAsync(account);
 
         public Task UpdateAccountAsync(PublicAccount account, CancellationToken cancellationToken = default) =>
-            UpdateItemAsync(account);
+            UpdateContactsAsync(account, cancellationToken);
+
+        private Task UpdateContactsAsync(PublicAccount updated, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var account = scenario.Read<PublicAccount>(DbCollections.PublicAccounts)
+                    .FirstOrDefault(item => item.Id == updated.Id && item.IsActive);
+                if (account is not null)
+                    scenario.Replace(DbCollections.PublicAccounts, account with
+                    {
+                        ContactHandles = updated.ContactHandles,
+                        ShareContactsWithAttendees = updated.ShareContactsWithAttendees
+                    });
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> DisableAccountAsync(string accountId, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var account = scenario.Read<PublicAccount>(DbCollections.PublicAccounts)
+                    .FirstOrDefault(item => item.Id == accountId);
+                if (account is null)
+                    return Task.FromResult(false);
+                if (account.IsActive)
+                    scenario.Replace(DbCollections.PublicAccounts, account with
+                    {
+                        IsActive = false,
+                        SecurityVersion = account.SecurityVersion + 1
+                    });
+                return Task.FromResult(true);
+            }
+        }
+
+        public Task<PublicAccount?> RequestDeletionAsync(
+            string accountId, string recoveryTokenHash, string site, int retentionDays, DateTime requestedAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var account = scenario.Read<PublicAccount>(DbCollections.PublicAccounts)
+                    .FirstOrDefault(item => item.Id == accountId && item.IsActive && item.DeletionScheduledAtUtc == null);
+                if (account is null)
+                    return Task.FromResult<PublicAccount?>(null);
+                var updated = account with
+                {
+                    IsActive = false,
+                    SecurityVersion = account.SecurityVersion + 1,
+                    DeletionRequestedAtUtc = requestedAtUtc,
+                    DeletionScheduledAtUtc = null,
+                    DeletionRetentionDays = retentionDays,
+                    DeletionSite = site,
+                    DeletionNoticeSentAtUtc = null,
+                    DeletionRecoveryTokenHash = recoveryTokenHash,
+                    DeletionProcessingLeaseUntilUtc = null,
+                    DeletionNoticeAttemptCount = 0,
+                    DeletionNoticeRetryAtUtc = requestedAtUtc,
+                    DeletionNoticeLeaseUntilUtc = null
+                };
+                scenario.Replace(DbCollections.PublicAccounts, updated);
+                return Task.FromResult<PublicAccount?>(updated);
+            }
+        }
+
+        public Task<IReadOnlyList<PublicAccount>> ClaimDeletionNoticesAsync(
+            DateTime nowUtc, DateTime leaseUntilUtc, int limit,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var accounts = scenario.Read<PublicAccount>(DbCollections.PublicAccounts)
+                    .Where(item => !item.IsActive && item.DeletionNoticeSentAtUtc is null &&
+                                   item.DeletionRecoveryTokenHash is not null &&
+                                   (item.DeletionNoticeRetryAtUtc is null || item.DeletionNoticeRetryAtUtc <= nowUtc) &&
+                                   (item.DeletionNoticeLeaseUntilUtc is null || item.DeletionNoticeLeaseUntilUtc <= nowUtc))
+                    .OrderBy(item => item.DeletionNoticeRetryAtUtc)
+                    .Take(Math.Clamp(limit, 1, 100))
+                    .Select(item => item with { DeletionNoticeLeaseUntilUtc = leaseUntilUtc })
+                    .ToArray();
+                foreach (var account in accounts)
+                    scenario.Replace(DbCollections.PublicAccounts, account);
+                return Task.FromResult<IReadOnlyList<PublicAccount>>(accounts);
+            }
+        }
+
+        public Task<bool> MarkDeletionNoticeSentAsync(
+            string accountId, DateTime leaseUntilUtc, DateTime sentAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var account = scenario.Read<PublicAccount>(DbCollections.PublicAccounts).FirstOrDefault(item =>
+                    item.Id == accountId && !item.IsActive && item.DeletionNoticeSentAtUtc is null &&
+                    item.DeletionNoticeLeaseUntilUtc == leaseUntilUtc && item.DeletionRetentionDays.HasValue);
+                if (account is null)
+                    return Task.FromResult(false);
+                scenario.Replace(DbCollections.PublicAccounts, account with
+                {
+                    DeletionNoticeSentAtUtc = sentAtUtc,
+                    DeletionScheduledAtUtc = sentAtUtc.AddDays(Math.Clamp(account.DeletionRetentionDays!.Value, 1, 365)),
+                    DeletionNoticeLeaseUntilUtc = null
+                });
+                return Task.FromResult(true);
+            }
+        }
+
+        public Task ReleaseDeletionNoticeClaimAsync(
+            string accountId, DateTime leaseUntilUtc, DateTime retryAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var account = scenario.Read<PublicAccount>(DbCollections.PublicAccounts).FirstOrDefault(item =>
+                    item.Id == accountId && item.DeletionNoticeLeaseUntilUtc == leaseUntilUtc &&
+                    item.DeletionNoticeSentAtUtc is null);
+                if (account is not null)
+                    scenario.Replace(DbCollections.PublicAccounts, account with
+                    {
+                        DeletionNoticeAttemptCount = account.DeletionNoticeAttemptCount + 1,
+                        DeletionNoticeRetryAtUtc = retryAtUtc,
+                        DeletionNoticeLeaseUntilUtc = null
+                    });
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> CancelDeletionRequestAsync(
+            string accountId, string recoveryTokenHash, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var account = scenario.Read<PublicAccount>(DbCollections.PublicAccounts).FirstOrDefault(item =>
+                    item.Id == accountId && !item.IsActive && item.DeletionRecoveryTokenHash == recoveryTokenHash &&
+                    item.DeletionProcessingLeaseUntilUtc == null);
+                if (account is null)
+                    return Task.FromResult(false);
+                scenario.Replace(DbCollections.PublicAccounts, ClearDeletion(account, true));
+                return Task.FromResult(true);
+            }
+        }
+
+        public Task<bool> RestoreDeletionRequestAsync(
+            string accountId, string recoveryTokenHash, DateTime nowUtc,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var account = scenario.Read<PublicAccount>(DbCollections.PublicAccounts).FirstOrDefault(item =>
+                    item.Id == accountId && !item.IsActive && item.DeletionRecoveryTokenHash == recoveryTokenHash &&
+                    item.DeletionScheduledAtUtc > nowUtc && item.DeletionProcessingLeaseUntilUtc == null);
+                if (account is null)
+                    return Task.FromResult(false);
+                scenario.Replace(DbCollections.PublicAccounts, ClearDeletion(account, true));
+                return Task.FromResult(true);
+            }
+        }
+
+        public Task<PublicAccount?> StartAdministrativeDeletionAsync(
+            string accountId, DateTime nowUtc, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var account = scenario.Read<PublicAccount>(DbCollections.PublicAccounts).FirstOrDefault(item =>
+                    item.Id == accountId && item.DeletionProcessingLeaseUntilUtc == null);
+                if (account is null)
+                    return Task.FromResult<PublicAccount?>(null);
+                var updated = account with
+                {
+                    IsActive = false,
+                    SecurityVersion = account.IsActive ? account.SecurityVersion + 1 : account.SecurityVersion,
+                    DeletionRequestedAtUtc = nowUtc,
+                    DeletionScheduledAtUtc = nowUtc,
+                    DeletionNoticeSentAtUtc = nowUtc,
+                    DeletionRetentionDays = null,
+                    DeletionSite = null,
+                    DeletionRecoveryTokenHash = null,
+                    DeletionProcessingLeaseUntilUtc = nowUtc.AddHours(2),
+                    DeletionNoticeRetryAtUtc = null,
+                    DeletionNoticeLeaseUntilUtc = null
+                };
+                scenario.Replace(DbCollections.PublicAccounts, updated);
+                return Task.FromResult<PublicAccount?>(updated);
+            }
+        }
+
+        public Task<IReadOnlyList<PublicAccount>> ClaimDueDeletionRequestsAsync(
+            DateTime nowUtc, DateTime leaseUntilUtc, int limit,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var accounts = scenario.Read<PublicAccount>(DbCollections.PublicAccounts)
+                    .Where(item => !item.IsActive && item.DeletionScheduledAtUtc <= nowUtc &&
+                                   item.DeletionNoticeSentAtUtc is not null &&
+                                   (item.DeletionProcessingLeaseUntilUtc is null ||
+                                    item.DeletionProcessingLeaseUntilUtc <= nowUtc))
+                    .OrderBy(item => item.DeletionScheduledAtUtc)
+                    .Take(Math.Clamp(limit, 1, 100))
+                    .Select(item => item with { DeletionProcessingLeaseUntilUtc = leaseUntilUtc })
+                    .ToArray();
+                foreach (var account in accounts)
+                    scenario.Replace(DbCollections.PublicAccounts, account);
+                return Task.FromResult<IReadOnlyList<PublicAccount>>(accounts);
+            }
+        }
+
+        public Task ReleaseDeletionClaimAsync(
+            string accountId, DateTime leaseUntilUtc, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var account = scenario.Read<PublicAccount>(DbCollections.PublicAccounts).FirstOrDefault(item =>
+                    item.Id == accountId && item.DeletionProcessingLeaseUntilUtc == leaseUntilUtc);
+                if (account is not null)
+                    scenario.Replace(DbCollections.PublicAccounts, account with { DeletionProcessingLeaseUntilUtc = null });
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> CompleteAccountDeletionAsync(string accountId, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (scenario)
+            {
+                var account = scenario.Read<PublicAccount>(DbCollections.PublicAccounts).FirstOrDefault(item =>
+                    item.Id == accountId && !item.IsActive && item.DeletionProcessingLeaseUntilUtc != null);
+                if (account is null)
+                    return Task.FromResult(false);
+                scenario.Delete<PublicAccount>(DbCollections.PublicAccounts, accountId);
+                foreach (var session in scenario.Read<PublicAccountSession>(DbCollections.PublicAccountSessions)
+                             .Where(item => item.AccountId == accountId).ToArray())
+                    scenario.Delete<PublicAccountSession>(DbCollections.PublicAccountSessions, session.Id);
+                return Task.FromResult(true);
+            }
+        }
+
+        private static PublicAccount ClearDeletion(PublicAccount account, bool active) => account with
+        {
+            IsActive = active,
+            SecurityVersion = account.SecurityVersion + 1,
+            DeletionRequestedAtUtc = null,
+            DeletionScheduledAtUtc = null,
+            DeletionNoticeSentAtUtc = null,
+            DeletionRetentionDays = null,
+            DeletionSite = null,
+            DeletionNoticeAttemptCount = 0,
+            DeletionNoticeRetryAtUtc = null,
+            DeletionNoticeLeaseUntilUtc = null,
+            DeletionRecoveryTokenHash = null,
+            DeletionProcessingLeaseUntilUtc = null
+        };
 
         public Task UpdateProfileAsync(
             string accountId,

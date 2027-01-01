@@ -25,6 +25,7 @@ public static class HangfireRecurringJobRegistration
                 "newsletter-scheduled-reconciliation",
                 "push-dispatch-reconciliation",
                 CustomFormResponseEmailJob.JobId,
+                PublicAccountDeletionJob.JobId,
                 "feedback-report-ai-triage"
             })
             {
@@ -98,5 +99,14 @@ public static class HangfireRecurringJobRegistration
                 Cron.Hourly);
         else
             recurringJobManager.RemoveIfExists("feedback-report-ai-triage");
+
+        if (configuration.GetValue<bool>("PublicAccount:Deletion:Enabled"))
+            recurringJobManager.AddOrUpdate<PublicAccountDeletionJob>(
+                PublicAccountDeletionJob.JobId,
+                job => job.ExecuteAsync(CancellationToken.None),
+                configuration["PublicAccount:Deletion:ReconciliationCron"]
+                    ?? PublicAccountDeletionJob.DefaultCronSchedule);
+        else
+            recurringJobManager.RemoveIfExists(PublicAccountDeletionJob.JobId);
     }
 }

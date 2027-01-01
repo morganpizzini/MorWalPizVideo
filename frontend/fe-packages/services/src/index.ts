@@ -57,6 +57,8 @@ export {
   resetPublicPassword,
   requestPublicEmailConfirmation,
   confirmPublicEmail,
+  requestPublicAccountDeletion,
+  restorePublicAccountDeletion,
   getPublicAccountMailErrorMessage,
 } from "./publicAccountService";
 export { travelService } from "./travelService";
@@ -120,6 +122,7 @@ export {
   getWorkshopBatches,
   getWorkshopInventory,
   createWorkshopInventoryProduct,
+  createWorkshopCustomSupplyType,
   updateWorkshopInventoryProduct,
   setWorkshopInventoryProductArchived,
   deleteWorkshopInventoryProduct,
@@ -379,6 +382,8 @@ export {
   getPublicAccountDirectory,
   getPublicAccountInteractions,
   updatePublicAccountPortalAccess,
+  disablePublicAccount,
+  deletePublicAccount,
   getBlogAdminComments,
   getBlogArticleInteractions,
   moderateBlogComment,

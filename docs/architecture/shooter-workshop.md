@@ -212,14 +212,37 @@ concurrent write is possible.
 
 The inventory API keeps its existing lower-case/camel-case product type strings;
 the shared Workshop service validates and normalizes these to the client's
-existing typed product enum. Package-aware purchase inputs and product
-management are gated by additive inventory capabilities for independently
-deployed clients and servers. New currency inputs default to EUR without
-restricting other valid currencies. Physical-component price correction reasons
-are optional; stock-adjustment reasons remain required. Product kind remains the
-existing enum and request fields remain explicit; introducing a C# union type
-would require new serialization/contract behavior without solving a current
-domain requirement.
+existing typed product enum. The source now appends an explicit `Custom` supply
+kind and represents each user-defined type as an immutable, account-owned
+definition. Its unique account/name key is normalized by the server and indexed
+by the Workshop Mongo index manifest. Products reference a definition in the
+same account; missing and foreign references are rejected. Existing built-in
+enum values, documents, translations and behavior are unchanged.
+
+Custom type definitions select one immutable stock profile: counted units,
+packaged counted units, individual packages, or counted stock with package
+status. Package sizes are purchase/lot snapshots, never attributes of a product
+or type; repeated purchases may use different package sizes. Custom purchases
+contribute to recorded spending but not partial-consumption costs. Custom types
+are inventory-only and are excluded from recipe/production eligibility,
+bullet-weight matching and built-in dashboard counters.
+
+The versioned inventory representation is explicitly requested using
+`representation=2`. Legacy requests retain the old shape while the account has
+no custom products; after a custom product exists, legacy inventory reads and
+mutations targeting that product return an update-required conflict rather than
+serializing an unknown type. The new client requests representation 2 for
+inventory operations and displays custom labels as user text. The
+`EnableWorkshopCustomSupplyTypes` feature flag defaults to false. Before
+enabling writes in a deployment, compatible ServerAPI instances and client
+assets must be deployed and the unique index verified. Stale installed clients
+must be refreshed after custom products are created.
+
+Package-aware purchase inputs and product management remain gated by additive
+inventory capabilities for independently deployed clients and servers. New
+currency inputs default to EUR without restricting other valid currencies.
+Physical-component price correction reasons are optional; stock-adjustment
+reasons remain required.
 
 ### Recipe journal
 

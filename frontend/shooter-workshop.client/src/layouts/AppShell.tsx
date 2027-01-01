@@ -230,9 +230,12 @@ export default function AppShell() {
   useEffect(() => {
     if (!loading && !session.authenticated) {
       const returnUrl = `${location.pathname}${location.search}${location.hash}`;
-      void navigate(`/account/login?returnUrl=${encodeURIComponent(returnUrl)}`, { replace: true });
+      void navigate(`/account/login?returnUrl=${encodeURIComponent(returnUrl)}`, {
+        replace: true,
+        state: error ? { sessionRestoreFailed: true } : null,
+      });
     }
-  }, [loading, location.hash, location.pathname, location.search, navigate, session.authenticated]);
+  }, [error, loading, location.hash, location.pathname, location.search, navigate, session.authenticated]);
   if (loading) return <LoadingState fullScreen label={t("Restoring your account session…")} />;
   if (!session.authenticated) {
     return <LoadingState fullScreen label={error ?? t("Redirecting to account login…")} />;

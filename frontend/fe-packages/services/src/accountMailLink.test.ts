@@ -20,4 +20,15 @@ describe("account email link capture", () => {
     expect(captureAccountMailLink({ pathname: "/blog", search: "", hash: "#comments" }, { replaceState })).toBeNull();
     expect(replaceState).toHaveBeenCalledOnce();
   });
+
+  it("captures and removes a deletion-recovery token from the URL fragment", () => {
+    const replaceState = vi.fn();
+    const token = "C".repeat(64);
+    expect(captureAccountMailLink({
+      pathname: "/account/restore-deletion",
+      search: "",
+      hash: `#accountId=${"d".repeat(24)}&token=${token}`,
+    }, { replaceState })).toEqual({ accountId: "d".repeat(24), token });
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/account/restore-deletion");
+  });
 });

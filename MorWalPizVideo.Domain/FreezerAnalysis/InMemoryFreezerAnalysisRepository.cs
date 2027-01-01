@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using MorWalPizVideo.Models.FreezerAnalysis;
 
 namespace MorWalPizVideo.Domain.FreezerAnalysis;
@@ -20,6 +22,7 @@ public sealed class InMemoryFreezerAnalysisRepository : IFreezerAnalysisReposito
     private readonly ConcurrentDictionary<string, FreezerParameterBacktest> parameterBacktests;
     private readonly ConcurrentDictionary<string, FreezerParameterAdoption> parameterAdoptions;
     private readonly ConcurrentDictionary<string, FreezerArtifactManifest> artifacts;
+    private readonly ConcurrentDictionary<string, string[]> deletionJournal;
 
     public InMemoryFreezerAnalysisRepository(InMemoryFreezerAnalysisState state)
     {
@@ -38,7 +41,134 @@ public sealed class InMemoryFreezerAnalysisRepository : IFreezerAnalysisReposito
         parameterBacktests = state.ParameterBacktests;
         parameterAdoptions = state.ParameterAdoptions;
         artifacts = state.Artifacts;
+        deletionJournal = state.DeletionJournal;
     }
+
+    public Task<IReadOnlyList<PrivateObjectReference>> DeleteAccountDataAsync(
+        string accountId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            var journalId = GetDeletionJournalId(accountId);
+            var candidateKeys = importsById.Values
+                .Where(x => x.AccountId == accountId && !string.IsNullOrWhiteSpace(x.SourceObjectKey))
+                .Select(x => CreateReference(x.SourceObjectKey!, x.SourceHash))
+                .Concat(snapshots.Values
+                    .Where(x => x.AccountId == accountId && !string.IsNullOrWhiteSpace(x.InputPackageObjectKey))
+                    .Select(x => CreateReference(x.InputPackageObjectKey, x.InputPackageHash)))
+                .Concat(artifacts.Values
+                    .Where(x => x.AccountId == accountId && !string.IsNullOrWhiteSpace(x.ObjectKey))
+                    .Select(x => CreateReference(x.ObjectKey, x.Sha256)))
+                .Select(x => x.Key)
+                .Concat(deletionJournal.GetValueOrDefault(journalId) ?? [])
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            deletionJournal[journalId] = candidateKeys;
+
+            var ownedMatches = matches.Values.Where(x => x.OwnerAccountId == accountId).ToArray();
+            var deletedMatchIds = ownedMatches
+                .Where(x => x.ActiveRevisionId is null)
+                .Select(x => x.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            var unmatchedImportMatchIds = importsById.Values
+                .Where(x => x.AccountId == accountId)
+                .Select(x => x.MatchId)
+                .Where(matchId => !matches.ContainsKey(matchId))
+                .ToArray();
+            deletedMatchIds.UnionWith(unmatchedImportMatchIds);
+
+            foreach (var match in ownedMatches.Where(x => x.ActiveRevisionId is not null))
+                matches[match.Id] = match with { OwnerAccountId = "anonymous" };
+            foreach (var matchId in deletedMatchIds)
+                matches.TryRemove(matchId, out _);
+
+            var retainedRevisionIds = matches.Values
+                .Where(x => x.ActiveRevisionId is not null)
+                .Select(x => x.ActiveRevisionId!)
+                .ToHashSet(StringComparer.Ordinal);
+            var orphanedRevisions = revisions.Values
+                .Where(x => deletedMatchIds.Contains(x.MatchId) && !retainedRevisionIds.Contains(x.Id))
+                .ToArray();
+            var candidateResultIds = orphanedRevisions
+                .SelectMany(x => x.ResultIds)
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (var revision in orphanedRevisions)
+                revisions.TryRemove(revision.Id, out _);
+
+            var stillReferencedResultIds = revisions.Values
+                .SelectMany(x => x.ResultIds)
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (var result in resultsByHash.Values
+                         .Where(x => candidateResultIds.Contains(x.Id) && !stillReferencedResultIds.Contains(x.Id))
+                         .ToArray())
+                resultsByHash.TryRemove(result.ContentHash, out _);
+
+            RemoveWhere(profiles, x => x.Value.AccountId == accountId);
+            RemoveWhere(importsById, x => x.Value.AccountId == accountId);
+            RemoveWhere(drafts, x => x.Value.AccountId == accountId);
+            RemoveWhere(snapshots, x => x.Value.AccountId == accountId);
+            RemoveWhere(eventsByOperation, x => x.Value.AccountId == accountId);
+            RemoveWhere(verifications, x => x.Value.AccountId == accountId);
+            RemoveWhere(identities, x => x.Value.CreatedByAccountId == accountId);
+            RemoveWhere(identityResolutions, x => x.Value.AccountId == accountId);
+            RemoveWhere(parameterBacktests, x => x.Value.AccountId == accountId);
+            RemoveWhere(parameterAdoptions, x => x.Value.AccountId == accountId);
+            RemoveWhere(artifacts, x => x.Value.AccountId == accountId);
+
+            var remainingKeys = importsById.Values
+                .Where(x => x.SourceObjectKey is not null)
+                .Select(x => x.SourceObjectKey!)
+                .Concat(snapshots.Values.Select(x => x.InputPackageObjectKey))
+                .Concat(artifacts.Values.Select(x => x.ObjectKey))
+                .ToHashSet(StringComparer.Ordinal);
+            IReadOnlyList<PrivateObjectReference> pending = candidateKeys
+                .Where(x => !remainingKeys.Contains(x))
+                .Select(x => CreateReference(x, GetHashFromKey(x)))
+                .ToArray();
+            return Task.FromResult(pending);
+        }
+    }
+
+    public Task CompleteAccountDeletionAsync(string accountId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        cancellationToken.ThrowIfCancellationRequested();
+        deletionJournal.TryRemove(GetDeletionJournalId(accountId), out _);
+        return Task.CompletedTask;
+    }
+
+    private static void RemoveWhere<T>(
+        ConcurrentDictionary<string, T> source,
+        Func<KeyValuePair<string, T>, bool> predicate)
+    {
+        foreach (var item in source.Where(predicate).ToArray())
+            source.TryRemove(item.Key, out _);
+    }
+
+    private static PrivateObjectReference CreateReference(string key, string sha256)
+    {
+        if (!string.Equals(GetHashFromKey(key), sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("A Freezer private object manifest contains an invalid content-addressed key.");
+        return new PrivateObjectReference(key, sha256.ToLowerInvariant(), 0, "application/octet-stream");
+    }
+
+    private static string GetHashFromKey(string key)
+    {
+        if (key.Split('/') is not [var category, var prefix, var hash] ||
+            category is not ("source" or "input" or "artifact") ||
+            hash.Length != 64 ||
+            !hash.All(Uri.IsHexDigit) ||
+            !string.Equals(prefix, hash[..2], StringComparison.Ordinal) ||
+            !string.Equals(hash, hash.ToLowerInvariant(), StringComparison.Ordinal))
+            throw new InvalidDataException("A Freezer private object manifest contains an invalid content-addressed key.");
+        return hash;
+    }
+
+    private static string GetDeletionJournalId(string accountId) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(accountId))).ToLowerInvariant();
 
     public Task<FreezerProfile?> GetProfileAsync(string accountId, CancellationToken cancellationToken) =>
         Task.FromResult(profiles.GetValueOrDefault(accountId));
@@ -468,4 +598,5 @@ public sealed class InMemoryFreezerAnalysisState
     public ConcurrentDictionary<string, FreezerParameterBacktest> ParameterBacktests { get; } = new(StringComparer.Ordinal);
     public ConcurrentDictionary<string, FreezerParameterAdoption> ParameterAdoptions { get; } = new(StringComparer.Ordinal);
     public ConcurrentDictionary<string, FreezerArtifactManifest> Artifacts { get; } = new(StringComparer.Ordinal);
+    public ConcurrentDictionary<string, string[]> DeletionJournal { get; } = new(StringComparer.Ordinal);
 }

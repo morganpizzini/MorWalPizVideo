@@ -36,6 +36,7 @@ Architecture Decision Records live in `docs/architecture/adr`. Accepted ADRs gov
 | [ADR-033](adr/ADR-033-feedback-report-ai-github-triage.md) | Triage feedback and Booking reports through a privacy-filtered AI workflow and controlled GitHub issue integration | Accepted; production activation gated |
 | [ADR-034](adr/ADR-034-post-deploy-mongo-index-initialization.md) | Initialize shared Mongo indexes through an authenticated post-deploy endpoint without blocking deployment | Accepted |
 | [ADR-035](adr/ADR-035-public-event-reservations.md) | Keep public event reservations in a bounded account-owned aggregate with CAS admission and expiry | Accepted |
+| [ADR-036](adr/ADR-036-recoverable-public-account-erasure.md) | Disable immediately, allow time-bounded recovery, then erase account-owned data through retried cross-host cleanup | Accepted; activation gated |
 
 ## ADR Process
 

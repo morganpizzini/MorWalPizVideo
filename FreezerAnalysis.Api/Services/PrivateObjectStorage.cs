@@ -61,6 +61,13 @@ public sealed class AzurePrivateObjectStorage(BlobContainerClient container) : I
         return bytes;
     }
 
+    public async Task DeleteAsync(PrivateObjectReference reference, CancellationToken cancellationToken)
+    {
+        ValidateReference(reference);
+        await container.GetBlobClient(reference.Key)
+            .DeleteIfExistsAsync(DeleteSnapshotsOption.IncludeSnapshots, cancellationToken: cancellationToken);
+    }
+
     private static string BuildKey(string category, string sha256)
     {
         if (category is not ("source" or "input" or "artifact"))
@@ -144,6 +151,14 @@ public sealed class FilePrivateObjectStorage(string rootPath) : IFreezerPrivateO
         var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
         VerifyContent(reference, bytes);
         return bytes;
+    }
+
+    public Task DeleteAsync(PrivateObjectReference reference, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var path = ResolveReferencePath(reference);
+        File.Delete(path);
+        return Task.CompletedTask;
     }
 
     private string ResolvePath(string category, string sha256)

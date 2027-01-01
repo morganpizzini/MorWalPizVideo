@@ -54,6 +54,7 @@ var enableHangFire = builder.Configuration.IsFeatureEnabled(MyFeatureFlags.Enabl
 var hangfireTestMode = HangfireConfiguration.IsTestMode(builder.Configuration);
 var enableSwagger = builder.Configuration.IsFeatureEnabled(MyFeatureFlags.EnableSwagger);
 var enableMock = builder.Configuration.IsFeatureEnabled(MyFeatureFlags.EnableMock);
+var enablePublicAccountDeletion = builder.Configuration.GetValue<bool>("PublicAccount:Deletion:Enabled");
 var enableKeyVault = builder.Configuration.IsFeatureEnabled(MyFeatureFlags.EnableKeyVault);
 var enableDev = builder.Configuration.IsFeatureEnabled(MyFeatureFlags.EnableDev);
 var enableCache = builder.Configuration.IsFeatureEnabled(MyFeatureFlags.EnableCache);
@@ -61,6 +62,13 @@ var enableAiOrchestration = builder.Configuration.IsFeatureEnabled(MyFeatureFlag
 
 if (enableMock && !builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Test"))
     throw new InvalidOperationException("Mock scenario data is allowed only in Development or Test environments.");
+if (enablePublicAccountDeletion &&
+    (!enableHangFire || hangfireTestMode ||
+     !Uri.TryCreate(builder.Configuration["FreezerAnalysis:AccountDeletion:BaseUrl"], UriKind.Absolute, out var freezerDeletionUri) ||
+     freezerDeletionUri.Scheme != Uri.UriSchemeHttps ||
+     string.IsNullOrWhiteSpace(builder.Configuration["FreezerAnalysis:AccountDeletion:InternalServiceKey"])))
+    throw new InvalidOperationException(
+        "Public-account deletion requires full Hangfire mode and protected FreezerAnalysis account-erasure settings.");
 
 
 
@@ -254,6 +262,19 @@ else
 }
 builder.Services.AddScoped<IPushSubscriptionService, PushSubscriptionService>();
 builder.Services.AddScoped<IPublicAccountService, PublicAccountService>();
+builder.Services.Configure<FreezerAccountDeletionOptions>(
+    builder.Configuration.GetSection("FreezerAnalysis:AccountDeletion"));
+builder.Services.AddScoped<PublicAccountDeletionJob>();
+if (enableMock)
+{
+    builder.Services.AddScoped<IPublicAccountErasureService, PublicAccountErasureService.MockPublicAccountErasureService>();
+    builder.Services.AddScoped<IFreezerAccountDeletionClient, MockFreezerAccountDeletionClient>();
+}
+else
+{
+    builder.Services.AddScoped<IPublicAccountErasureService, PublicAccountErasureService>();
+    builder.Services.AddHttpClient<IFreezerAccountDeletionClient, FreezerAccountDeletionClient>();
+}
 builder.Services.AddScoped<FeedbackService>();
 builder.Services.AddScoped<MorWalPizVideo.Domain.EmailHistory.EmailHistoryService>();
 builder.Services.AddScoped<Func<MorWalPizVideo.Domain.EmailHistory.IEmailHistoryRepository>>(provider =>

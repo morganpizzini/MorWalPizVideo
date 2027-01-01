@@ -15,7 +15,7 @@ import { GoogleReCaptchaProvider } from 'react-google-recaptcha-v3';
 import { registerSW } from 'virtual:pwa-register';
 
 const router = createBrowserRouter(routes);
-const accountMailSurface = ['/account/reset-password', '/account/confirm-email'].includes(window.location.pathname);
+const accountMailSurface = ['/account/reset-password', '/account/confirm-email', '/account/restore-deletion'].includes(window.location.pathname);
 initializeAppearance();
 
 // Configurazione del registro SW con callback

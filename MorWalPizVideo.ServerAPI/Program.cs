@@ -198,6 +198,8 @@ if (enableKeyVault)
 builder.AddServiceDefaults();
 builder.Services.AddEmailDelivery(builder.Configuration, enableMock);
 builder.Services.Configure<AccountMailOptions>(builder.Configuration.GetSection("PublicAccount:Mail"));
+builder.Services.Configure<PublicAccountDeletionOptions>(builder.Configuration.GetSection("PublicAccount:Deletion"));
+builder.Services.AddSingleton<PublicAccountDeletionTokenService>();
 builder.Services.AddScoped<PublicAccountMailService>();
 if (enableMock)
     builder.Services.AddSingleton<AccountMailMockSender>();
@@ -207,6 +209,7 @@ builder.Services.AddSingleton<IAccountMailSender>(provider => enableMock
     : provider.GetRequiredService<AccountSmtpSender>());
 builder.Services.AddSingleton<AccountMailQueue>();
 builder.Services.AddHostedService<AccountMailWorker>();
+builder.Services.AddHostedService<AccountDeletionNotificationWorker>();
 
 if (enableOutputCache)
 {

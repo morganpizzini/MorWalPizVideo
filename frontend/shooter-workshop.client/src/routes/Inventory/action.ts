@@ -2,6 +2,7 @@ import {
   AccountApiResponseError,
   adjustWorkshopInventoryLot,
   correctWorkshopComponentPurchase,
+  createWorkshopCustomSupplyType,
   createWorkshopInventoryProduct,
   deleteWorkshopInventoryProduct,
   recordWorkshopComponentPurchase,
@@ -13,9 +14,15 @@ import {
 import type { ActionFunctionArgs } from "react-router";
 
 const supplyTypes = ["Primer", "Bullet", "Powder", "Case", "CommercialAmmunition"] as const;
+const customBehaviors = [
+  "countedUnits",
+  "packagedCountedUnits",
+  "individualPackages",
+  "countedStockWithStatus",
+] as const;
 
 export type InventoryActionResult =
-  | { ok: true; intent: string; idempotencyKey: string }
+  | { ok: true; intent: string; idempotencyKey: string; createdCustomTypeId?: string }
   | {
       ok: false;
       intent: string;
@@ -47,6 +54,10 @@ function money(value: string): number | undefined {
 
 function currency(value: string): boolean {
   return /^[A-Z]{3}$/.test(value);
+}
+
+function isCustomBehavior(value: string): value is (typeof customBehaviors)[number] {
+  return customBehaviors.some((behavior) => behavior === value);
 }
 
 function isUncertain(error: unknown): boolean {
@@ -84,23 +95,40 @@ export async function action({ request }: ActionFunctionArgs): Promise<Inventory
   try {
     if (intent === "create-product") {
       const type = text(form, "type");
+      const customTypeId = text(form, "customTypeId") ||
+        (type.startsWith("custom:") ? type.slice("custom:".length) : "");
       const brand = text(form, "brand");
       const name = text(form, "name");
       const supplyType = supplyTypes.find((candidate) => candidate === type);
-      if (!name || !supplyType) {
+      const isCustom = (type === "Custom" || type.startsWith("custom:")) && Boolean(customTypeId);
+      if (!name || (!supplyType && !isCustom)) {
         return failure(intent, idempotencyKey, "Enter a product name and type.");
       }
+      const productType = supplyType ?? "Custom";
       const bulletWeight = parseBulletWeight(form, supplyType === "Bullet");
       if (!bulletWeight.valid) {
         return failure(intent, idempotencyKey, "Enter a valid bullet weight greater than zero.");
       }
       await createWorkshopInventoryProduct({
-        type: supplyType,
+        type: productType,
         brand: brand || null,
         name,
+        ...(isCustom ? { customTypeId } : {}),
         ...(bulletWeight.included ? { bulletWeight: bulletWeight.value } : {}),
         idempotencyKey,
       });
+    } else if (intent === "create-product-type") {
+      const name = text(form, "customTypeName");
+      const behavior = text(form, "customTypeBehavior");
+      if (!name || name.length > 80 || !isCustomBehavior(behavior)) {
+        return failure(intent, idempotencyKey, "Enter a valid product type name and inventory behavior.");
+      }
+      const customType = await createWorkshopCustomSupplyType({
+        name,
+        behavior,
+        idempotencyKey,
+      });
+      return { ok: true, intent, idempotencyKey, createdCustomTypeId: customType.id };
     } else if (intent === "update-product") {
       const productId = text(form, "productId");
       const name = text(form, "name");

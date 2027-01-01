@@ -17,6 +17,7 @@ import {
   getWorkshopRecipe,
   getWorkshopRecipes,
   createWorkshopInventoryProduct,
+  createWorkshopCustomSupplyType,
   updateWorkshopInventoryProduct,
   createWorkshopRecipe,
   updateWorkshopRecipe,
@@ -180,7 +181,7 @@ describe("Workshop account transport", () => {
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      "/api/v1/workshop/inventory",
+      "/api/v1/workshop/inventory?representation=2",
       expect.objectContaining({ credentials: "include" }),
     );
     expect(String(fetchMock.mock.calls[1][0])).toBe(
@@ -215,6 +216,65 @@ describe("Workshop account transport", () => {
     expect(inventory.supportsProductManagement).toBe(false);
     expect(inventory.supportsUntrackedProductionSupplies).toBe(false);
     expect(inventory.supportsProductWeight).toBe(false);
+    expect(inventory.supportsCustomSupplyTypes).toBe(false);
+    expect(inventory.canCreateCustomSupplyTypes).toBe(false);
+    expect(inventory.customSupplyTypes).toEqual([]);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/v1/workshop/inventory?representation=2");
+  });
+
+  it("normalizes custom types and preserves their behavior without translating user names", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      products: [{
+        id: "custom-product",
+        type: "custom",
+        name: "A4",
+        customTypeId: "custom-type",
+        customTypeName: "Targets",
+        customTypeBehavior: "countedUnits",
+        archived: false,
+      }],
+      customSupplyTypes: [{ id: "custom-type", name: "Targets", behavior: "countedUnits" }],
+      lots: [],
+      componentPurchases: [],
+      spending: [],
+      partialConsumptionCosts: [],
+      missingComponentPrices: [],
+      supportsCustomSupplyTypes: true,
+      canCreateCustomSupplyTypes: true,
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const inventory = await getWorkshopInventory();
+
+    expect(inventory.products[0]).toMatchObject({
+      type: "Custom",
+      customTypeId: "custom-type",
+      customTypeName: "Targets",
+      customTypeBehavior: "countedUnits",
+    });
+    expect(inventory.customSupplyTypes).toEqual([
+      { id: "custom-type", name: "Targets", behavior: "countedUnits" },
+    ]);
+    expect(inventory.canCreateCustomSupplyTypes).toBe(true);
+  });
+
+  it("submits custom type creation using the negotiated inventory representation", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => Promise.resolve(
+      String(input).endsWith("/csrf")
+        ? Response.json({ token: "custom-type-csrf" })
+        : Response.json({ id: "type-1", name: "Targets", behavior: "countedUnits" }),
+    ));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createWorkshopCustomSupplyType({
+      name: "Targets",
+      behavior: "countedUnits",
+      idempotencyKey: "custom-type-key",
+    });
+
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+      "/api/v1/workshop/inventory/product-types?representation=2",
+    );
   });
 
   it("preserves explicit product weights and the product-weight capability", async () => {

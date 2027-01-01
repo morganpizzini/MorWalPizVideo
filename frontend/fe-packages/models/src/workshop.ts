@@ -374,7 +374,20 @@ export type WorkshopInventoryProductType =
   | "Bullet"
   | "Powder"
   | "Case"
-  | "CommercialAmmunition";
+  | "CommercialAmmunition"
+  | "Custom";
+
+export type WorkshopCustomSupplyBehavior =
+  | "countedUnits"
+  | "packagedCountedUnits"
+  | "individualPackages"
+  | "countedStockWithStatus";
+
+export interface WorkshopCustomSupplyType {
+  id: string;
+  name: string;
+  behavior: WorkshopCustomSupplyBehavior;
+}
 
 export type WorkshopInventoryLotStatus = "Available" | "Empty";
 
@@ -384,6 +397,9 @@ export interface WorkshopInventoryProduct {
   brand?: string | null;
   name: string;
   bulletWeight?: number | null;
+  customTypeId?: string | null;
+  customTypeName?: string | null;
+  customTypeBehavior?: WorkshopCustomSupplyBehavior | null;
   archived: boolean;
   revision: number;
 }
@@ -393,6 +409,13 @@ export interface CreateWorkshopInventoryProductRequest {
   brand?: string | null;
   name: string;
   bulletWeight?: number | null;
+  customTypeId?: string | null;
+  idempotencyKey: string;
+}
+
+export interface CreateWorkshopCustomSupplyTypeRequest {
+  name: string;
+  behavior: WorkshopCustomSupplyBehavior;
   idempotencyKey: string;
 }
 
@@ -515,6 +538,9 @@ export interface WorkshopInventory {
   supportsProductManagement?: boolean;
   supportsUntrackedProductionSupplies?: boolean;
   supportsProductWeight?: boolean;
+  customSupplyTypes?: WorkshopCustomSupplyType[];
+  supportsCustomSupplyTypes?: boolean;
+  canCreateCustomSupplyTypes?: boolean;
 }
 
 export interface WorkshopInventorySummary {

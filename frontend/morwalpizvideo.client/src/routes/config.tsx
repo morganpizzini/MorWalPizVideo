@@ -106,7 +106,7 @@ export const routes: RouteObject[] = [
           { path: 'blog', loader: blogLoader, element: <BlogList /> },
           { path: 'blog/:slug', loader: articleLoader, element: <BlogArticle /> },
           { path: 'account/login', element: <Login /> },
-          ...['account/forgot-password', 'account/reset-password', 'account/check-email', 'account/confirm-email'].map((path) => ({
+          ...['account/forgot-password', 'account/reset-password', 'account/check-email', 'account/confirm-email', 'account/restore-deletion'].map((path) => ({
             path, element: <AccountMail />,
           })),
           { path: 'account/register', element: <Register /> },

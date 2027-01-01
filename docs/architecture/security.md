@@ -129,6 +129,16 @@ mail fragments in module memory and remove them before integrations initialize;
 reset/confirmation pages are no-store/no-referrer and bypass public SSR and
 third-party widgets. See [ADR-031](adr/ADR-031-public-account-mail-confirmation.md).
 
+Self-service deletion is principal-bound and CSRF-protected. It disables the
+account and invalidates sessions immediately; a separate durable notification
+worker retries a purpose-specific recovery email without persisting the raw
+token. Recovery tokens are derived with a protected, stable key and are valid
+only before the stored deletion deadline and before the worker claims erasure.
+The seven-day default retention begins when SMTP accepts the recovery message.
+Deletion remains disabled until protected token-key and FreezerAnalysis service
+configuration is supplied. Email acceptance is not mailbox-delivery proof.
+See [ADR-036](adr/ADR-036-recoverable-public-account-erasure.md).
+
 Production activation is blocked: `GET https://morwalpiz-serverapi.azurewebsites.net/api/v1/account/csrf` currently returns `401`, while current controller metadata and in-process endpoint tests allow it anonymously. Verify the deployed ServerAPI revision and App Service/gateway authentication before changing application authorization. Do not weaken the host fallback policy to compensate for release skew or pre-application authentication. Workshop's client image now supports a same-origin `/api` reverse-proxy mode so its account cookie is first-party; deployed proxy, CSRF, and hard-reload browser evidence remains required.
 
 ### Public Event Reservations

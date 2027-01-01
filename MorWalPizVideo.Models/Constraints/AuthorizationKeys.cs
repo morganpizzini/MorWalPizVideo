@@ -13,6 +13,8 @@ public static class AuthorizationPermissionKeys
   public const string UsersDelete = "users.delete";
   public const string UsersPermissionsManage = "users.permissions.manage";
   public const string PublicAccountsView = "publicaccounts.view";
+  public const string PublicAccountsDisable = "publicaccounts.disable";
+  public const string PublicAccountsDelete = "publicaccounts.delete";
   public const string TravelReportsView = "travelreports.view";
   public const string TravelReportsManage = "travelreports.manage";
   public const string FeedbackView = "feedback.view";

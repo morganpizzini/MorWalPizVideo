@@ -24,14 +24,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderLoginPage() {
+function renderLoginPage(accountUnavailable = false) {
   const router = createMemoryRouter([
     {
       id: 'root',
       path: '/',
       loader: () => ({
         session: { authenticated: false, account: null },
-        offline: false
+        offline: false,
+        accountUnavailable
       }),
       element: <RootLayout />,
       children: [{ path: 'login', element: <LoginPage /> }]
@@ -41,6 +42,17 @@ function renderLoginPage() {
 }
 
 describe('account offline-data lifecycle', () => {
+  it('shows a reconnect warning and preserves local offline data when the account session is invalid', async () => {
+    renderLoginPage(true);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'La sessione dell’account salvato su questo dispositivo non è più valida.',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'i dati già salvati restano su questo dispositivo.',
+    );
+  });
+
   it('clears the signed-in account cache before completing logout', async () => {
     const accountId = 'logout-account';
     const snapshot: Snapshot = {

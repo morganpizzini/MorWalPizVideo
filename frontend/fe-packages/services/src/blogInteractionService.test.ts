@@ -7,6 +7,9 @@ const mocks = vi.hoisted(() => ({
   accountDelete: vi.fn(),
   adminGet: vi.fn(),
   adminPut: vi.fn(),
+  adminPost: vi.fn(),
+  adminDelete: vi.fn(),
+  requireSuccessfulResponse: vi.fn((response: unknown) => response),
 }));
 
 vi.mock("./apiTransport", () => ({
@@ -19,12 +22,17 @@ vi.mock("./apiTransport", () => ({
   adminApiService: {
     get: mocks.adminGet,
     put: mocks.adminPut,
+    post: mocks.adminPost,
+    Delete: mocks.adminDelete,
   },
+  requireSuccessfulResponse: mocks.requireSuccessfulResponse,
 }));
 
 import {
   getBlogComments,
   getPublicAccountInteractions,
+  disablePublicAccount,
+  deletePublicAccount,
   updatePublicAccountPortalAccess,
 } from "./blogInteractionService";
 
@@ -62,5 +70,21 @@ describe("blog interaction API services", () => {
         reason: "Moderation",
       },
     );
+  });
+
+  it("uses the administrative transport for independent account lifecycle actions", async () => {
+    mocks.adminPost.mockResolvedValue({});
+    mocks.adminDelete.mockResolvedValue({});
+    await disablePublicAccount("account/id");
+    await deletePublicAccount("account/id");
+
+    expect(mocks.adminPost).toHaveBeenCalledWith(
+      "api/publicaccounts/account%2Fid/disable",
+      {},
+    );
+    expect(mocks.adminDelete).toHaveBeenCalledWith(
+      "api/publicaccounts/account%2Fid",
+    );
+    expect(mocks.requireSuccessfulResponse).toHaveBeenCalledTimes(2);
   });
 });

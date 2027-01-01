@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
 using MorWalPizVideo.Models.Constraints;
 using MorWalPizVideo.Models.Models.Workshop;
 
@@ -6,6 +8,7 @@ namespace MorWalPizVideo.Domain.Workshop;
 
 public sealed record WorkshopInventoryData(
     IReadOnlyList<WorkshopSupplyProduct> Products,
+    IReadOnlyList<WorkshopCustomSupplyType> CustomSupplyTypes,
     IReadOnlyList<WorkshopSupplyLot> Lots,
     IReadOnlyList<WorkshopComponentPurchase> ComponentPurchases,
     IReadOnlyList<(string Currency, decimal Total)> Spending,
@@ -26,6 +29,8 @@ public sealed partial class WorkshopService
 {
     private const long MaximumSafeJavaScriptInteger = 9_007_199_254_740_991;
     private const long MaximumPackageCount = 10_000;
+    private static readonly string[] ReservedSupplyTypeNames =
+        ["PRIMER", "BULLET", "POWDER", "CASE", "COMMERCIAL AMMUNITION", "COMMERCIALAMMUNITION"];
 
     public async Task<IReadOnlyList<WorkshopProductionRecordData>> GetProductionRecordsAsync(
         string accountId, CancellationToken ct = default)
@@ -95,6 +100,8 @@ public sealed partial class WorkshopService
     public async Task<WorkshopInventoryData> GetInventoryAsync(string accountId, CancellationToken ct = default)
     {
         var products = await repository.ListAsync<WorkshopSupplyProduct>(DbCollections.WorkshopSupplyProducts, accountId, ct);
+        var customSupplyTypes = await repository.ListAsync<WorkshopCustomSupplyType>(
+            DbCollections.WorkshopCustomSupplyTypes, accountId, ct);
         var purchases = await repository.ListAsync<WorkshopSupplyPurchase>(DbCollections.WorkshopSupplyPurchases, accountId, ct);
         var lots = await repository.ListAsync<WorkshopSupplyLot>(DbCollections.WorkshopSupplyLots, accountId, ct);
         var componentPurchases = await repository.ListAsync<WorkshopComponentPurchase>(
@@ -138,26 +145,130 @@ public sealed partial class WorkshopService
         var pricedComponents = componentPurchases.Select(x => x.ComponentId).ToHashSet(StringComparer.Ordinal);
         return new(
             products.OrderBy(x => x.Type).ThenBy(x => x.Name, StringComparer.Ordinal).ThenBy(x => x.Id).ToArray(),
+            customSupplyTypes.OrderBy(x => x.Name, StringComparer.Ordinal).ThenBy(x => x.Id).ToArray(),
             lots.OrderBy(x => x.PurchasedAt).ThenBy(x => x.Id).ToArray(),
             componentPurchases.OrderBy(x => x.ComponentId, StringComparer.Ordinal).ToArray(),
             CurrencyTotals(spending), CurrencyTotals(costs),
             components.Where(x => !pricedComponents.Contains(x.Id)).Select(x => x.Id).Order(StringComparer.Ordinal).ToArray());
     }
 
+    public Task<IReadOnlyList<WorkshopCustomSupplyType>> GetCustomSupplyTypesAsync(
+        string accountId, CancellationToken ct = default) =>
+        repository.ListAsync<WorkshopCustomSupplyType>(DbCollections.WorkshopCustomSupplyTypes, accountId, ct);
+
+    public Task<WorkshopCustomSupplyType?> GetCustomSupplyTypeAsync(
+        string accountId, string id, CancellationToken ct = default) =>
+        repository.GetAsync<WorkshopCustomSupplyType>(DbCollections.WorkshopCustomSupplyTypes, accountId, id, ct);
+
+    public Task<WorkshopSupplyProduct?> GetSupplyProductAsync(
+        string accountId, string id, CancellationToken ct = default) =>
+        repository.GetAsync<WorkshopSupplyProduct>(DbCollections.WorkshopSupplyProducts, accountId, id, ct);
+
+    public async Task<WorkshopSupplyProduct?> GetSupplyProductForLotAsync(
+        string accountId, string lotId, CancellationToken ct = default)
+    {
+        var lot = await repository.GetAsync<WorkshopSupplyLot>(
+            DbCollections.WorkshopSupplyLots, accountId, lotId, ct);
+        return lot is null ? null : await GetSupplyProductAsync(accountId, lot.ProductId, ct);
+    }
+
+    public async Task<WorkshopCustomSupplyType> CreateCustomSupplyTypeAsync(
+        string accountId, string name, WorkshopCustomSupplyBehavior behavior, string idempotencyKey,
+        CancellationToken ct = default)
+    {
+        RequireText(name, "Product type name", 80);
+        RequireText(idempotencyKey, "Idempotency key", 80);
+        if (!Enum.IsDefined(behavior))
+            throw new WorkshopValidationException("Product type behavior is not supported.");
+
+        name = name.Trim().Normalize(NormalizationForm.FormC);
+        var normalizedName = NormalizeCustomSupplyTypeName(name);
+        if (ReservedSupplyTypeNames.Contains(normalizedName, StringComparer.Ordinal))
+            throw new WorkshopValidationException("Choose a name that is not already used by a built-in product type.");
+        idempotencyKey = idempotencyKey.Trim();
+        var payloadHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            JsonSerializer.Serialize(new { Name = name, Behavior = behavior })))).ToLowerInvariant();
+        var id = StableId(accountId, idempotencyKey, "custom-supply-type");
+        var existing = await repository.GetAsync<WorkshopCustomSupplyType>(
+            DbCollections.WorkshopCustomSupplyTypes, accountId, id, ct);
+        if (existing is not null)
+        {
+            if (existing.PayloadHash != payloadHash)
+                throw new WorkshopConflictException("Idempotency key was already used for a different product type.");
+            return existing;
+        }
+
+        if ((await repository.ListAsync<WorkshopCustomSupplyType>(
+                DbCollections.WorkshopCustomSupplyTypes, accountId, ct))
+            .Any(type => type.NormalizedName == normalizedName))
+            throw new WorkshopConflictException("A product type with this name already exists.");
+
+        var customType = new WorkshopCustomSupplyType
+        {
+            Id = id,
+            AccountId = accountId,
+            Name = name,
+            NormalizedName = normalizedName,
+            Behavior = behavior,
+            PayloadHash = payloadHash,
+            CreationDateTime = Now()
+        };
+        try
+        {
+            await repository.AddCustomSupplyTypeAsync(customType, ct);
+            return customType;
+        }
+        catch (WorkshopDuplicateSupplyTypeException)
+        {
+            existing = await repository.GetAsync<WorkshopCustomSupplyType>(
+                DbCollections.WorkshopCustomSupplyTypes, accountId, id, ct);
+            if (existing is not null && existing.PayloadHash == payloadHash) return existing;
+            throw new WorkshopConflictException("A product type with this name already exists.");
+        }
+    }
+
     public async Task<WorkshopSupplyProduct> CreateSupplyProductAsync(
         string accountId, string type, string? brand, string name, string idempotencyKey,
-        CancellationToken ct = default, decimal? bulletWeight = null)
+        CancellationToken ct = default, decimal? bulletWeight = null, string? customTypeId = null)
     {
         if (!Enum.TryParse<WorkshopSupplyType>(type, true, out var productType) ||
-            !Enum.IsDefined(productType))
+            !Enum.IsDefined(productType) ||
+            !string.Equals(Enum.GetName(productType), type.Trim(), StringComparison.OrdinalIgnoreCase))
             throw new WorkshopValidationException("Supply type is not supported.");
+        WorkshopCustomSupplyType? customType = null;
+        if (productType == WorkshopSupplyType.Custom)
+        {
+            if (string.IsNullOrWhiteSpace(customTypeId))
+                throw new WorkshopValidationException("Select a custom product type.");
+            customType = await GetCustomSupplyTypeAsync(accountId, customTypeId, ct)
+                ?? throw new WorkshopValidationException("Custom product type was not found.");
+        }
+        else if (!string.IsNullOrWhiteSpace(customTypeId))
+        {
+            throw new WorkshopValidationException("Built-in product types cannot reference a custom type.");
+        }
         ValidateBulletWeight(productType, bulletWeight);
         RequireText(name, "Product name", 160);
         RequireText(idempotencyKey, "Idempotency key", 80);
         idempotencyKey = idempotencyKey.Trim();
-        var command = bulletWeight.HasValue
-            ? (object)new { Type = productType, Brand = Trim(brand), Name = name.Trim(), IdempotencyKey = idempotencyKey, BulletWeight = bulletWeight }
-            : new { Type = productType, Brand = Trim(brand), Name = name.Trim(), IdempotencyKey = idempotencyKey };
+        object command;
+        if (productType == WorkshopSupplyType.Custom)
+            command = new
+            {
+                Type = productType,
+                Brand = Trim(brand),
+                Name = name.Trim(),
+                IdempotencyKey = idempotencyKey,
+                CustomTypeId = customType!.Id
+            };
+        else if (bulletWeight.HasValue)
+            command = new
+            {
+                Type = productType, Brand = Trim(brand), Name = name.Trim(),
+                IdempotencyKey = idempotencyKey, BulletWeight = bulletWeight
+            };
+        else
+            command = new { Type = productType, Brand = Trim(brand), Name = name.Trim(), IdempotencyKey = idempotencyKey };
         var id = StableId(accountId, idempotencyKey, "supply-product");
         var sources = new[] { id };
         var payload = JsonSerializer.Serialize(command);
@@ -173,7 +284,8 @@ public sealed partial class WorkshopService
             product = new WorkshopSupplyProduct
             {
                 Id = id, AccountId = accountId, Type = productType, Brand = Trim(brand),
-                Name = name.Trim(), BulletWeight = bulletWeight, CreationDateTime = Now()
+                Name = name.Trim(), BulletWeight = bulletWeight, CustomTypeId = customType?.Id,
+                CreationDateTime = Now()
             };
             await repository.AddAsync(DbCollections.WorkshopSupplyProducts, product, ct);
         }
@@ -383,13 +495,20 @@ public sealed partial class WorkshopService
         var product = await repository.GetAsync<WorkshopSupplyProduct>(DbCollections.WorkshopSupplyProducts, accountId, productId, ct)
             ?? throw new WorkshopValidationException("Supply product was not found.");
         if (product.Archived) throw new WorkshopValidationException("Archived products cannot be purchased.");
+        var behavior = await SupplyBehaviorAsync(accountId, product, ct);
         var packageAware = packageCount.HasValue || unitsPerPackage.HasValue;
+        var supportsPackageQuantities = product.Type is WorkshopSupplyType.Primer or WorkshopSupplyType.Bullet ||
+            product.Type == WorkshopSupplyType.Custom &&
+            behavior == WorkshopCustomSupplyBehavior.PackagedCountedUnits;
+        if (product.Type == WorkshopSupplyType.Custom &&
+            behavior == WorkshopCustomSupplyBehavior.PackagedCountedUnits && !packageAware)
+            throw new WorkshopValidationException("Enter package count and units per package for this product type.");
         long purchasedQuantity;
         long purchaseQuantity;
         if (packageAware)
         {
-            if (product.Type is not (WorkshopSupplyType.Primer or WorkshopSupplyType.Bullet))
-                throw new WorkshopValidationException("Package sizes are only supported for primer and bullet purchases.");
+            if (!supportsPackageQuantities)
+                throw new WorkshopValidationException("This product type does not support package sizes.");
             if (quantity.HasValue || !packageCount.HasValue || !unitsPerPackage.HasValue ||
                 packageCount is < 1 or > MaximumPackageCount || unitsPerPackage is < 1)
                 throw new WorkshopValidationException("Enter a package count and positive units per package.");
@@ -414,7 +533,7 @@ public sealed partial class WorkshopService
         }
 
         var purchaseId = StableId(accountId, idempotencyKey, "supply-purchase");
-        var packageLots = product.Type is WorkshopSupplyType.Powder or WorkshopSupplyType.CommercialAmmunition;
+        var packageLots = behavior == WorkshopCustomSupplyBehavior.IndividualPackages;
         var lotCount = packageLots ? checked((int)purchaseQuantity) : 1;
         var lotIds = Enumerable.Range(0, lotCount)
             .Select(index => StableId(accountId, idempotencyKey, $"supply-lot-{index}")).ToArray();
@@ -440,7 +559,7 @@ public sealed partial class WorkshopService
                 Id = lotId, AccountId = accountId, PurchaseId = purchaseId, ProductId = productId,
                 PurchasedAt = purchaseDate, PurchasedQuantity = lotQuantity, AvailableQuantity = 0,
                 TotalPrice = lotPrice, Currency = currency, Status = WorkshopSupplyLotStatus.Available,
-                ItemCount = product.Type == WorkshopSupplyType.Case ? lotQuantity : null,
+                ItemCount = behavior == WorkshopCustomSupplyBehavior.CountedStockWithStatus ? lotQuantity : null,
                 PackageCount = packageAware ? packageCount : null,
                 UnitsPerPackage = packageAware ? unitsPerPackage : null,
                 CreationDateTime = Now()
@@ -483,8 +602,11 @@ public sealed partial class WorkshopService
             ?? throw new WorkshopValidationException("Supply lot was not found.");
         var product = await repository.GetAsync<WorkshopSupplyProduct>(DbCollections.WorkshopSupplyProducts, accountId, lot.ProductId, ct)
             ?? throw new WorkshopValidationException("Supply product was not found.");
-        if (product.Type is not (WorkshopSupplyType.Primer or WorkshopSupplyType.Bullet or WorkshopSupplyType.Case))
-            throw new WorkshopValidationException("Physical count adjustments are only available for primers, bullets, and cases.");
+        var behavior = await SupplyBehaviorAsync(accountId, product, ct);
+        if (behavior is not (WorkshopCustomSupplyBehavior.CountedUnits or
+            WorkshopCustomSupplyBehavior.PackagedCountedUnits or
+            WorkshopCustomSupplyBehavior.CountedStockWithStatus))
+            throw new WorkshopValidationException("This product type does not support physical count adjustments.");
         var command = new { lotId, physicalCount, expectedRevision, reason = reason.Trim() };
         var payload = JsonSerializer.Serialize(command);
         var delta = new WorkshopDelta(WorkshopAggregateKind.SupplyLot, lotId,
@@ -511,7 +633,8 @@ public sealed partial class WorkshopService
 
         var projected = await repository.GetAsync<WorkshopSupplyLot>(DbCollections.WorkshopSupplyLots, accountId, lotId, ct)
             ?? throw new WorkshopConflictException("Supply lot projection could not be recovered.");
-        if (product.Type == WorkshopSupplyType.Case && projected.ItemCount != physicalCount)
+        if (behavior == WorkshopCustomSupplyBehavior.CountedStockWithStatus &&
+            projected.ItemCount != physicalCount)
         {
             var updated = projected with { ItemCount = physicalCount, Revision = projected.Revision + 1 };
             if (!await repository.ReplaceAsync(DbCollections.WorkshopSupplyLots, updated, accountId, projected.Revision, ct))
@@ -531,7 +654,9 @@ public sealed partial class WorkshopService
             ?? throw new WorkshopValidationException("Supply lot was not found.");
         var product = await repository.GetAsync<WorkshopSupplyProduct>(DbCollections.WorkshopSupplyProducts, accountId, lot.ProductId, ct)
             ?? throw new WorkshopValidationException("Supply product was not found.");
-        if (product.Type is not (WorkshopSupplyType.Powder or WorkshopSupplyType.Case or WorkshopSupplyType.CommercialAmmunition))
+        var behavior = await SupplyBehaviorAsync(accountId, product, ct);
+        if (behavior is not (WorkshopCustomSupplyBehavior.IndividualPackages or
+            WorkshopCustomSupplyBehavior.CountedStockWithStatus))
             throw new WorkshopValidationException("This supply type does not use a package status.");
         var payload = JsonSerializer.Serialize(new { lotId, isEmpty, expectedRevision });
         var existing = await repository.FindOperationAsync(accountId, idempotencyKey, ct);
@@ -548,7 +673,7 @@ public sealed partial class WorkshopService
         else
         {
             if (lot.Revision != expectedRevision) throw new WorkshopConflictException("Supply lot changed. Reload before changing status.");
-            var target = isEmpty ? 0 : (product.Type == WorkshopSupplyType.Case
+            var target = isEmpty ? 0 : (behavior == WorkshopCustomSupplyBehavior.CountedStockWithStatus
                 ? lot.ItemCount ?? lot.PurchasedQuantity : 1);
             var delta = target - lot.AvailableQuantity;
             deltas = delta == 0 ? [] : [new(WorkshopAggregateKind.SupplyLot, lotId, StockDelta: delta)];
@@ -1010,6 +1135,34 @@ public sealed partial class WorkshopService
         if (bulletWeight is <= 0)
             throw new WorkshopValidationException("Bullet weight must be greater than zero.");
     }
+
+    private async Task<WorkshopCustomSupplyBehavior> SupplyBehaviorAsync(
+        string accountId, WorkshopSupplyProduct product, CancellationToken ct)
+    {
+        if (product.Type == WorkshopSupplyType.Custom)
+        {
+            if (string.IsNullOrWhiteSpace(product.CustomTypeId))
+                throw new WorkshopValidationException("Custom product type reference is missing.");
+            var customType = await GetCustomSupplyTypeAsync(accountId, product.CustomTypeId, ct)
+                ?? throw new WorkshopValidationException("Custom product type was not found.");
+            return customType.Behavior;
+        }
+
+        if (!string.IsNullOrWhiteSpace(product.CustomTypeId))
+            throw new WorkshopValidationException("Built-in product cannot reference a custom product type.");
+        return product.Type switch
+        {
+            WorkshopSupplyType.Primer or WorkshopSupplyType.Bullet =>
+                WorkshopCustomSupplyBehavior.PackagedCountedUnits,
+            WorkshopSupplyType.Powder or WorkshopSupplyType.CommercialAmmunition =>
+                WorkshopCustomSupplyBehavior.IndividualPackages,
+            WorkshopSupplyType.Case => WorkshopCustomSupplyBehavior.CountedStockWithStatus,
+            _ => throw new WorkshopValidationException("Supply type is not supported.")
+        };
+    }
+
+    private static string NormalizeCustomSupplyTypeName(string name) =>
+        name.Normalize(NormalizationForm.FormKC).ToUpperInvariant();
 
     private static void ValidateProductionBulletWeight(WorkshopSupplyProduct product, decimal? recipeWeight)
     {

@@ -27,6 +27,20 @@ See [TD-033](../architecture/technical-debt.md) and the
   PWA caches shell only. IndexedDB is account-partitioned; live ownership/auth
   precedes sync. Clear previous-account data on logout/switch; offline does not
   establish a live session.
+- Freezer-owned public-account erasure is exposed only to the parent account
+  lifecycle through `POST /api/v1/internal/account-deletion/{accountId}`.
+  Configure `FreezerAnalysis:AccountDeletion:InternalServiceKey` as a secret;
+  callers send it in `X-Internal-Service-Key`. A missing/invalid key cannot
+  start cleanup. The operation removes account-owned analysis records, removes
+  unpublished private matches and their unreferenced revisions/results, and
+  changes retained published-match ownership to the non-account marker
+  `anonymous`. Shared content-addressed objects remain while any Freezer
+  manifest references their key. Storage/DB failures remain failures, not
+  successful deletion responses; a hashed-account Mongo cleanup journal keeps
+  object-deletion retries possible after private manifests have been removed.
+  This endpoint does not delete central PublicAccount records, does not create
+  an API-to-API dependency, and does not imply production configuration or
+  deployment.
 
 Owners: [API](../../FreezerAnalysis.Api/),
 [API tests](../../FreezerAnalysis.Api.Tests/),

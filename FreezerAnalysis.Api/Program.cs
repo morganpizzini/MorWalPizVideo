@@ -125,6 +125,7 @@ builder.Services.AddScoped<FreezerPdfReportDetector>();
 builder.Services.AddScoped<FreezerPdfPairParser>();
 builder.Services.AddScoped<FreezerDocumentRenderer>();
 builder.Services.AddScoped<FreezerAnalysisCoordinator>();
+builder.Services.AddScoped<FreezerAccountDeletionService>();
 
 var app = builder.Build();
 app.UseExceptionHandler();
@@ -204,7 +205,17 @@ public sealed class FreezerCsrfMiddleware(RequestDelegate next, IWebHostEnvironm
 {
     public async Task InvokeAsync(HttpContext context)
     {
-        if (context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) &&
+        var internalAccountDeletionPath =
+            context.Request.Method == "POST" &&
+            context.Request.Path.StartsWithSegments(
+                "/api/v1/internal/account-deletion",
+                StringComparison.OrdinalIgnoreCase,
+                out var remainingPath) &&
+            remainingPath.Value is { Length: > 1 } remainder &&
+            !remainder.AsSpan(1).Contains('/');
+
+        if (!internalAccountDeletionPath &&
+            context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) &&
             context.Request.Method is not ("GET" or "HEAD" or "OPTIONS"))
         {
             var csrfValid = PublicAccountSecurity.HasValidCsrf(

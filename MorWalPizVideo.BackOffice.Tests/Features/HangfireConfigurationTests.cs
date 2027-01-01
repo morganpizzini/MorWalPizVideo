@@ -136,6 +136,38 @@ public sealed class HangfireConfigurationTests : IClassFixture<BackOfficeWebAppl
     Assert.Contains("feedback-report-ai-triage", recurringJobManager.RemovedJobs);
   }
 
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public void Public_account_deletion_schedule_is_gated_by_its_feature_flag(bool enabled)
+  {
+    var recurringJobManager = new RecordingRecurringJobManager();
+    var configuration = new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?>
+        {
+          ["PublicAccount:Deletion:Enabled"] = enabled.ToString()
+        })
+        .Build();
+
+    HangfireRecurringJobRegistration.Register(
+        recurringJobManager,
+        configuration,
+        testMode: false,
+        enableFeedbackTriage: false);
+
+    if (enabled)
+    {
+      var job = Assert.Single(recurringJobManager.ScheduledJobs,
+          item => item.RecurringJobId == PublicAccountDeletionJob.JobId);
+      Assert.Equal(typeof(PublicAccountDeletionJob), job.Job.Type);
+      Assert.Equal(PublicAccountDeletionJob.DefaultCronSchedule, job.CronExpression);
+    }
+    else
+    {
+      Assert.Contains(PublicAccountDeletionJob.JobId, recurringJobManager.RemovedJobs);
+    }
+  }
+
   [Fact]
   public void Checked_in_defaults_keep_hangfire_disabled_and_preserve_recurring_schedules()
   {

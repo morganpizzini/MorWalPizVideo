@@ -37,6 +37,36 @@ account/provider/Interactions, and admin
 [publicAccounts](../../frontend/back-office-spa/src/routes/publicAccounts/) and
 [blogInteractions](../../frontend/back-office-spa/src/routes/blogInteractions/).
 
+### BackOffice public-account lifecycle
+
+The global public-account directory supports visible-page selection and
+permission-gated bulk disable. Disable is idempotent, preserves account data,
+and invalidates subsequent session validation. Separately authorized permanent
+deletion is now implemented locally: BackOffice calls the protected
+FreezerAnalysis cleanup endpoint, erases private account-linked records,
+anonymizes retained shared blog/travel contributions, and removes the account
+last. A failed owner cleanup does not return success.
+
+The lifecycle mutation permissions are `publicaccounts.disable` and
+`publicaccounts.delete`; `backoffice.manageall` implies both. Visible-page
+disable mutations run sequentially and report partial failures. Deletion
+can be requested by an account owner from the public-site and Workshop profiles.
+Self-service disables access immediately, sends a recoverable email, and stores
+the per-request retention deadline (seven days by default, beginning after SMTP
+acceptance). A rate-limited restore link works only before the deadline and
+before an erasure worker claims the request. BackOffice Hangfire retries due
+cross-store cleanup. Offline device copies are not remotely erased; in-flight
+writers may race with cleanup.
+FreezerAnalysis and Workshop reject an invalid/deleted server session on
+reconnect, display a warning, and keep device data local; queued actions remain
+blocked until a valid account session is established.
+
+See the [public-account lifecycle handoff](../feature-handoffs/public-account-bulk-lifecycle-handoff.md)
+for implementation files, focused validation, and remaining operational gates.
+Activation remains gated on protected token-key and FreezerAnalysis service
+configuration, SMTP, production Hangfire storage/scheduling, and verification of
+the deployed cross-host topology. No production data was erased.
+
 ### Workshop capability presentation marker
 
 `PublicAccount.WorkshopCapabilityGuideSeenVersion` is an additive,
@@ -62,9 +92,11 @@ and admin builds passed. ImageSharp advisories remained.
 Gates: real Mongo/concurrent/startup-provider compatibility, shared deployed
 account store across three hosts, browser/crawler/cookies, directory permission
 assignment, named moderation/retention/privacy owner. No activation flag was
-added. Replies, notifications, account deletion, global admin and share analytics
-remain deferred. Password recovery and email confirmation are implemented
-locally; their separate deployment gates are recorded below.
+added. Replies, notifications, global admin and share analytics remain deferred.
+Public-account disable and local recoverable/permanent deletion are implemented
+as recorded above; cross-store activation remains gated on deployed configuration
+and topology verification. Password recovery and email confirmation are
+implemented locally; their separate deployment gates are recorded below.
 Rollback disables API capability and UI together, retains restrictions/data,
 and must never restore endpoints ignoring retained restrictions.
 

@@ -6,7 +6,7 @@ import { DeferredRouteError } from "./shared";
 import { action as offlineAction } from "./offlineAction";
 
 export const routes: RouteObject[] = [
-  ...["/account/forgot-password", "/account/reset-password", "/account/check-email", "/account/confirm-email"].map((path) => ({
+  ...["/account/forgot-password", "/account/reset-password", "/account/check-email", "/account/confirm-email", "/account/restore-deletion"].map((path) => ({
     path,
     lazy: async () => ({ Component: (await import("./AccountMail")).default }),
   })),

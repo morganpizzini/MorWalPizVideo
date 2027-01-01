@@ -41,6 +41,7 @@ const router = createBrowserRouter([
       const requestUrl = new URL(request.url);
       try {
         const session = await freezerApi.getSession();
+        const accountUnavailable = Boolean(previousAccountId && !session.authenticated);
         if (
           previousAccountId &&
           session.account &&
@@ -57,7 +58,7 @@ const router = createBrowserRouter([
           const returnTo = `${requestUrl.pathname}${requestUrl.search}${requestUrl.hash}`;
           throw redirect(`/login?returnTo=${encodeURIComponent(returnTo)}`);
         }
-        return { session, offline: false };
+        return { session, offline: false, accountUnavailable };
       } catch (error) {
         if (error instanceof Response) throw error;
         if (!(error instanceof TypeError)) throw error;

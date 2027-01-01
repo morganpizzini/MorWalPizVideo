@@ -24,3 +24,15 @@
   padding-bottom: 1rem;
   border-bottom: 1px solid var(--magazine-border);
 }
+
+.account-deletion {
+  width: min(100%, 56rem);
+  margin: 2rem auto;
+  padding: 1.25rem;
+  border: 1px solid var(--magazine-border);
+  background: var(--magazine-surface);
+
+  h2 {
+    margin-top: 0;
+  }
+}

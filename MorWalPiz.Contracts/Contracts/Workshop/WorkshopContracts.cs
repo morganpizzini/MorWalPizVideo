@@ -234,9 +234,17 @@ public sealed class WorkshopLotAllocationRequest
 public sealed class CreateWorkshopSupplyProductRequest
 {
     [Required, StringLength(40)] public string Type { get; init; } = string.Empty;
+    [StringLength(80)] public string? CustomTypeId { get; init; }
     [StringLength(120)] public string? Brand { get; init; }
     [Required, StringLength(160)] public string Name { get; init; } = string.Empty;
     [Range(typeof(decimal), "0.000001", "999999999")] public decimal? BulletWeight { get; init; }
+    [Required, StringLength(80)] public string IdempotencyKey { get; init; } = string.Empty;
+}
+
+public sealed class CreateWorkshopCustomSupplyTypeRequest
+{
+    [Required, StringLength(80)] public string Name { get; init; } = string.Empty;
+    [Required, StringLength(40)] public string Behavior { get; init; } = string.Empty;
     [Required, StringLength(80)] public string IdempotencyKey { get; init; } = string.Empty;
 }
 
@@ -322,7 +330,10 @@ public sealed class CorrectWorkshopComponentPurchaseRequest
 
 public sealed record WorkshopInventoryProductContract(
     string Id, string Type, string? Brand, string Name, bool Archived, long Revision = 0,
-    decimal? BulletWeight = null);
+    decimal? BulletWeight = null, string? CustomTypeId = null, string? CustomTypeName = null,
+    string? CustomTypeBehavior = null);
+
+public sealed record WorkshopCustomSupplyTypeContract(string Id, string Name, string Behavior);
 
 public sealed record WorkshopInventoryLotContract(
     string Id, string ProductId, DateTime PurchaseDate, long PurchasedQuantity,
@@ -345,7 +356,10 @@ public sealed record WorkshopInventoryContract(
     bool SupportsPackageQuantities = false,
     bool SupportsProductManagement = false,
     bool SupportsUntrackedProductionSupplies = false,
-    bool SupportsProductWeight = false);
+    bool SupportsProductWeight = false,
+    IReadOnlyList<WorkshopCustomSupplyTypeContract>? CustomSupplyTypes = null,
+    bool SupportsCustomSupplyTypes = false,
+    bool CanCreateCustomSupplyTypes = false);
 
 public sealed record WorkshopOperationMutationContract(
     string Id, WorkshopOperationType OperationType, DateTime EffectiveAt, DateTime RecordedAt,

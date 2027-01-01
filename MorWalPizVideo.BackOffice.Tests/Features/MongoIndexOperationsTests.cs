@@ -260,6 +260,23 @@ public sealed class MongoIndexOperationsTests
     }
 
     [Fact]
+    public void Custom_supply_type_names_have_a_unique_account_scoped_index()
+    {
+        var index = WorkshopMongoIndexes.Manifest.Single(item =>
+            item.Key == "customsupplytypes.account_name.unique");
+
+        Assert.True(index.Unique);
+        Assert.Equal("workshopCustomSupplyTypes", index.Collection);
+        Assert.Equal(new BsonDocument
+        {
+            { "accountId", 1 },
+            { "normalizedName", 1 }
+        }, index.Keys);
+        Assert.Contains(MongoIndexOperationsService.Manifest, item =>
+            item.Key == index.Key && item.Name == index.Name && item.Keys.Equals(index.Keys));
+    }
+
+    [Fact]
     public void Video_importer_settings_manifest_requires_a_unique_channel_index()
     {
         var index = MongoIndexOperationsService.Manifest

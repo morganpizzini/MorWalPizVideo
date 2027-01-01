@@ -7,6 +7,13 @@ export interface PublicAccountTokenRequest {
   accountId: string;
   token: string;
 }
+export interface PublicAccountDeletionRequest {
+  site: Exclude<PublicAccountSite, "travel">;
+}
+export interface PublicAccountDeletionResponse {
+  deletionScheduledAtUtc: string | null;
+  recoveryEmailStatus: "pending";
+}
 export interface PublicAccountPasswordResetRequest extends PublicAccountTokenRequest {
   password: string;
 }

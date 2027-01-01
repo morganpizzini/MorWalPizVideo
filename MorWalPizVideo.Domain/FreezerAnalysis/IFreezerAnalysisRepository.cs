@@ -14,6 +14,10 @@ public sealed record FreezePublicationResult(
 
 public interface IFreezerAnalysisRepository
 {
+    Task<IReadOnlyList<PrivateObjectReference>> DeleteAccountDataAsync(
+        string accountId,
+        CancellationToken cancellationToken);
+    Task CompleteAccountDeletionAsync(string accountId, CancellationToken cancellationToken);
     Task<FreezerProfile?> GetProfileAsync(string accountId, CancellationToken cancellationToken);
     Task SaveProfileAsync(FreezerProfile profile, CancellationToken cancellationToken);
     Task<IReadOnlyList<FreezerMatch>> ListPublishedMatchesAsync(int limit, CancellationToken cancellationToken);

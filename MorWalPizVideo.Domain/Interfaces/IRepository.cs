@@ -21,6 +21,24 @@ namespace MorWalPizVideo.Server.Services.Interfaces
         Task<PublicAccount?> GetAccountAsync(string accountId, CancellationToken cancellationToken = default);
         Task<PublicAccount> AddAccountAsync(PublicAccount account, CancellationToken cancellationToken = default);
         Task UpdateAccountAsync(PublicAccount account, CancellationToken cancellationToken = default);
+        Task<bool> DisableAccountAsync(string accountId, CancellationToken cancellationToken = default);
+        Task<PublicAccount?> RequestDeletionAsync(string accountId, string recoveryTokenHash, string site,
+            int retentionDays, DateTime requestedAtUtc, CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<PublicAccount>> ClaimDeletionNoticesAsync(DateTime nowUtc, DateTime leaseUntilUtc,
+            int limit, CancellationToken cancellationToken = default);
+        Task<bool> MarkDeletionNoticeSentAsync(string accountId, DateTime leaseUntilUtc, DateTime sentAtUtc,
+            CancellationToken cancellationToken = default);
+        Task ReleaseDeletionNoticeClaimAsync(string accountId, DateTime leaseUntilUtc, DateTime retryAtUtc,
+            CancellationToken cancellationToken = default);
+        Task<bool> CancelDeletionRequestAsync(string accountId, string recoveryTokenHash, CancellationToken cancellationToken = default);
+        Task<bool> RestoreDeletionRequestAsync(string accountId, string recoveryTokenHash, DateTime nowUtc,
+            CancellationToken cancellationToken = default);
+        Task<PublicAccount?> StartAdministrativeDeletionAsync(string accountId, DateTime nowUtc,
+            CancellationToken cancellationToken = default);
+        Task<IReadOnlyList<PublicAccount>> ClaimDueDeletionRequestsAsync(DateTime nowUtc, DateTime leaseUntilUtc,
+            int limit, CancellationToken cancellationToken = default);
+        Task ReleaseDeletionClaimAsync(string accountId, DateTime leaseUntilUtc, CancellationToken cancellationToken = default);
+        Task<bool> CompleteAccountDeletionAsync(string accountId, CancellationToken cancellationToken = default);
         Task UpdateProfileAsync(string accountId, string email, string normalizedEmail, string displayName, CancellationToken cancellationToken = default);
         Task<bool> IssueMailTokenAsync(string accountId, string normalizedEmail, int securityVersion, PublicAccountMailPurpose purpose, string tokenHash, DateTime expiresAtUtc, DateTime now, bool onlyIfExpired, CancellationToken cancellationToken = default);
         Task<bool> ConsumeMailTokenAsync(string accountId, string normalizedEmail, int securityVersion, PublicAccountMailPurpose purpose, string tokenHash, DateTime now, string? passwordHash, string? salt, CancellationToken cancellationToken = default);

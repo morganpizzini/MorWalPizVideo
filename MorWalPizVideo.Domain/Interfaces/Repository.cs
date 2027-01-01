@@ -1107,7 +1107,263 @@ namespace MorWalPizVideo.Server.Services.Interfaces
         }
 
         public Task UpdateAccountAsync(PublicAccount account, CancellationToken cancellationToken = default) =>
-            _collection.ReplaceOneAsync(item => item.Id == account.Id, account, cancellationToken: cancellationToken);
+            _collection.UpdateOneAsync(
+                Builders<PublicAccount>.Filter.Eq(item => item.Id, account.Id) &
+                Builders<PublicAccount>.Filter.Ne(item => item.IsActive, false),
+                Builders<PublicAccount>.Update
+                    .Set(item => item.ContactHandles, account.ContactHandles)
+                    .Set(item => item.ShareContactsWithAttendees, account.ShareContactsWithAttendees),
+                cancellationToken: cancellationToken);
+
+        public async Task<bool> DisableAccountAsync(string accountId, CancellationToken cancellationToken = default)
+        {
+            var filter = Builders<PublicAccount>.Filter.Eq(item => item.Id, accountId) &
+                         Builders<PublicAccount>.Filter.Ne(item => item.IsActive, false);
+            var result = await _collection.UpdateOneAsync(
+                filter,
+                Builders<PublicAccount>.Update.Set(item => item.IsActive, false).Inc(item => item.SecurityVersion, 1),
+                cancellationToken: cancellationToken);
+            return result.MatchedCount == 1 ||
+                   await _collection.Find(item => item.Id == accountId).AnyAsync(cancellationToken);
+        }
+
+        public async Task<PublicAccount?> RequestDeletionAsync(
+            string accountId,
+            string recoveryTokenHash,
+            string site,
+            int retentionDays,
+            DateTime requestedAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            var filter = Builders<PublicAccount>.Filter.Eq(item => item.Id, accountId) &
+                         Builders<PublicAccount>.Filter.Ne(item => item.IsActive, false) &
+                         Builders<PublicAccount>.Filter.Eq(item => item.DeletionScheduledAtUtc, null);
+            return await _collection.FindOneAndUpdateAsync(
+                filter,
+                Builders<PublicAccount>.Update
+                    .Set(item => item.IsActive, false)
+                    .Inc(item => item.SecurityVersion, 1)
+                    .Set(item => item.DeletionRequestedAtUtc, requestedAtUtc)
+                    .Set(item => item.DeletionScheduledAtUtc, null)
+                    .Set(item => item.DeletionRetentionDays, retentionDays)
+                    .Set(item => item.DeletionSite, site)
+                    .Set(item => item.DeletionNoticeSentAtUtc, null)
+                    .Set(item => item.DeletionRecoveryTokenHash, recoveryTokenHash)
+                    .Set(item => item.DeletionProcessingLeaseUntilUtc, null)
+                    .Set(item => item.DeletionNoticeAttemptCount, 0)
+                    .Set(item => item.DeletionNoticeRetryAtUtc, requestedAtUtc)
+                    .Set(item => item.DeletionNoticeLeaseUntilUtc, null),
+                new FindOneAndUpdateOptions<PublicAccount> { ReturnDocument = ReturnDocument.After },
+                cancellationToken);
+        }
+
+        public async Task<IReadOnlyList<PublicAccount>> ClaimDeletionNoticesAsync(
+            DateTime nowUtc,
+            DateTime leaseUntilUtc,
+            int limit,
+            CancellationToken cancellationToken = default)
+        {
+            var due = Builders<PublicAccount>.Filter.Eq(item => item.IsActive, false) &
+                      Builders<PublicAccount>.Filter.Eq(item => item.DeletionNoticeSentAtUtc, null) &
+                      Builders<PublicAccount>.Filter.Ne(item => item.DeletionRecoveryTokenHash, null) &
+                      (Builders<PublicAccount>.Filter.Eq(item => item.DeletionNoticeRetryAtUtc, null) |
+                       Builders<PublicAccount>.Filter.Lte(item => item.DeletionNoticeRetryAtUtc, nowUtc)) &
+                      (Builders<PublicAccount>.Filter.Eq(item => item.DeletionNoticeLeaseUntilUtc, null) |
+                       Builders<PublicAccount>.Filter.Lte(item => item.DeletionNoticeLeaseUntilUtc, nowUtc));
+            var claimed = new List<PublicAccount>();
+            for (var index = 0; index < Math.Clamp(limit, 1, 100); index++)
+            {
+                var account = await _collection.FindOneAndUpdateAsync(
+                    due,
+                    Builders<PublicAccount>.Update.Set(item => item.DeletionNoticeLeaseUntilUtc, leaseUntilUtc),
+                    new FindOneAndUpdateOptions<PublicAccount>
+                    {
+                        ReturnDocument = ReturnDocument.After,
+                        Sort = Builders<PublicAccount>.Sort.Ascending(item => item.DeletionNoticeRetryAtUtc)
+                    },
+                    cancellationToken);
+                if (account is null)
+                    break;
+                claimed.Add(account);
+            }
+            return claimed;
+        }
+
+        public async Task<bool> MarkDeletionNoticeSentAsync(
+            string accountId,
+            DateTime leaseUntilUtc,
+            DateTime sentAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            var account = await _collection.Find(item => item.Id == accountId && !item.IsActive &&
+                item.DeletionNoticeSentAtUtc == null &&
+                item.DeletionNoticeLeaseUntilUtc == leaseUntilUtc).FirstOrDefaultAsync(cancellationToken);
+            if (account?.DeletionRetentionDays is not { } retentionDays)
+                return false;
+            var result = await _collection.UpdateOneAsync(
+                item => item.Id == accountId && !item.IsActive &&
+                        item.DeletionNoticeSentAtUtc == null &&
+                        item.DeletionNoticeLeaseUntilUtc == leaseUntilUtc,
+                Builders<PublicAccount>.Update
+                    .Set(item => item.DeletionNoticeSentAtUtc, sentAtUtc)
+                    .Set(item => item.DeletionScheduledAtUtc, sentAtUtc.AddDays(Math.Clamp(retentionDays, 1, 365)))
+                    .Set(item => item.DeletionNoticeLeaseUntilUtc, null),
+                cancellationToken: cancellationToken);
+            return result.ModifiedCount == 1;
+        }
+
+        public Task ReleaseDeletionNoticeClaimAsync(
+            string accountId,
+            DateTime leaseUntilUtc,
+            DateTime retryAtUtc,
+            CancellationToken cancellationToken = default) =>
+            _collection.UpdateOneAsync(
+                item => item.Id == accountId && item.DeletionNoticeLeaseUntilUtc == leaseUntilUtc &&
+                        item.DeletionNoticeSentAtUtc == null,
+                Builders<PublicAccount>.Update
+                    .Inc(item => item.DeletionNoticeAttemptCount, 1)
+                    .Set(item => item.DeletionNoticeRetryAtUtc, retryAtUtc)
+                    .Set(item => item.DeletionNoticeLeaseUntilUtc, null),
+                cancellationToken: cancellationToken);
+
+        public async Task<bool> CancelDeletionRequestAsync(
+            string accountId,
+            string recoveryTokenHash,
+            CancellationToken cancellationToken = default)
+        {
+            var result = await _collection.UpdateOneAsync(
+                item => item.Id == accountId && !item.IsActive &&
+                        item.DeletionRecoveryTokenHash == recoveryTokenHash &&
+                        item.DeletionProcessingLeaseUntilUtc == null,
+                Builders<PublicAccount>.Update
+                    .Set(item => item.IsActive, true)
+                    .Inc(item => item.SecurityVersion, 1)
+                    .Set(item => item.DeletionRequestedAtUtc, null)
+                    .Set(item => item.DeletionScheduledAtUtc, null)
+                    .Set(item => item.DeletionNoticeSentAtUtc, null)
+                    .Set(item => item.DeletionRetentionDays, null)
+                    .Set(item => item.DeletionSite, null)
+                    .Set(item => item.DeletionNoticeAttemptCount, 0)
+                    .Set(item => item.DeletionNoticeRetryAtUtc, null)
+                    .Set(item => item.DeletionNoticeLeaseUntilUtc, null)
+                    .Set(item => item.DeletionRecoveryTokenHash, null),
+                cancellationToken: cancellationToken);
+            return result.ModifiedCount == 1;
+        }
+
+        public async Task<bool> RestoreDeletionRequestAsync(
+            string accountId,
+            string recoveryTokenHash,
+            DateTime nowUtc,
+            CancellationToken cancellationToken = default)
+        {
+            var result = await _collection.UpdateOneAsync(
+                item => item.Id == accountId && !item.IsActive &&
+                        item.DeletionRecoveryTokenHash == recoveryTokenHash &&
+                        item.DeletionScheduledAtUtc > nowUtc &&
+                        item.DeletionProcessingLeaseUntilUtc == null,
+                Builders<PublicAccount>.Update
+                    .Set(item => item.IsActive, true)
+                    .Inc(item => item.SecurityVersion, 1)
+                    .Set(item => item.DeletionRequestedAtUtc, null)
+                    .Set(item => item.DeletionScheduledAtUtc, null)
+                    .Set(item => item.DeletionNoticeSentAtUtc, null)
+                    .Set(item => item.DeletionRetentionDays, null)
+                    .Set(item => item.DeletionSite, null)
+                    .Set(item => item.DeletionNoticeAttemptCount, 0)
+                    .Set(item => item.DeletionNoticeRetryAtUtc, null)
+                    .Set(item => item.DeletionNoticeLeaseUntilUtc, null)
+                    .Set(item => item.DeletionRecoveryTokenHash, null),
+                cancellationToken: cancellationToken);
+            return result.ModifiedCount == 1;
+        }
+
+        public async Task<PublicAccount?> StartAdministrativeDeletionAsync(
+            string accountId,
+            DateTime nowUtc,
+            CancellationToken cancellationToken = default)
+        {
+            var account = await GetAccountAsync(accountId, cancellationToken);
+            if (account is null)
+                return null;
+
+            var leaseUntilUtc = nowUtc.AddHours(2);
+            var updated = await _collection.FindOneAndUpdateAsync(
+                Builders<PublicAccount>.Filter.Eq(item => item.Id, accountId) &
+                (Builders<PublicAccount>.Filter.Eq(item => item.DeletionProcessingLeaseUntilUtc, null) |
+                 Builders<PublicAccount>.Filter.Lte(item => item.DeletionProcessingLeaseUntilUtc, nowUtc)),
+                Builders<PublicAccount>.Update
+                    .Set(item => item.IsActive, false)
+                    .Inc(item => item.SecurityVersion, account.IsActive ? 1 : 0)
+                    .Set(item => item.DeletionRequestedAtUtc, nowUtc)
+                    .Set(item => item.DeletionScheduledAtUtc, nowUtc)
+                    .Set(item => item.DeletionNoticeSentAtUtc, nowUtc)
+                    .Set(item => item.DeletionRetentionDays, null)
+                    .Set(item => item.DeletionSite, null)
+                    .Set(item => item.DeletionRecoveryTokenHash, null)
+                    .Set(item => item.DeletionNoticeRetryAtUtc, null)
+                    .Set(item => item.DeletionNoticeLeaseUntilUtc, null)
+                    .Set(item => item.DeletionProcessingLeaseUntilUtc, leaseUntilUtc),
+                new FindOneAndUpdateOptions<PublicAccount> { ReturnDocument = ReturnDocument.After },
+                cancellationToken);
+            return updated;
+        }
+
+        public async Task<IReadOnlyList<PublicAccount>> ClaimDueDeletionRequestsAsync(
+            DateTime nowUtc,
+            DateTime leaseUntilUtc,
+            int limit,
+            CancellationToken cancellationToken = default)
+        {
+            var due = Builders<PublicAccount>.Filter.Eq(item => item.IsActive, false) &
+                      Builders<PublicAccount>.Filter.Lte(item => item.DeletionScheduledAtUtc, nowUtc) &
+                      Builders<PublicAccount>.Filter.Ne(item => item.DeletionNoticeSentAtUtc, null) &
+                      (Builders<PublicAccount>.Filter.Eq(item => item.DeletionProcessingLeaseUntilUtc, null) |
+                       Builders<PublicAccount>.Filter.Lte(item => item.DeletionProcessingLeaseUntilUtc, nowUtc));
+            var claimed = new List<PublicAccount>();
+            for (var index = 0; index < Math.Clamp(limit, 1, 100); index++)
+            {
+                var account = await _collection.FindOneAndUpdateAsync(
+                    due,
+                    Builders<PublicAccount>.Update.Set(item => item.DeletionProcessingLeaseUntilUtc, leaseUntilUtc),
+                    new FindOneAndUpdateOptions<PublicAccount>
+                    {
+                        ReturnDocument = ReturnDocument.After,
+                        Sort = Builders<PublicAccount>.Sort.Ascending(item => item.DeletionScheduledAtUtc)
+                    },
+                    cancellationToken);
+                if (account is null)
+                    break;
+                claimed.Add(account);
+            }
+            return claimed;
+        }
+
+        public Task ReleaseDeletionClaimAsync(
+            string accountId,
+            DateTime leaseUntilUtc,
+            CancellationToken cancellationToken = default) =>
+            _collection.UpdateOneAsync(
+                item => item.Id == accountId && item.DeletionProcessingLeaseUntilUtc == leaseUntilUtc,
+                Builders<PublicAccount>.Update.Set(item => item.DeletionProcessingLeaseUntilUtc, null),
+                cancellationToken: cancellationToken);
+
+        public async Task<bool> CompleteAccountDeletionAsync(
+            string accountId,
+            CancellationToken cancellationToken = default)
+        {
+            var account = await _collection.Find(item => item.Id == accountId && !item.IsActive &&
+                item.DeletionProcessingLeaseUntilUtc != null).FirstOrDefaultAsync(cancellationToken);
+            if (account is null)
+                return false;
+            await database.GetCollection<PublicAccountSession>(DbCollections.PublicAccountSessions)
+                .DeleteManyAsync(item => item.AccountId == accountId, cancellationToken);
+            var result = await _collection.DeleteOneAsync(
+                item => item.Id == accountId && !item.IsActive &&
+                        item.DeletionProcessingLeaseUntilUtc != null,
+                cancellationToken);
+            return result.DeletedCount == 1;
+        }
 
         public Task UpdateProfileAsync(
             string accountId,

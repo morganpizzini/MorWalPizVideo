@@ -124,7 +124,7 @@ export default function AccountLogin() {
       }
       warning={
         sessionWarning && !registrationSuccess
-          ? t("Account created, but the session could not be verified. Sign in to continue.")
+          ? t("Your saved account session is no longer valid. Sign in to verify access before syncing offline data.")
           : undefined
       }
       pending={pending}

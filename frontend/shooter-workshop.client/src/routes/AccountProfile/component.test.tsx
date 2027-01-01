@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkshopFeedbackPage } from "@morwalpizvideo/models";
@@ -8,6 +8,7 @@ import AccountProfile from "./component";
 
 const testState = vi.hoisted(() => ({
   loaderData: undefined as unknown,
+  offline: false,
   fetcher: {
     state: "idle",
     data: undefined as unknown,
@@ -53,6 +54,7 @@ vi.mock("../shared", async () => {
 
 vi.mock("../../auth/AuthProvider", () => ({
   useWorkshopAuth: () => ({
+    offline: testState.offline,
     session: {
       account: {
         username: "shooter",
@@ -75,6 +77,7 @@ function renderProfile(feedback: WorkshopFeedbackPage) {
 
 describe("Account profile", () => {
   afterEach(() => {
+    cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -82,6 +85,7 @@ describe("Account profile", () => {
   beforeEach(() => {
     window.localStorage.clear();
     window.localStorage.setItem("shooter-workshop.culture", "en-GB");
+    testState.offline = false;
     testState.fetcher.state = "idle";
     testState.fetcher.data = undefined;
     testState.fetcher.submit.mockClear();
@@ -182,5 +186,58 @@ describe("Account profile", () => {
     expect(JSON.parse(String(submission.items))).toEqual([
       { id: "feedback-2", displayedRevision: 1 },
     ]);
+  });
+
+  it("requires confirmation and submits account deletion with an explicit intent", async () => {
+    const view = renderProfile({ items: [], page: 1, pageSize: 10, total: 0 });
+    const deletionSection = screen.getByRole("region", { name: /Account deletion|Eliminazione account/ });
+    const confirmation = await within(deletionSection).findByRole("checkbox");
+    const submit = within(deletionSection).getByRole("button", {
+      name: /Request account deletion|Richiedi eliminazione account/,
+    }) as HTMLButtonElement;
+
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(confirmation);
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+
+    expect(testState.fetcher.submit).toHaveBeenCalledWith(
+      { intent: "request-account-deletion" },
+      { method: "post" },
+    );
+
+    testState.fetcher.data = {
+      ok: true,
+      intent: "request-account-deletion",
+      deletionScheduledAtUtc: null,
+    };
+    view.rerender(
+      <I18nProvider>
+        <LanguageSelector />
+        <AccountProfile />
+      </I18nProvider>,
+    );
+    expect(within(deletionSection).getByRole("status").textContent).toMatch(
+      /recovery link|link di ripristino/i,
+    );
+    expect(within(deletionSection).queryByRole("checkbox")).toBeNull();
+  });
+
+  it("blocks deletion while Workshop is offline", async () => {
+    testState.offline = true;
+    renderProfile({ items: [], page: 1, pageSize: 10, total: 0 });
+
+    const deletionSection = screen.getByRole("region", { name: /Account deletion|Eliminazione account/ });
+    const confirmation = await within(deletionSection).findByRole("checkbox");
+    fireEvent.click(confirmation);
+    expect(within(deletionSection).getByRole("status").textContent).toMatch(
+      /only available while online|solo online/,
+    );
+    expect(
+      (within(deletionSection).getByRole("button", {
+        name: /Request account deletion|Richiedi eliminazione account/,
+      }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(testState.fetcher.submit).not.toHaveBeenCalled();
   });
 });

@@ -66,9 +66,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           console.error("Workshop account could not be saved for offline use.", storageError);
         }
       }
+      let sessionRestoreWarning = false;
+      if (!next.authenticated) {
+        try {
+          sessionRestoreWarning = Boolean(await getRememberedOfflineAccount());
+        } catch (storageError) {
+          console.warn("Workshop offline account could not be checked after session validation.", storageError);
+        }
+      }
       setSession(next);
       setOffline(false);
-      setError(null);
+      setError(sessionRestoreWarning
+        ? "The saved account session is no longer valid. Sign in before using or syncing offline data."
+        : null);
       return next.authenticated;
     } catch (requestError) {
       if (isNetworkFailure(requestError) && !isOfflineSignedOut()) {
@@ -129,7 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
           }
           setSession(next);
-          if (!next.account) setError(null);
+          if (next.authenticated || !next.account) setError(null);
           setOffline(false);
           setLoading(false);
           return next;

@@ -7,6 +7,7 @@ import {
   loginPublicAccount,
   registerPublicAccount,
   updatePublicProfile,
+  requestPublicAccountDeletion,
 } from '@morwalpizvideo/services';
 import { getApiFieldErrors } from '@morwalpizvideo/services';
 import type { PublicAccountSummary } from '@morwalpizvideo/models';
@@ -53,6 +54,7 @@ export function Login() {
   const [pending, setPending] = useState(false);
   const [registrationSuccess] = useState(() => location.state?.registrationSuccess === true);
   const [sessionWarning] = useState(() => location.state?.sessionRestoreFailed === true);
+  const [deletionRequestAccepted] = useState(() => location.state?.deletionRequestAccepted === true);
   const returnUrl = getSafeReturnUrl(location.search);
 
   useEffect(() => {
@@ -92,7 +94,13 @@ export function Login() {
       onSubmit={submit}
       error={error}
       pending={pending}
-      message={registrationSuccess ? 'Registrazione completata. Ora puoi accedere.' : undefined}
+      message={
+        deletionRequestAccepted
+          ? 'Richiesta accettata. L’account è disabilitato; controlla la tua email per il link di ripristino.'
+          : registrationSuccess
+            ? 'Registrazione completata. Ora puoi accedere.'
+            : undefined
+      }
       warning={
         sessionWarning
           ? 'Account creato, ma non è stato possibile verificare la sessione. Accedi per continuare.'
@@ -277,6 +285,8 @@ export function Profile() {
   const [email, setEmail] = useState(session.account?.email ?? '');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [deletionPending, setDeletionPending] = useState(false);
+  const [deletionError, setDeletionError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
@@ -329,6 +339,26 @@ export function Profile() {
       const nextFieldErrors = getApiFieldErrors(requestError);
       setFieldErrors(nextFieldErrors);
       setError(Object.keys(nextFieldErrors).length ? '' : errorMessage(requestError));
+    }
+  };
+
+  const requestDeletion = async () => {
+    if (!window.confirm('Il tuo account verrà disabilitato subito e cancellato al termine del periodo di recupero configurato (7 giorni per impostazione predefinita). Riceverai un link email per annullare la richiesta. I contributi condivisi resteranno anonimi. Vuoi continuare?')) {
+      return;
+    }
+    setDeletionError('');
+    setDeletionPending(true);
+    try {
+      await requestPublicAccountDeletion({ site: 'public-site' });
+      await refresh();
+      void navigate('/account/login', {
+        replace: true,
+        state: { deletionRequestAccepted: true },
+      });
+    } catch (requestError) {
+      setDeletionError(errorMessage(requestError));
+    } finally {
+      setDeletionPending(false);
     }
   };
 
@@ -391,6 +421,25 @@ export function Profile() {
   return (
     <>
       {profileForm}
+      <section className="account-deletion" aria-labelledby="account-deletion-title">
+        <h2 id="account-deletion-title">Eliminazione account</h2>
+        <p>
+          La richiesta disabilita subito l'accesso. Riceverai un'email con un link
+          per ripristinare l'account; se non lo ripristini, l'account e i dati
+          privati saranno cancellati al termine del periodo configurato (7 giorni
+          per impostazione predefinita). I contributi condivisi
+          resteranno anonimi.
+        </p>
+        {deletionError && <p className="text-danger" role="alert">{deletionError}</p>}
+        <button
+          type="button"
+          className="btn btn-outline-danger"
+          onClick={() => void requestDeletion()}
+          disabled={deletionPending}
+        >
+          {deletionPending ? 'Invio richiesta…' : 'Richiedi eliminazione account'}
+        </button>
+      </section>
       <ReservationHistory />
     </>
   );

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AccountApiResponseError,
   correctWorkshopComponentPurchase,
+  createWorkshopCustomSupplyType,
   createWorkshopInventoryProduct,
   recordWorkshopInventoryPurchase,
   updateWorkshopInventoryProduct,
@@ -18,6 +19,7 @@ vi.mock("@morwalpizvideo/services", () => ({
   },
   adjustWorkshopInventoryLot: vi.fn(),
   correctWorkshopComponentPurchase: vi.fn(),
+  createWorkshopCustomSupplyType: vi.fn(),
   createWorkshopInventoryProduct: vi.fn(),
   deleteWorkshopInventoryProduct: vi.fn(),
   recordWorkshopComponentPurchase: vi.fn(),
@@ -60,6 +62,52 @@ describe("Inventory action", () => {
       brand: "Brand",
       name: "Practice bullet",
       idempotencyKey: "inventory-key",
+    });
+  });
+
+  it("creates a custom product type and returns its ID for the product form", async () => {
+    vi.mocked(createWorkshopCustomSupplyType).mockResolvedValue({
+      id: "custom-type-1",
+      name: "Targets",
+      behavior: "countedUnits",
+    });
+
+    await expect(action({
+      request: request({
+        intent: "create-product-type",
+        idempotencyKey: "custom-type-key",
+        customTypeName: "Targets",
+        customTypeBehavior: "countedUnits",
+      }),
+    } as never)).resolves.toEqual({
+      ok: true,
+      intent: "create-product-type",
+      idempotencyKey: "custom-type-key",
+      createdCustomTypeId: "custom-type-1",
+    });
+    expect(createWorkshopCustomSupplyType).toHaveBeenCalledWith({
+      name: "Targets",
+      behavior: "countedUnits",
+      idempotencyKey: "custom-type-key",
+    });
+  });
+
+  it("creates custom inventory products with a selected type ID", async () => {
+    await action({
+      request: request({
+        intent: "create-product",
+        idempotencyKey: "custom-product-key",
+        type: "custom:custom-type-1",
+        brand: "Brand A",
+        name: "Target model",
+      }),
+    } as never);
+    expect(createWorkshopInventoryProduct).toHaveBeenCalledWith({
+      type: "Custom",
+      customTypeId: "custom-type-1",
+      brand: "Brand A",
+      name: "Target model",
+      idempotencyKey: "custom-product-key",
     });
   });
 

@@ -1,6 +1,7 @@
 import { Dialog, EmptyState, PageTitle } from "@morwalpiz/layout";
 import type {
   WorkshopComponentDefinition,
+  WorkshopCustomSupplyBehavior,
   WorkshopInventory,
   WorkshopPhysicalComponent,
 } from "@morwalpizvideo/models";
@@ -13,6 +14,7 @@ import type { InventoryActionResult } from "./action";
 import type { InventoryLoaderData, InventoryRouteData } from "./loader";
 
 type MutationState = "idle" | "busy" | "uncertain";
+const builtInProductTypes = ["Primer", "Bullet", "Powder", "Case", "CommercialAmmunition"] as const;
 type InventoryDialog =
   | { kind: "component-price"; component: WorkshopPhysicalComponent }
   | { kind: "edit-product"; product: WorkshopInventory["products"][number] }
@@ -24,6 +26,25 @@ function currencyAmount(amount: number, currency: string, culture: string) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amount)} ${currency}`;
+}
+
+function supplyBehavior(
+  type: WorkshopInventory["products"][number]["type"],
+  customBehavior?: WorkshopCustomSupplyBehavior | null,
+): WorkshopCustomSupplyBehavior | null {
+  if (type === "Custom") return customBehavior ?? null;
+  if (type === "Primer" || type === "Bullet") return "packagedCountedUnits";
+  if (type === "Powder" || type === "CommercialAmmunition") return "individualPackages";
+  if (type === "Case") return "countedStockWithStatus";
+  return null;
+}
+
+function supplyTypeLabel(
+  type: WorkshopInventory["products"][number]["type"],
+  customName: string | null | undefined,
+  translate: (key: string) => string,
+): string {
+  return type === "Custom" ? customName ?? translate("Custom") : translate(type);
 }
 
 function LoadingError() {
@@ -51,7 +72,7 @@ function InventoryMutationForm({
   label: string;
   blocked: boolean;
   reportState: (id: string, state: MutationState) => void;
-  onSuccess?: () => void;
+  onSuccess?: (result: Extract<InventoryActionResult, { ok: true }>) => void;
   confirmMessage?: string;
   children: ReactNode;
 }) {
@@ -75,7 +96,7 @@ function InventoryMutationForm({
         setIdempotencyKey(crypto.randomUUID());
         setUncertain(false);
         reportState(mutationId, "idle");
-        onSuccess?.();
+        onSuccess?.(fetcher.data);
       } else if (fetcher.data.uncertain) {
         setUncertain(true);
         reportState(mutationId, "uncertain");
@@ -162,6 +183,7 @@ function InventoryContent({
   const [dialog, setDialog] = useState<InventoryDialog | null>(null);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [newProductType, setNewProductType] = useState<WorkshopInventory["products"][number]["type"]>("Primer");
+  const [newCustomTypeId, setNewCustomTypeId] = useState("");
   const reportState = useCallback((id: string, state: MutationState) => {
     setMutationStates((current) => current[id] === state
       ? current
@@ -170,7 +192,17 @@ function InventoryContent({
   const mutationBlocked = Object.values(mutationStates).some((state) => state !== "idle");
   const productById = new Map(inventory.products.map((product) => [product.id, product]));
   const selectedProduct = productById.get(selectedProductId);
-  const selectedProductUsesPackages = selectedProduct?.type === "Primer" || selectedProduct?.type === "Bullet" || selectedProduct?.type === "CommercialAmmunition";
+  const selectedProductBehavior = selectedProduct
+    ? supplyBehavior(selectedProduct.type, selectedProduct.customTypeBehavior)
+    : null;
+  const selectedProductSupportsPackageQuantities =
+    selectedProduct?.type === "Primer" || selectedProduct?.type === "Bullet" ||
+    selectedProductBehavior === "packagedCountedUnits";
+  const selectedProductQuantityLabel = selectedProductBehavior === "individualPackages"
+    ? "Packages purchased"
+    : selectedProductSupportsPackageQuantities
+      ? "Quantity purchased (individual units)"
+      : "Quantity purchased";
   const componentById = new Map(components.map((component) => [component.id, component]));
   const definitionById = new Map(definitions.map((definition) => [definition.id, definition]));
   const componentByPurchaseId = new Map(inventory.componentPurchases.map((purchase) => [purchase.componentId, purchase]));
@@ -228,16 +260,35 @@ function InventoryContent({
                 <select
                   name="type"
                   required
-                  value={newProductType}
-                  onChange={(event) => setNewProductType(event.target.value as WorkshopInventory["products"][number]["type"])}
+                  value={newProductType === "Custom" ? `custom:${newCustomTypeId}` : newProductType}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    const customTypeId = value.startsWith("custom:") ? value.slice("custom:".length) : "";
+                    if (customTypeId) {
+                      setNewProductType("Custom");
+                      setNewCustomTypeId(customTypeId);
+                      return;
+                    }
+                    const builtInType = builtInProductTypes.find((type) => type === value);
+                    if (builtInType) {
+                      setNewProductType(builtInType);
+                      setNewCustomTypeId("");
+                    }
+                  }}
                 >
                   <option value="Primer">{t("Primer")}</option>
                   <option value="Bullet">{t("Bullet")}</option>
                   <option value="Powder">{t("Powder")}</option>
                   <option value="Case">{t("Case")}</option>
                   <option value="CommercialAmmunition">{t("Commercial ammunition")}</option>
+                  {(inventory.customSupplyTypes ?? []).map((type) => (
+                    <option key={type.id} value={`custom:${type.id}`}>{type.name}</option>
+                  ))}
                 </select>
               </label>
+              {newProductType === "Custom" && (
+                <input type="hidden" name="customTypeId" value={newCustomTypeId} />
+              )}
               <label>{t("Brand")}<input name="brand" maxLength={120} /></label>
               <label>{t("Product name or number")}<input name="name" required maxLength={160} /></label>
               {inventory.supportsProductWeight && newProductType === "Bullet" && (
@@ -248,6 +299,36 @@ function InventoryContent({
                 </label>
               )}
             </InventoryMutationForm>
+            {inventory.canCreateCustomSupplyTypes && (
+              <details className="inventory-custom-type-form">
+                <summary>{t("Add a custom product type")}</summary>
+                <InventoryMutationForm
+                  intent="create-product-type"
+                  mutationId="create-product-type"
+                  label="Save product type"
+                  blocked={mutationBlocked}
+                  reportState={reportState}
+                  onSuccess={(result) => {
+                    if (result.createdCustomTypeId) {
+                      setNewProductType("Custom");
+                      setNewCustomTypeId(result.createdCustomTypeId);
+                    }
+                  }}
+                >
+                  <label>{t("Product type name")}<input name="customTypeName" required maxLength={80} /></label>
+                  <label>
+                    {t("Inventory behavior")}
+                    <select name="customTypeBehavior" required defaultValue="countedUnits">
+                      <option value="countedUnits">{t("Counted units — total quantity and physical count")}</option>
+                      <option value="packagedCountedUnits">{t("Packaged units — package size per purchase and physical count")}</option>
+                      <option value="individualPackages">{t("Individual packages — each package can be marked empty")}</option>
+                      <option value="countedStockWithStatus">{t("Counted stock — physical count and package status")}</option>
+                    </select>
+                  </label>
+                  <small>{t("Behavior is permanent. Package size is recorded separately for each purchase.")}</small>
+                </InventoryMutationForm>
+              </details>
+            )}
           </div>
           <div>
             <h3>{t("Record a purchase")}</h3>
@@ -270,21 +351,21 @@ function InventoryContent({
                     <option value="">{t("Select product")}</option>
                     {inventory.products.filter((product) => !product.archived).map((product) => (
                       <option key={product.id} value={product.id}>
-                        {t(product.type)} · {[product.brand, product.name].filter(Boolean).join(" ")}
+                        {supplyTypeLabel(product.type, product.customTypeName, t)} · {[product.brand, product.name].filter(Boolean).join(" ")}
                       </option>
                     ))}
                   </select>
                 </label>
                 <div className="form-grid">
                   <label>{t("Purchase date")}<input type="date" name="purchaseDate" required defaultValue={localDateInputValue()} /></label>
-                  {selectedProductUsesPackages && inventory.supportsPackageQuantities ? (
+                  {selectedProductSupportsPackageQuantities && inventory.supportsPackageQuantities ? (
                     <>
                       <label>{t("Package count")}<input type="number" name="packageCount" min="1" max="10000" step="1" required /></label>
                       <label>{t("Units per package")}<input type="number" name="unitsPerPackage" min="1" max="900719925474" step="1" required /></label>
                     </>
                   ) : (
                     <label>
-                      {t(selectedProductUsesPackages ? "Quantity purchased (individual units)" : "Quantity purchased")}
+                      {t(selectedProductQuantityLabel)}
                       <input type="number" name="quantity" min="1" max="10000" step="1" required />
                     </label>
                   )}
@@ -301,7 +382,8 @@ function InventoryContent({
               <thead><tr><th>{t("Type")}</th><th>{t("Brand")}</th><th>{t("Product")}</th><th>{t("Bullet weight")}</th><th>{t("Status")}</th><th>{t("Actions")}</th></tr></thead>
               <tbody>{inventory.products.map((product) => (
                 <tr key={product.id}>
-                  <td>{t(product.type)}</td><td>{product.brand || "—"}</td><td>{product.name}</td>
+                  <td>{supplyTypeLabel(product.type, product.customTypeName, t)}</td>
+                  <td>{product.brand || "—"}</td><td>{product.name}</td>
                   <td>{product.type === "Bullet"
                     ? product.bulletWeight ?? t("Unknown")
                     : "—"}</td>
@@ -364,7 +446,7 @@ function InventoryContent({
             >
               <input type="hidden" name="productId" value={dialog.product.id} />
               <input type="hidden" name="expectedRevision" value={dialog.product.revision} />
-              <p>{t("Type")}: {t(dialog.product.type)}</p>
+              <p>{t("Type")}: {supplyTypeLabel(dialog.product.type, dialog.product.customTypeName, t)}</p>
               <label>{t("Brand")}<input name="brand" maxLength={120} defaultValue={dialog.product.brand ?? ""} /></label>
               <label>{t("Product name or number")}<input name="name" required maxLength={160} defaultValue={dialog.product.name} /></label>
               {inventory.supportsProductWeight && dialog.product.type === "Bullet" && (
@@ -409,7 +491,10 @@ function InventoryContent({
                   min="0"
                   step="1"
                   required
-                  defaultValue={dialog.productType === "Case" && dialog.lot.itemCount != null
+                  defaultValue={supplyBehavior(
+                    dialog.productType,
+                    productById.get(dialog.lot.productId)?.customTypeBehavior,
+                  ) === "countedStockWithStatus" && dialog.lot.itemCount != null
                     ? dialog.lot.itemCount
                     : dialog.lot.availableQuantity}
                 />
@@ -454,15 +539,20 @@ function InventoryContent({
               </thead>
               <tbody>{inventory.lots.map((lot) => {
                 const product = productById.get(lot.productId);
-                const canCount = product?.type === "Primer" || product?.type === "Bullet" || product?.type === "Case";
-                const countedUnits = product?.type === "Primer" || product?.type === "Bullet";
-                const packageStatus = product?.type === "Powder"
-                  || product?.type === "Case"
-                  || product?.type === "CommercialAmmunition";
+                const behavior = product
+                  ? supplyBehavior(product.type, product.customTypeBehavior)
+                  : null;
+                const canCount = behavior === "countedUnits"
+                  || behavior === "packagedCountedUnits"
+                  || behavior === "countedStockWithStatus";
+                const countedUnits = product?.type !== "Case" && canCount;
+                const packageStatus = behavior === "individualPackages"
+                  || behavior === "countedStockWithStatus";
+                const countedStockStatus = behavior === "countedStockWithStatus";
                 return (
                   <tr key={lot.id}>
                     <td>{product
-                      ? `${t(product.type)} · ${[product.brand, product.name].filter(Boolean).join(" ")}`
+                      ? `${supplyTypeLabel(product.type, product.customTypeName, t)} · ${[product.brand, product.name].filter(Boolean).join(" ")}`
                       : lot.productId}</td>
                     <td>{formatDate(lot.purchaseDate, culture)}</td>
                     <td>
@@ -475,7 +565,7 @@ function InventoryContent({
                         : `${formatNumber(lot.purchasedQuantity, culture)}${countedUnits ? ` ${t("units")}` : ""}`}
                     </td>
                     <td>
-                      {formatNumber(product?.type === "Case" && lot.itemCount != null
+                      {formatNumber(countedStockStatus && lot.itemCount != null
                         ? lot.itemCount
                         : lot.availableQuantity, culture)}
                       {countedUnits ? ` ${t("units")}` : ""}

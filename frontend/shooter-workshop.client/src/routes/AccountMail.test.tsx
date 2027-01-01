@@ -8,16 +8,24 @@ import AccountMail from "./AccountMail";
 const requests = vi.hoisted(() => ({
   reset: vi.fn().mockResolvedValue(undefined),
   confirmation: vi.fn().mockResolvedValue(undefined),
+  restore: vi.fn().mockResolvedValue(undefined),
+  link: null as { accountId: string; token: string } | null,
+  clearLink: vi.fn(),
 }));
 vi.mock("@morwalpizvideo/services", () => ({
   requestPublicPasswordReset: requests.reset,
   requestPublicEmailConfirmation: requests.confirmation,
   resetPublicPassword: vi.fn(),
   confirmPublicEmail: vi.fn(),
+  restorePublicAccountDeletion: requests.restore,
   getPublicAccountMailErrorMessage: () => "Mail unavailable",
 }));
+vi.mock("@morwalpizvideo/services/account-mail-link", () => ({
+  getAccountMailLink: () => requests.link,
+  clearAccountMailLink: requests.clearLink,
+}));
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); requests.link = null; });
 const t = (message: string) => message;
 const errorMessage = () => "Mail unavailable";
 
@@ -74,5 +82,41 @@ describe("shared account email UI", () => {
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "mail@example.test" } });
     fireEvent.submit(screen.getByRole("button", { name: "Send email" }).closest("form")!);
     await waitFor(() => expect(requests.reset).toHaveBeenCalledWith({ email: "mail@example.test", site: "workshop" }));
+  });
+
+  it("restores an account only after the recovery form is submitted", async () => {
+    const link = { accountId: "b".repeat(24), token: "C".repeat(64) };
+    requests.link = link;
+    render(
+      <MemoryRouter initialEntries={["/account/restore-deletion"]}>
+        <I18nProvider><AccountMail /></I18nProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Language|Lingua/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "English" }));
+
+    expect(requests.restore).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel deletion" }));
+
+    await waitFor(() => expect(requests.restore).toHaveBeenCalledWith(link));
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "Your deletion request was cancelled. Sign in to continue.",
+    );
+    expect(requests.clearLink).toHaveBeenCalledOnce();
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/account/login");
+  });
+
+  it("keeps the restore action unavailable when no recovery token was captured", async () => {
+    render(
+      <MemoryRouter initialEntries={["/account/restore-deletion"]}>
+        <I18nProvider><AccountMail /></I18nProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Language|Lingua/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "English" }));
+
+    expect(screen.getByRole("alert").textContent).toContain("This recovery link is missing or invalid.");
+    expect((screen.getByRole("button", { name: "Cancel deletion" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(requests.restore).not.toHaveBeenCalled();
   });
 });

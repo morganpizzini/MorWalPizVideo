@@ -43,6 +43,8 @@ const BLOG_POST_SHORT_LINK = `${BLOG_POST_DETAIL}/short-link`;
 const BLOG = `${baseEndpoint}/blog`;
 const BLOG_DETAIL = `${BLOG}/{slug}`;
 const PUBLIC_ACCOUNTS = `${baseEndpoint}/publicaccounts`;
+const PUBLIC_ACCOUNT_DETAIL = `${PUBLIC_ACCOUNTS}/{accountId}`;
+const PUBLIC_ACCOUNT_DISABLE = `${PUBLIC_ACCOUNT_DETAIL}/disable`;
 const FEEDBACK = "api/v1/feedback";
 const EMAIL_HISTORY = "api/v1/platform/emails";
 const EMAIL_HISTORY_DETAIL = `${EMAIL_HISTORY}/{emailId}`;
@@ -231,6 +233,8 @@ export default {
   BLOG,
   BLOG_DETAIL,
   PUBLIC_ACCOUNTS,
+  PUBLIC_ACCOUNT_DETAIL,
+  PUBLIC_ACCOUNT_DISABLE,
   FEEDBACK,
   EMAIL_HISTORY,
   EMAIL_HISTORY_DETAIL,

@@ -90,6 +90,14 @@ single-record endpoints. Bulk operations report partial outcomes and revalidate;
 they are not transactional and do not select rows across pages. See
 [ADR-033](adr/ADR-033-feedback-report-ai-github-triage.md).
 
+The public-account directory follows the same visible-page selection and
+sequential partial-outcome pattern for permission-gated disable. It reuses
+the administrative account-directory transport and refreshes results after
+mutations; selection does not span pages. Permanent deletion is visibly disabled
+with an explanation, and the API blocks it without changing data until safe
+cross-store cleanup is implemented. See the
+[lifecycle handoff](../feature-handoffs/public-account-bulk-lifecycle-handoff.md).
+
 Channel creation and global/self-service editing expose optional `publicBaseUrl`
 configuration. QuickLinks detail generates an external `/quick-links/:url`
 destination only when the selected accessible channel owns the record and has
@@ -192,7 +200,10 @@ Offline data uses native IndexedDB in account-partitioned workspace records. A u
 must sign in online and explicitly prepare the device to cache the supported route
 datasets. The remembered account identity is not a credential: offline restoration
 never stores the HttpOnly session cookie or a token, and the server session is
-revalidated when connectivity returns. Shooting sessions, maintenance events,
+revalidated when connectivity returns. If that session is rejected while a
+remembered offline account exists, the app routes to login with a warning and
+does not continue authenticated actions or queued synchronization; cached device
+data remains local. Shooting sessions, maintenance events,
 catalogue create/archive, physical component creation, and component replacement
 are queued locally with optimistic projections and client idempotency keys. On
 reconnect, the foreground sync action sends operations serially through existing
@@ -248,7 +259,7 @@ URL remains a compatibility alias to the same component and channel-filtered
 
 `frontend/FreezerAnalysis.spa` is a React 19/Vite PWA in the Yarn workspace. It uses React Router routes, typed feature DTOs, and an app-specific `createApiClient({ mode: "account", baseUrl: VITE_FREEZER_API_BASE_URL })` instance from `@morwalpizvideo/services`. This keeps cookies, CSRF, error parsing, and credential isolation in the shared transport while targeting the separate FreezerAnalysis host.
 
-The service worker precaches only the app shell and static assets; it does not cache API responses. The field snapshot and queued field events use account-partitioned IndexedDB records. Queued operations retain client-generated IDs and are reconciled through the API's idempotent field-event endpoint. Offline access is limited to previously cached snapshots; authentication and server mutations still require the API.
+The service worker precaches only the app shell and static assets; it does not cache API responses. The field snapshot and queued field events use account-partitioned IndexedDB records. Queued operations retain client-generated IDs and are reconciled through the API's idempotent field-event endpoint. Offline access is limited to previously cached snapshots; authentication and server mutations still require the API. On reconnect, an invalid server session for a remembered account routes to login with an explicit warning; cached data stays on-device, and protected routes/queued work remain unavailable until a valid session is established. BackOffice public-account deletion does not clean FreezerAnalysis's separate analysis database or private object storage.
 
 The route bootstrap imports its route-facing surface from
 `FreezerAnalysis.spa/src/routes/config.tsx`. Implementations are owned by

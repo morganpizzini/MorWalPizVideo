@@ -70,7 +70,9 @@ public sealed class EmailHistoryTests
             source.Token.ThrowIfCancellationRequested();
             return true;
         }, _ => null));
-        var item = Assert.Single(await repository.ListAsync(new(null, null, null, null), 1, 20, DateTime.UtcNow, CancellationToken.None));
+        var item = Assert.Single(
+            await repository.ListAsync(new(null, null, null, null), 1, 20, DateTime.UtcNow, CancellationToken.None),
+            entry => entry.Purpose == "AccountConfirmation");
         Assert.Equal("Unknown", item.Status);
     }
 
@@ -240,7 +242,12 @@ public sealed class EmailHistoryEndpointTests(BackOfficeWebApplicationFactory fa
         await history.SendAsync(new("sender@example.test", "recipient@example.test", "Subject", "Safe body",
                 "text", "AccountConfirmation", "ServerAPI", true),
             () => Task.FromResult(true), _ => null);
-        var item = Assert.Single(await repository.ListAsync(new(null, null, null, null), 1, 20, DateTime.UtcNow, CancellationToken.None));
+        await history.SendAsync(new("sender@example.test", "recipient@example.test", "Subject", "[credential link removed]",
+                "text", "AccountDeletionRecovery", "ServerAPI", true),
+            () => Task.FromResult(true), _ => null);
+        var item = Assert.Single(
+            await repository.ListAsync(new(null, null, null, null), 1, 20, DateTime.UtcNow, CancellationToken.None),
+            entry => entry.Purpose == "AccountConfirmation");
         using var denied = factory.CreateClientWithPermissions(AuthorizationPermissionKeys.FeedbackView);
         using var channelOnly = factory.CreateClientWithPermissions(AuthorizationPermissionKeys.ChannelsManage);
         using var viewer = factory.CreateClientWithPermissions(AuthorizationPermissionKeys.EmailsHistoryView);
@@ -261,6 +268,9 @@ public sealed class EmailHistoryEndpointTests(BackOfficeWebApplicationFactory fa
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync("/api/v1/platform/emails?pageSize=51")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync("/api/v1/platform/emails?status=Delivered")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync("/api/v1/platform/emails?purpose=Other")).StatusCode);
+        var deletionNotices = await viewer.GetFromJsonAsync<EmailHistoryPageContract>(
+            "/api/v1/platform/emails?purpose=AccountDeletionRecovery");
+        Assert.Contains(deletionNotices!.Items, entry => entry.Purpose == "AccountDeletionRecovery");
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync("/api/v1/platform/emails?fromUtc=2026-03-01T00%3A00%3A00Z&toUtc=2026-02-01T00%3A00%3A00Z")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync("/api/v1/platform/emails/not-an-id")).StatusCode);
     }

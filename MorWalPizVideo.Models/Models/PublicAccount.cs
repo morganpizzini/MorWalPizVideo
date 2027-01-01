@@ -79,6 +79,36 @@ public sealed record PublicAccount : BaseEntity
 
     [BsonElement("shareContactsWithAttendees")]
     public bool ShareContactsWithAttendees { get; init; }
+
+    [BsonElement("deletionRequestedAtUtc")]
+    public DateTime? DeletionRequestedAtUtc { get; init; }
+
+    [BsonElement("deletionScheduledAtUtc")]
+    public DateTime? DeletionScheduledAtUtc { get; init; }
+
+    [BsonElement("deletionRetentionDays")]
+    public int? DeletionRetentionDays { get; init; }
+
+    [BsonElement("deletionSite")]
+    public string? DeletionSite { get; init; }
+
+    [BsonElement("deletionNoticeSentAtUtc")]
+    public DateTime? DeletionNoticeSentAtUtc { get; init; }
+
+    [BsonElement("deletionNoticeAttemptCount")]
+    public int DeletionNoticeAttemptCount { get; init; }
+
+    [BsonElement("deletionNoticeRetryAtUtc")]
+    public DateTime? DeletionNoticeRetryAtUtc { get; init; }
+
+    [BsonElement("deletionNoticeLeaseUntilUtc")]
+    public DateTime? DeletionNoticeLeaseUntilUtc { get; init; }
+
+    [BsonElement("deletionRecoveryTokenHash")]
+    public string? DeletionRecoveryTokenHash { get; init; }
+
+    [BsonElement("deletionProcessingLeaseUntilUtc")]
+    public DateTime? DeletionProcessingLeaseUntilUtc { get; init; }
 }
 
 public sealed record PublicAccountContactHandle
@@ -90,7 +120,7 @@ public sealed record PublicAccountContactHandle
     public string Handle { get; init; } = string.Empty;
 }
 
-public enum PublicAccountMailPurpose { PasswordReset, EmailConfirmation }
+public enum PublicAccountMailPurpose { PasswordReset, EmailConfirmation, AccountDeletionRecovery }
 
 public sealed record PublicAccountSession : BaseEntity
 {
