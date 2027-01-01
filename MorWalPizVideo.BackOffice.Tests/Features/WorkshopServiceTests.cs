@@ -59,6 +59,29 @@ public sealed class WorkshopServiceTests
     }
 
     [Fact]
+    public void Custom_supply_type_round_trips_through_mongo_bson()
+    {
+        var customType = new WorkshopCustomSupplyType
+        {
+            Id = ObjectId.GenerateNewId().ToString(),
+            AccountId = "account-1",
+            Name = "Primers",
+            NormalizedName = "primers",
+            Behavior = WorkshopCustomSupplyBehavior.PackagedCountedUnits,
+            PayloadHash = "payload",
+            CreationDateTime = new DateTime(2026, 1, 2, 3, 4, 5, 123, DateTimeKind.Utc)
+        };
+
+        var restored = BsonSerializer.Deserialize<WorkshopCustomSupplyType>(customType.ToBson());
+
+        Assert.Equal(customType.Id, restored.Id);
+        Assert.Equal(customType.AccountId, restored.AccountId);
+        Assert.Equal(customType.Name, restored.Name);
+        Assert.Equal(customType.Behavior, restored.Behavior);
+        Assert.Equal(customType.CreationDateTime, restored.CreationDateTime);
+    }
+
+    [Fact]
     public void Stored_drawing_fields_are_tolerated_and_preserved_without_exposing_drawing_contracts()
     {
         var id = ObjectId.GenerateNewId().ToString();

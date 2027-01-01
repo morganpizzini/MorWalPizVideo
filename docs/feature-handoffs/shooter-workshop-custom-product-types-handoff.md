@@ -182,6 +182,7 @@ Reuse account-derived identity and CSRF, account repository filters, Workshop op
 
 - Backend Release build succeeded.
 - Focused Workshop backend tests passed: 89 tests, covering service behavior, index operations and authenticated custom-type endpoint/compatibility cases.
+- Follow-up BSON mapping regression test and authenticated custom-type endpoint test passed: 2 tests. The custom definition now uses the inherited `BaseEntity.CreationDateTime`, avoiding a duplicate BSON element mapping.
 - Shared frontend service tests passed: 137 tests across 14 files. Workshop service tests are included (22 tests).
 - Shooter Workshop client tests passed: 159 tests across 37 files, including the inventory custom-type component and action.
 - Shared models and services builds and the Shooter Workshop production build succeeded.

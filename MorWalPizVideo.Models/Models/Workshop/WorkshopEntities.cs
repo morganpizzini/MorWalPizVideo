@@ -71,7 +71,6 @@ public sealed record WorkshopCustomSupplyType : BaseEntity
     [BsonElement("normalizedName")] public string NormalizedName { get; init; } = string.Empty;
     [BsonElement("behavior")] public WorkshopCustomSupplyBehavior Behavior { get; init; }
     [BsonElement("payloadHash")] public string PayloadHash { get; init; } = string.Empty;
-    [BsonElement("creationDateTime")] public DateTime CreationDateTime { get; init; }
 }
 
 public sealed record WorkshopSupplyProduct : BaseEntity
