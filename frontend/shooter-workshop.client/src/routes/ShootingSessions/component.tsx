@@ -250,7 +250,7 @@ function ShootingHistory({
   const { t } = useI18n();
   const labels = useMemo(() => new Map(firearms.map((firearm) => [firearm.id, firearm.nickname || `${firearm.manufacturer} ${firearm.model}`])), [firearms]);
   return (
-    <section className="panel">
+    <section className="panel mt-3">
       <div className="section-heading shooting-history-heading">
         <h2>{t("Recent shooting sessions")}</h2>
         <button className="button button-primary" type="button" onClick={onRecord}>+ {t("Record shooting")}</button>
